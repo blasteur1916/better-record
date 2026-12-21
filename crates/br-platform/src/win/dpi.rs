@@ -41,7 +41,14 @@ pub(crate) fn ensure_per_monitor_v2() -> Result<DpiStatus, PlatformError> {
             awareness: DpiAwareness::PerMonitorV2,
             changed_at_runtime: true,
         }),
-        Err(_) => Err(PlatformError::DpiAwarenessUnavailable(process_awareness())),
+        // Another thread may have set it in the meantime: only the outcome matters.
+        Err(_) => match process_awareness() {
+            DpiAwareness::PerMonitorV2 => Ok(DpiStatus {
+                awareness: DpiAwareness::PerMonitorV2,
+                changed_at_runtime: false,
+            }),
+            other => Err(PlatformError::DpiAwarenessUnavailable(other)),
+        },
     }
 }
 

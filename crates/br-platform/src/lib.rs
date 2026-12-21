@@ -12,6 +12,12 @@ mod win;
 #[cfg(windows)]
 pub use win::qpc;
 
+/// Native handles for other Windows backends of this workspace.
+#[cfg(windows)]
+pub mod win32 {
+    pub use crate::win::displays::monitor_handle;
+}
+
 #[cfg(unix)]
 mod unix;
 
@@ -136,6 +142,8 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, PlatformError> {
 pub enum PlatformError {
     #[error("not supported: {0}")]
     Unsupported(&'static str),
+    #[error("display {0} is not connected")]
+    DisplayNotFound(DisplayId),
     #[error("could not enable per-monitor DPI awareness (current: {0:?})")]
     DpiAwarenessUnavailable(DpiAwareness),
     #[cfg(windows)]
@@ -151,6 +159,7 @@ impl PlatformError {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::Unsupported(_) | Self::DpiAwarenessUnavailable(_) => ErrorCode::Unsupported,
+            Self::DisplayNotFound(_) => ErrorCode::SourceNotFound,
             #[cfg(windows)]
             Self::Win32 { .. } => ErrorCode::Os,
         }

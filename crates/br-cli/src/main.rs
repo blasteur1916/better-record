@@ -6,6 +6,7 @@
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
 mod probe;
+mod record;
 
 use std::process::ExitCode;
 
@@ -26,10 +27,20 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Capture the screen or a window. Only `--dry` (measure, write nothing) exists so far.
+    Record(record::RecordArgs),
 }
 
 fn main() -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+        )
+        .init();
     match Cli::parse().command {
         Command::Probe { json } => probe::run(json),
+        Command::Record(args) => record::run(&args),
     }
 }

@@ -43,6 +43,28 @@ pub(crate) fn list() -> Result<Vec<DisplayInfo>, PlatformError> {
     Ok(displays)
 }
 
+/// The monitor handle of a display, for APIs that take an `HMONITOR`
+/// (capture items, DXGI outputs). Handles are only valid until the display
+/// configuration changes; resolve them right before use.
+pub fn monitor_handle(id: &DisplayId) -> Result<HMONITOR, PlatformError> {
+    let mut monitors: Vec<HMONITOR> = Vec::new();
+    // SAFETY: the callback only pushes into `monitors`, which outlives the call.
+    unsafe { EnumDisplayMonitors(None, None, Some(collect_monitor), LPARAM(&raw mut monitors as isize)) }
+        .ok()
+        .map_err(win32("EnumDisplayMonitors"))?;
+    for monitor in monitors {
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        // SAFETY: `info` is a MONITORINFOEXW whose cbSize tells the OS it may write the extended fields.
+        if unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()) }.as_bool()
+            && from_wide(&info.szDevice) == id.as_str()
+        {
+            return Ok(monitor);
+        }
+    }
+    Err(PlatformError::DisplayNotFound(id.clone()))
+}
+
 unsafe extern "system" fn collect_monitor(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
     // SAFETY: `data` is the `&mut Vec<HMONITOR>` passed by `list`, valid for the whole enumeration.
     let monitors = unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) };
