@@ -88,17 +88,29 @@ name = "br-cli"
 version = "0.0.0"
 dependencies = [
  "br-capture",
+ "br-codec",
  "br-core",
  "br-platform",
  "clap",
  "serde",
  "serde_json",
+ "thiserror",
  "tracing-subscriber",
 ]
 
 [[package]]
 name = "br-codec"
 version = "0.0.0"
+dependencies = [
+ "br-capture",
+ "br-core",
+ "serde",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
+ "windows",
+ "windows-core",
+]
 
 [[package]]
 name = "br-core"

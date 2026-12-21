@@ -173,7 +173,18 @@ impl WgcCapture {
         GraphicsCaptureSession::IsSupported().unwrap_or(false)
     }
 
+    /// Prepares and starts a capture. See [`prepare`](Self::prepare) to set up
+    /// consumers (an encoder) between the two.
     pub fn start(device: Arc<D3D11Device>, options: &CaptureOptions) -> Result<Self, CaptureError> {
+        let capture = Self::prepare(device, options)?;
+        capture.begin()?;
+        Ok(capture)
+    }
+
+    /// Creates the session without capturing yet. [`info`](Self::info) already
+    /// gives the source size, so the encoder can be ready before the first
+    /// frame arrives; then call [`begin`](Self::begin).
+    pub fn prepare(device: Arc<D3D11Device>, options: &CaptureOptions) -> Result<Self, CaptureError> {
         ensure_mta();
         if !Self::is_supported() {
             return Err(CaptureError::Unsupported(
@@ -239,10 +250,6 @@ impl WgcCapture {
         })
         .map_err(|_| CaptureError::Unsupported("could not start the capture watchdog thread"))?;
 
-        session
-            .StartCapture()
-            .map_err(win32("GraphicsCaptureSession::StartCapture"))?;
-
         let info = CaptureInfo {
             source_name: item.DisplayName().map(|n| n.to_string_lossy()).unwrap_or_default(),
             initial_size: to_size(size),
@@ -264,6 +271,13 @@ impl WgcCapture {
             _watchdog: watchdog,
             _device: device,
         })
+    }
+
+    /// Starts delivering frames. Calling it twice is an error from the OS.
+    pub fn begin(&self) -> Result<(), CaptureError> {
+        self.session
+            .StartCapture()
+            .map_err(win32("GraphicsCaptureSession::StartCapture"))
     }
 
     /// Captured frames, in order. The channel disconnects when the source is

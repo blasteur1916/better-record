@@ -305,6 +305,13 @@ fn closing_the_window_ends_with_source_lost() {
             "capture did not notice the closed window"
         );
     }
+    let detection = start.elapsed();
+    eprintln!(
+        "source loss detected {:.0} ms after the window was destroyed",
+        detection.as_secs_f64() * 1e3
+    );
+    // One watchdog period (250 ms) plus scheduling slack.
+    assert!(detection < Duration::from_millis(600), "slow detection: {detection:?}");
     assert_eq!(capture.end_reason(), Some(EndReason::SourceLost));
     let err = capture.check_alive().unwrap_err();
     assert!(matches!(err, CaptureError::SourceLost));

@@ -27,6 +27,9 @@ pub(crate) struct RecordArgs {
     /// Capture every display refresh instead (overrides --fps).
     #[arg(long)]
     every_vsync: bool,
+    /// Also encode to H.264 in memory (nothing is written) and report the encoder.
+    #[arg(long)]
+    encode: bool,
     /// Print the final report as JSON.
     #[arg(long)]
     json: bool,
@@ -57,6 +60,7 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use std::collections::BTreeSet;
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use br_capture::wgc::{AdapterSelection, CaptureInfo, D3D11Device, WgcCapture};
@@ -64,8 +68,10 @@ mod imp {
         CadenceAnalyzer, CadenceReport, CaptureError, CaptureOptions, CaptureStats, CaptureTarget, EndReason,
         frame_interval,
     };
-    use br_core::{DisplayId, PhysicalSize, WindowId};
-    use br_platform::{DisplayInfo, list_displays, list_windows};
+    use br_codec::mf::MfH264Encoder;
+    use br_codec::{CodecError, EncoderConfig, EncoderInfo, EncoderStats};
+    use br_core::{DisplayId, ErrorCode, MonotonicClock, PhysicalSize, WindowId};
+    use br_platform::{DisplayInfo, SystemClock, list_displays, list_windows};
     use serde::Serialize;
     use std::sync::mpsc::RecvTimeoutError;
 
@@ -79,6 +85,33 @@ mod imp {
         cadence: CadenceReport,
         content_sizes: Vec<PhysicalSize>,
         end_reason: Option<EndReason>,
+        encoding: Option<EncodeReport>,
+    }
+
+    #[derive(Debug, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct EncodeReport {
+        info: EncoderInfo,
+        stats: EncoderStats,
+        average_kbps: f64,
+    }
+
+    /// Failures of a dry run, with the stable code shown to the user.
+    #[derive(Debug, thiserror::Error)]
+    enum DryRunError {
+        #[error(transparent)]
+        Capture(#[from] CaptureError),
+        #[error(transparent)]
+        Codec(#[from] CodecError),
+    }
+
+    impl DryRunError {
+        fn code(&self) -> ErrorCode {
+            match self {
+                Self::Capture(e) => e.code(),
+                Self::Codec(e) => e.code(),
+            }
+        }
     }
 
     pub(super) fn run_dry(args: &RecordArgs) -> ExitCode {
@@ -109,8 +142,8 @@ mod imp {
         }
     }
 
-    fn capture(args: &RecordArgs) -> Result<DryRunReport, CaptureError> {
-        let displays = list_displays()?;
+    fn capture(args: &RecordArgs) -> Result<DryRunReport, DryRunError> {
+        let displays = list_displays().map_err(CaptureError::from)?;
         let (target, display) = resolve_target(args, &displays)?;
         let selection = display.map_or(AdapterSelection::Default, |d| {
             AdapterSelection::ForDisplay(d.id.clone())
@@ -123,7 +156,9 @@ mod imp {
             target,
             frame_interval: frame_interval(refresh_hz, target_fps),
         };
-        let capture = WgcCapture::start(device, &options)?;
+        // Frame times are relative to this instant, the segment origin of a real recording.
+        let origin = SystemClock.now();
+        let capture = WgcCapture::prepare(Arc::clone(&device), &options)?;
         // Without pacing control the OS default applies: assume every vsync,
         // and let long intervals show up in the report.
         let nominal = if capture.info().frame_interval_applied {
@@ -135,6 +170,19 @@ mod imp {
             print_header(capture.info(), refresh_hz, nominal);
         }
 
+        let mut encoder = if args.encode {
+            let config = EncoderConfig::new(capture.info().initial_size, args.fps);
+            let encoder = MfH264Encoder::new(Arc::clone(&device), &config, origin)?;
+            if !args.json {
+                print_encoder(encoder.info());
+            }
+            Some(encoder)
+        } else {
+            None
+        };
+
+        // The encoder is ready before the first frame: none is lost to its start-up.
+        capture.begin()?;
         let mut cadence = CadenceAnalyzer::new(nominal);
         let mut sizes = BTreeSet::new();
         let start = Instant::now();
@@ -151,7 +199,13 @@ mod imp {
                     cadence.record(frame.timing);
                     tick.frames += 1;
                     sizes.insert((frame.content_size.width, frame.content_size.height));
-                    // Dropping the frame returns its buffer: this is the whole "consumer".
+                    if let Some(encoder) = &mut encoder {
+                        let texture = frame.texture()?;
+                        encoder.encode(&texture, frame.valid_size(), frame.timing.pts)?;
+                        // Packets are only counted: nothing is written in a dry run.
+                        encoder.packets().for_each(drop);
+                    }
+                    // Dropping the frame returns its buffer.
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
@@ -161,7 +215,27 @@ mod imp {
             }
         }
 
+        let span_s = (Instant::now() - start).as_secs_f64();
+        let encoding = match encoder {
+            Some(encoder) => {
+                let info = encoder.info().clone();
+                let (_, stats) = encoder.finish()?;
+                let average_kbps = if span_s > 0.0 {
+                    stats.bytes as f64 * 8.0 / span_s / 1e3
+                } else {
+                    0.0
+                };
+                Some(EncodeReport {
+                    info,
+                    stats,
+                    average_kbps,
+                })
+            }
+            None => None,
+        };
+
         Ok(DryRunReport {
+            encoding,
             info: capture.info().clone(),
             end_reason: capture.end_reason(),
             stats: capture.stop(),
@@ -277,6 +351,25 @@ mod imp {
         println!();
     }
 
+    fn print_encoder(i: &EncoderInfo) {
+        println!(
+            "Encoder    {} ({}{}), {} input via {:?}, {} x {}, {:?}, GOP {} frames",
+            i.name,
+            if i.hardware { "hardware" } else { "software" },
+            i.adapter_luid
+                .as_deref()
+                .map(|l| format!(" on {l}"))
+                .unwrap_or_default(),
+            if i.gpu_input { "GPU" } else { "CPU" },
+            i.converter,
+            i.encoded_size.width,
+            i.encoded_size.height,
+            i.rate_control,
+            i.gop_frames,
+        );
+        println!();
+    }
+
     fn print_summary(r: &DryRunReport) {
         let c = &r.cadence;
         let s = &r.stats;
@@ -337,6 +430,19 @@ mod imp {
             .map(|z| format!("{} x {}", z.width, z.height))
             .collect();
         println!("Resizes          {:>4}  sizes seen: {}", s.resizes, sizes.join(", "));
+        if let Some(e) = &r.encoding {
+            let st = &e.stats;
+            println!();
+            println!(
+                "Encoded          {} packets ({} keyframes), {:.0} kbit/s average, {} stream change(s)",
+                st.packets, st.keyframes, e.average_kbps, st.stream_changes
+            );
+            println!(
+                "  dropped        {:>4}  (no free NV12 surface: the encoder was behind)",
+                st.dropped_no_slot
+            );
+            println!("  leaked         {:>4}  NV12 surfaces after drain", st.surfaces_leaked);
+        }
         if s.callback_errors > 0 {
             println!("Callback errors  {:>4}  (see log)", s.callback_errors);
         }
