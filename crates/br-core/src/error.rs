@@ -20,6 +20,8 @@ pub enum ErrorCode {
     SourceLost,
     /// File system error.
     Io,
+    /// Stored data is corrupt or does not match its format.
+    InvalidData,
     /// An OS call failed for a reason the user cannot act on.
     Os,
     /// A bug: an invariant was violated.
@@ -34,6 +36,7 @@ impl ErrorCode {
             Self::SourceNotFound => "source_not_found",
             Self::SourceLost => "source_lost",
             Self::Io => "io",
+            Self::InvalidData => "invalid_data",
             Self::Os => "os",
             Self::Internal => "internal",
         }
@@ -58,6 +61,7 @@ mod tests {
             ErrorCode::SourceNotFound,
             ErrorCode::SourceLost,
             ErrorCode::Io,
+            ErrorCode::InvalidData,
             ErrorCode::Os,
             ErrorCode::Internal,
         ] {
