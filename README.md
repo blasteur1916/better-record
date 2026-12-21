@@ -24,6 +24,7 @@ Status: early development (Phase 1, Windows first). Nothing is usable yet.
 | `crates/br-render` | WGSL compositor shared by preview and export |
 | `crates/br-engine` | Recording, playback and export orchestration |
 | `crates/br-cli` | `br`, a headless CLI used by integration tests |
+| `assets/windows` | Application manifest shared by Windows executables (DPI, long paths) |
 | `docs/adr` | Architecture decision records |
 | `spikes` | Throwaway experiments, outside the workspace |
 
