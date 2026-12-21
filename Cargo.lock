@@ -104,6 +104,7 @@ version = "0.0.0"
 dependencies = [
  "br-capture",
  "br-core",
+ "br-mux",
  "serde",
  "thiserror",
  "tracing",
@@ -136,6 +137,14 @@ version = "0.0.0"
 [[package]]
 name = "br-mux"
 version = "0.0.0"
+dependencies = [
+ "br-capture",
+ "br-codec",
+ "br-core",
+ "tempfile",
+ "thiserror",
+ "windows",
+]
 
 [[package]]
 name = "br-platform"

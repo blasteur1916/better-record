@@ -7,7 +7,8 @@
 //! timestamps taken from the capture (variable frame rate), and BT.709
 //! limited-range colour signalled in the bitstream.
 
-pub mod h264;
+/// H.264 bitstream helpers, shared with the muxer.
+pub use br_mux::h264;
 #[cfg(windows)]
 pub mod mf;
 pub mod nv12;
@@ -182,7 +183,7 @@ pub enum CodecError {
     #[error("the encoder did not finish draining within {0:?}")]
     DrainTimeout(Duration),
     #[error(transparent)]
-    Bitstream(#[from] h264::BitstreamError),
+    Bitstream(#[from] br_mux::h264::BitstreamError),
     #[cfg(windows)]
     #[error("{operation} failed: {source}")]
     Win32 {

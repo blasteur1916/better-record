@@ -109,7 +109,8 @@ capture thread: BGRA ── VideoProcessor ──► NV12 surface (pool of 6) �
   - `avcC` comes from the first keyframe (`MfH264Encoder::avcc`).
   - `h264::annex_b_to_length_prefixed` converts the samples.
 - **Times.** `pts == dts`, nanoseconds on the segment timeline, at 100 ns
-  precision. A 90 kHz timescale is exact enough (11.1 µs).
+  precision. ADR 0005 picks a 10 MHz track timescale: 90 kHz drifts in
+  Windows' native playback.
 - **Coded size.** The encoded size is even; the source geometry keeps the
   true size.
 
