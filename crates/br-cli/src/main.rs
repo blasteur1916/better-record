@@ -7,6 +7,7 @@
 
 mod probe;
 mod record;
+mod recover;
 
 use std::process::ExitCode;
 
@@ -27,8 +28,12 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Capture the screen or a window. Only `--dry` (measure, write nothing) exists so far.
+    /// Record the screen or a window into a `.brec` bundle (`--out`), or
+    /// measure capture without writing anything (`--dry`).
     Record(record::RecordArgs),
+    /// Repair a bundle left `recording` by a crash. Does nothing to a
+    /// complete or already recovered bundle.
+    Recover(recover::RecoverArgs),
 }
 
 fn main() -> ExitCode {
@@ -42,5 +47,6 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Probe { json } => probe::run(json),
         Command::Record(args) => record::run(&args),
+        Command::Recover(args) => recover::run(&args),
     }
 }

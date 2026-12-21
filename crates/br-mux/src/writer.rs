@@ -74,7 +74,8 @@ pub struct VideoSample<'a> {
     pub annex_b: &'a [u8],
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MuxStats {
     pub samples: u64,
     pub fragments: u32,

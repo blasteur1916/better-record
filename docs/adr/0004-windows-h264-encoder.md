@@ -74,6 +74,14 @@ capture thread: BGRA ── VideoProcessor ──► NV12 surface (pool of 6) �
 - **GOP and B-frames.** GOP = 1 s at the nominal rate. B-frames are set to
   0, and the bitstream is checked: `max_num_reorder_frames = 0` and
   `pts == dts`.
+- **Keyframes by time as well (added with ADR 0007).** The GOP counts
+  frames, and capture delivers far fewer while the screen is still
+  (about 10 fps). A 60-frame GOP could then span 6 s or more: one MP4
+  fragment that a crash would lose whole. Once `keyframe_interval` has
+  passed since the last keyframe, `CODECAPI_AVEncVideoForceKeyFrame` is set
+  for the next input and counted (`forced_keyframes`). Quick Sync and the
+  Microsoft software encoder both honour it: frames 400 ms apart give a
+  keyframe every 1.2 s instead of every 12 s.
 - **No low-latency mode.** It makes Quick Sync take one frame at a time:
   1080p capture at 72 fps was encoded at about 66 fps, and 8 to 10 % of
   frames were dropped. Without it, 576 of 576 frames were encoded and none

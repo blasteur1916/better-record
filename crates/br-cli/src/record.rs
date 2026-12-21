@@ -1,12 +1,21 @@
-//! `br record`. Only `--dry` exists until encoding lands: it captures, measures
-//! the frame cadence and the capture latency, and discards the frames.
+//! `br record`.
+//!
+//! - `--out PATH`: records a `.brec` bundle (video, input, cursors) until the
+//!   duration ends, Ctrl+C, or the source goes away, then reports what was
+//!   written and everything that was dropped.
+//! - `--dry`: captures, measures the frame cadence and the capture latency,
+//!   and discards the frames.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Args;
 
 #[derive(Debug, Args)]
 pub(crate) struct RecordArgs {
+    /// The `.brec` bundle to record into. It must not exist.
+    #[arg(long, required_unless_present = "dry", conflicts_with = "dry")]
+    out: Option<PathBuf>,
     /// Capture and measure without writing anything to disk.
     #[arg(long)]
     dry: bool,
@@ -17,45 +26,63 @@ pub(crate) struct RecordArgs {
     /// Window to capture, by the id shown in `br probe` (e.g. 0x1a2b3c).
     #[arg(long)]
     window: Option<String>,
-    /// Length of the capture, in seconds.
-    #[arg(long, default_value_t = 10.0)]
-    duration: f64,
+    /// Length of the capture, in seconds. Defaults to 10 for `--dry`; a
+    /// recording runs until Ctrl+C if it is not given.
+    #[arg(long)]
+    duration: Option<f64>,
     /// Frame rate to guarantee while content moves. Capture runs at the
     /// nearest whole number of display refreshes at or above it.
     #[arg(long, default_value_t = 60)]
     fps: u32,
     /// Capture every display refresh instead (overrides --fps).
-    #[arg(long)]
+    #[arg(long, requires = "dry")]
     every_vsync: bool,
     /// Also encode to H.264 in memory (nothing is written) and report the encoder.
-    #[arg(long)]
+    #[arg(long, requires = "dry")]
     encode: bool,
+    /// Use the software H.264 encoder even if a hardware one is available.
+    #[arg(long)]
+    software_encoder: bool,
     /// Print the final report as JSON.
     #[arg(long)]
     json: bool,
 }
 
 pub(crate) fn run(args: &RecordArgs) -> ExitCode {
-    if !args.dry {
-        eprintln!("br: recording to disk is not implemented yet; use --dry to measure capture");
-        return ExitCode::from(2);
-    }
-    if !(args.duration.is_finite() && args.duration > 0.0 && args.duration <= 86_400.0) {
+    if let Some(d) = args.duration
+        && !(d.is_finite() && d > 0.0 && d <= 86_400.0)
+    {
         eprintln!("br: --duration must be between 0 and 86400 seconds");
         return ExitCode::from(2);
     }
-    imp::run_dry(args)
+    match &args.out {
+        Some(out) if !args.dry => imp::run_out(args, out),
+        _ => imp::run_dry(args, args.duration.unwrap_or(10.0)),
+    }
 }
 
 #[cfg(not(windows))]
 mod imp {
+    use std::path::Path;
+
     use super::{ExitCode, RecordArgs};
 
-    pub(super) fn run_dry(_: &RecordArgs) -> ExitCode {
+    pub(super) fn run_dry(_: &RecordArgs, _: f64) -> ExitCode {
+        unsupported()
+    }
+
+    pub(super) fn run_out(_: &RecordArgs, _: &Path) -> ExitCode {
+        unsupported()
+    }
+
+    fn unsupported() -> ExitCode {
         eprintln!("br: screen capture is not supported on this OS yet [unsupported]");
         ExitCode::FAILURE
     }
 }
+
+#[cfg(windows)]
+mod out;
 
 #[cfg(windows)]
 mod imp {
@@ -76,6 +103,8 @@ mod imp {
     use std::sync::mpsc::RecvTimeoutError;
 
     use super::{ExitCode, RecordArgs};
+
+    pub(super) use super::out::run_out;
 
     #[derive(Debug, Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -114,11 +143,11 @@ mod imp {
         }
     }
 
-    pub(super) fn run_dry(args: &RecordArgs) -> ExitCode {
+    pub(super) fn run_dry(args: &RecordArgs, duration: f64) -> ExitCode {
         if let Err(e) = br_platform::ensure_dpi_awareness() {
             eprintln!("br: {e}");
         }
-        match capture(args) {
+        match capture(args, duration) {
             Ok(report) => {
                 if args.json {
                     match serde_json::to_string_pretty(&report) {
@@ -142,7 +171,7 @@ mod imp {
         }
     }
 
-    fn capture(args: &RecordArgs) -> Result<DryRunReport, DryRunError> {
+    fn capture(args: &RecordArgs, duration: f64) -> Result<DryRunReport, DryRunError> {
         let displays = list_displays().map_err(CaptureError::from)?;
         let (target, display) = resolve_target(args, &displays)?;
         let selection = display.map_or(AdapterSelection::Default, |d| {
@@ -186,7 +215,7 @@ mod imp {
         let mut cadence = CadenceAnalyzer::new(nominal);
         let mut sizes = BTreeSet::new();
         let start = Instant::now();
-        let deadline = start + Duration::from_secs_f64(args.duration);
+        let deadline = start + Duration::from_secs_f64(duration);
         let mut tick = Tick::new(start);
         loop {
             let now = Instant::now();
@@ -245,7 +274,7 @@ mod imp {
     }
 
     /// The capture target and the display it is shown on (for refresh rate and adapter).
-    fn resolve_target<'a>(
+    pub(super) fn resolve_target<'a>(
         args: &RecordArgs,
         displays: &'a [DisplayInfo],
     ) -> Result<(CaptureTarget, Option<&'a DisplayInfo>), CaptureError> {

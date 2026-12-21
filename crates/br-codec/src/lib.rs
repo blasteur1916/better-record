@@ -155,6 +155,9 @@ pub struct EncoderStats {
     pub timestamp_adjustments: u64,
     pub packets: u64,
     pub keyframes: u64,
+    /// Keyframes requested because `keyframe_interval` passed without one
+    /// (the GOP counts frames, and capture slows down on static content).
+    pub forced_keyframes: u64,
     pub bytes: u64,
     /// Output type renegotiations requested by the encoder.
     pub stream_changes: u64,

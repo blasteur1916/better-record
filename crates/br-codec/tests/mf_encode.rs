@@ -416,3 +416,48 @@ fn gpu_conversion_matches_the_cpu_reference() {
         );
     }
 }
+
+#[test]
+fn sparse_frames_still_get_a_keyframe_every_interval() {
+    let device = device();
+    let size = PhysicalSize::new(320, 240);
+    for preference in [EncoderPreference::HardwareFirst, EncoderPreference::SoftwareOnly] {
+        // 30 fps nominal: a 30-frame GOP. Frames 400 ms apart (a still screen)
+        // would make that GOP 12 s long without keyframes by time.
+        let config = EncoderConfig {
+            preference,
+            ..EncoderConfig::new(size, 30)
+        };
+        let mut encoder = MfH264Encoder::new(Arc::clone(&device), &config, ORIGIN).unwrap();
+        let source = texture(&device, size, DXGI_FORMAT_B8G8R8A8_UNORM, false);
+        let mut packets = Vec::new();
+        for n in 0..20_u32 {
+            upload(&device, &source, size, &frame_pixels(size, n));
+            let t = ORIGIN.checked_add(Duration::from_millis(400) * n).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while encoder.encode(&source, size, t).unwrap() != Submitted::Queued {
+                assert!(Instant::now() < deadline, "frame {n} not queued");
+                packets.extend(encoder.packets());
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            packets.extend(encoder.packets());
+        }
+        let name = encoder.info().name.clone();
+        let (rest, stats) = encoder.finish().unwrap();
+        packets.extend(rest);
+        let keys: Vec<i64> = packets
+            .iter()
+            .filter(|p| p.keyframe)
+            .map(|p| p.pts.as_nanos())
+            .collect();
+        eprintln!("{name}: keyframes at {keys:?}, {} forced", stats.forced_keyframes);
+        assert_eq!(packets.len(), 20, "{name}");
+        assert!(stats.forced_keyframes > 0, "{name}");
+        // At most one keyframe interval plus one frame between keyframes, to the end.
+        let mut bounds = keys.clone();
+        bounds.push(packets.last().unwrap().pts.as_nanos());
+        for w in bounds.windows(2) {
+            assert!(w[1] - w[0] <= 1_400_000_000, "{name}: gap {:?}", w);
+        }
+    }
+}

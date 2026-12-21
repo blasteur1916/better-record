@@ -14,22 +14,23 @@ use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12};
 use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVEncCommonMaxBitRate, CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonQuality,
-    CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, ICodecAPI,
-    IMF2DBuffer, IMFAsyncCallback, IMFAsyncCallback_Impl, IMFAsyncResult, IMFDXGIDeviceManager, IMFMediaEventGenerator,
-    IMFMediaType, IMFSample, IMFTrackedSample, IMFTransform, METransformDrainComplete, METransformHaveOutput,
-    METransformNeedInput, MF_E_NOTACCEPTING, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE,
-    MF_EVENT_FLAG_NONE, MF_EVENT_TYPE, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE,
-    MF_MT_MAJOR_TYPE, MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
-    MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX, MF_SA_D3D11_AWARE,
-    MF_TRANSFORM_ASYNC, MF_TRANSFORM_ASYNC_UNLOCK, MFCreateDXGIDeviceManager, MFCreateDXGISurfaceBuffer,
-    MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFCreateTrackedSample, MFMediaType_Video,
-    MFNominalRange_16_235, MFSampleExtension_CleanPoint, MFSampleExtension_DecodeTimestamp,
-    MFSampleExtension_Discontinuity, MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
-    MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_MESSAGE_SET_D3D_MANAGER,
-    MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES,
-    MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive, MFVideoPrimaries_BT709, MFVideoTransFunc_709,
-    MFVideoTransferMatrix_BT709, eAVEncCommonRateControlMode_CBR, eAVEncCommonRateControlMode_PeakConstrainedVBR,
-    eAVEncCommonRateControlMode_Quality, eAVEncCommonRateControlMode_UnconstrainedVBR, eAVEncH264VProfile_High,
+    CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize,
+    CODECAPI_AVEncVideoForceKeyFrame, ICodecAPI, IMF2DBuffer, IMFAsyncCallback, IMFAsyncCallback_Impl, IMFAsyncResult,
+    IMFDXGIDeviceManager, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTrackedSample, IMFTransform,
+    METransformDrainComplete, METransformHaveOutput, METransformNeedInput, MF_E_NOTACCEPTING,
+    MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_EVENT_FLAG_NONE, MF_EVENT_TYPE, MF_MT_AVG_BITRATE,
+    MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG_SEQUENCE_HEADER,
+    MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE,
+    MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX, MF_SA_D3D11_AWARE, MF_TRANSFORM_ASYNC, MF_TRANSFORM_ASYNC_UNLOCK,
+    MFCreateDXGIDeviceManager, MFCreateDXGISurfaceBuffer, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
+    MFCreateTrackedSample, MFMediaType_Video, MFNominalRange_16_235, MFSampleExtension_CleanPoint,
+    MFSampleExtension_DecodeTimestamp, MFSampleExtension_Discontinuity, MFT_MESSAGE_COMMAND_DRAIN,
+    MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_START_OF_STREAM,
+    MFT_MESSAGE_SET_D3D_MANAGER, MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES,
+    MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
+    MFVideoPrimaries_BT709, MFVideoTransFunc_709, MFVideoTransferMatrix_BT709, eAVEncCommonRateControlMode_CBR,
+    eAVEncCommonRateControlMode_PeakConstrainedVBR, eAVEncCommonRateControlMode_Quality,
+    eAVEncCommonRateControlMode_UnconstrainedVBR, eAVEncH264VProfile_High,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::core::{GUID, IUnknown, Interface, implement};
@@ -74,6 +75,7 @@ struct Shared {
     adjusted: AtomicU64,
     packets: AtomicU64,
     keyframes: AtomicU64,
+    forced_keyframes: AtomicU64,
     bytes: AtomicU64,
     stream_changes: AtomicU64,
     avcc: Mutex<Option<Vec<u8>>>,
@@ -183,6 +185,20 @@ impl MfH264Encoder {
         &self.info
     }
 
+    /// Sets the segment origin that frame times are measured from. Only
+    /// before the first frame: it lets a recording start its clock after the
+    /// encoder (slow to create) is ready, so no start-up time ends up in the
+    /// video's start offset.
+    pub fn set_origin(&mut self, origin: MonoTime) -> Result<(), CodecError> {
+        if self.last_time.is_some() {
+            return Err(CodecError::Unsupported(
+                "the origin cannot change after the first frame",
+            ));
+        }
+        self.origin = origin;
+        Ok(())
+    }
+
     /// Converts and queues one frame. Never waits: if the encoder is behind,
     /// the frame is dropped and counted. `valid` is the part of `texture`
     /// that holds the picture; `pts` is its capture time.
@@ -269,6 +285,7 @@ impl MfH264Encoder {
             timestamp_adjustments: s.adjusted.load(Ordering::Relaxed),
             packets: s.packets.load(Ordering::Relaxed),
             keyframes: s.keyframes.load(Ordering::Relaxed),
+            forced_keyframes: s.forced_keyframes.load(Ordering::Relaxed),
             bytes: s.bytes.load(Ordering::Relaxed),
             stream_changes: s.stream_changes.load(Ordering::Relaxed),
             surfaces_leaked: 0,
@@ -393,6 +410,10 @@ struct Worker {
     info: EncoderInfo,
     /// No sample has been given to the encoder yet.
     first_sample: bool,
+    /// Sample time (100 ns) of the last keyframe produced or requested.
+    last_keyframe: Option<i64>,
+    /// For keyframe requests; `None` if the encoder refused one.
+    codec_api: Option<ICodecAPI>,
 }
 
 impl Worker {
@@ -735,6 +756,7 @@ impl Worker {
                 *avcc = Some(h264::avc_decoder_configuration_record(&sps, &pps)?);
             }
             self.ctx.shared.keyframes.fetch_add(1, Ordering::Relaxed);
+            self.last_keyframe = Some(self.last_keyframe.map_or(time, |k| k.max(time)));
         }
 
         let s = &self.ctx.shared;
@@ -762,11 +784,39 @@ impl Worker {
         Some(blob)
     }
 
+    /// The GOP is a frame count, but capture delivers fewer frames while the
+    /// screen is still: a keyframe is requested once `keyframe_interval` has
+    /// passed since the last one, which bounds both the seek distance and
+    /// what a crash can lose (one MP4 fragment per GOP).
+    fn keyframe_by_time(&mut self, time: i64) {
+        let interval = i64::try_from(self.ctx.config.keyframe_interval.as_nanos() / 100).unwrap_or(i64::MAX);
+        let Some(last) = self.last_keyframe else {
+            // The first frame is a keyframe.
+            self.last_keyframe = Some(time);
+            return;
+        };
+        if time.saturating_sub(last) < interval {
+            return;
+        }
+        let Some(api) = &self.codec_api else {
+            return;
+        };
+        // SAFETY: valid GUID and VARIANT for the duration of the call; applies to the next input.
+        if unsafe { api.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &variant_u32(1)) }.is_ok() {
+            self.ctx.shared.forced_keyframes.fetch_add(1, Ordering::Relaxed);
+            self.last_keyframe = Some(time);
+        } else {
+            tracing::warn!("the encoder refused a keyframe request; keyframes follow the GOP frame count only");
+            self.codec_api = None;
+        }
+    }
+
     /// Builds the input sample for one frame. GPU frames given to a D3D11
     /// encoder are tracked: their surface returns to the pool only when Media
     /// Foundation releases the sample.
     fn sample_for(&mut self, frame: Input) -> Result<IMFSample, CodecError> {
         let (time, duration) = frame.times();
+        self.keyframe_by_time(time);
         let sample = match frame {
             Input::Gpu { slot, .. } => {
                 let pool = self
@@ -835,6 +885,7 @@ impl Parts {
             gop_frames: ctx.config.gop_frames(),
             b_frames_disabled: self.settings.b_frames_disabled,
         };
+        let codec_api = self.transform.cast::<ICodecAPI>().ok();
         let mut worker = Worker {
             ctx,
             transform: self.transform,
@@ -846,6 +897,8 @@ impl Parts {
             readback: Readback::new(),
             info,
             first_sample: true,
+            last_keyframe: None,
+            codec_api,
         };
         if let Err(e) = worker.refresh_stream_info() {
             tracing::warn!("could not read the encoder output stream info: {e}");
