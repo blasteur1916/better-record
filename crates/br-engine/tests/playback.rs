@@ -67,6 +67,22 @@ fn init_logs() {
         .try_init();
 }
 
+/// The adapter to play on. BR_TEST_ADAPTER_LUID=hhhhhhhh:llllllll selects
+/// one, e.g. WARP (Microsoft Basic Render Driver: software decoding, as on
+/// CI runners); otherwise the default one.
+fn adapter() -> AdapterRequest {
+    match std::env::var("BR_TEST_ADAPTER_LUID") {
+        Ok(v) => {
+            let (high, low) = v.split_once(':').unwrap();
+            AdapterRequest::Luid(br_gpu::Luid::from_parts(
+                i32::from_str_radix(high, 16).unwrap(),
+                u32::from_str_radix(low, 16).unwrap(),
+            ))
+        }
+        Err(_) => AdapterRequest::Any,
+    }
+}
+
 fn frame_time(n: u32) -> MediaTime {
     let offset: i64 = (0..n).map(|i| DELTAS_US[i as usize % DELTAS_US.len()] * 1_000).sum();
     MediaTime::from_nanos(FIRST_FRAME_NS + offset)
@@ -253,7 +269,7 @@ fn video_memory(gpu: &GpuContext) -> u64 {
 fn seeking_and_scrubbing_return_the_exact_frame_without_leaking() {
     let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let (_tmp, path) = video();
-    let mut playback = VideoPlayback::open(&path, AdapterRequest::Any).unwrap();
+    let mut playback = VideoPlayback::open(&path, adapter()).unwrap();
     eprintln!(
         "decoder: {}, GPU: {}",
         if playback.hardware_decoding().unwrap() {
@@ -311,7 +327,7 @@ fn seeking_and_scrubbing_return_the_exact_frame_without_leaking() {
 fn colours_come_out_as_bt709_limited_range() {
     let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let (_tmp, path) = video();
-    let mut playback = VideoPlayback::open(&path, AdapterRequest::Any).unwrap();
+    let mut playback = VideoPlayback::open(&path, adapter()).unwrap();
     // From the `colr` box the muxer wrote.
     assert_eq!(playback.conversion(), Some(YuvConversion::BT709_LIMITED));
     let gpu = Arc::clone(playback.gpu().unwrap());
@@ -329,7 +345,7 @@ fn colours_come_out_as_bt709_limited_range() {
 fn a_lost_device_is_rebuilt_and_playback_continues() {
     let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let (_tmp, path) = video();
-    let mut playback = VideoPlayback::open(&path, AdapterRequest::Any).unwrap();
+    let mut playback = VideoPlayback::open(&path, adapter()).unwrap();
     assert_eq!(shown(&mut playback, frame_time(30)), 30);
     let (generation, luid, lost) = {
         let lost = playback.gpu().unwrap();
@@ -351,7 +367,7 @@ fn a_lost_device_is_rebuilt_and_playback_continues() {
     assert!(!rebuilt.is_lost());
     assert_eq!(playback.stats().rebuilds, 1);
     // The process device is the new one.
-    assert!(Arc::ptr_eq(&GpuContext::acquire(AdapterRequest::Any).unwrap(), rebuilt));
+    assert!(Arc::ptr_eq(&GpuContext::acquire(adapter()).unwrap(), rebuilt));
     // Seeking backwards still works on the new device.
     assert_eq!(shown(&mut playback, frame_time(5)), 5);
 }
@@ -360,9 +376,9 @@ fn a_lost_device_is_rebuilt_and_playback_continues() {
 fn playback_uses_the_process_gpu_device() {
     let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let (_tmp, path) = video();
-    let first = VideoPlayback::open(&path, AdapterRequest::Any).unwrap();
-    let second = VideoPlayback::open(&path, AdapterRequest::Any).unwrap();
-    let shared = GpuContext::acquire(AdapterRequest::Any).unwrap();
+    let first = VideoPlayback::open(&path, adapter()).unwrap();
+    let second = VideoPlayback::open(&path, adapter()).unwrap();
+    let shared = GpuContext::acquire(adapter()).unwrap();
     assert!(Arc::ptr_eq(first.gpu().unwrap(), &shared));
     assert!(Arc::ptr_eq(second.gpu().unwrap(), &shared));
     // Asking for the same adapter by LUID also returns it.

@@ -161,6 +161,13 @@ each request returned. DXVA decoding was used.
     nothing panics.
 - **Single device:** two playbacks, `acquire(Any)` and `acquire(Luid(same))`
   return the same context; another LUID is refused.
+- **Other adapters:** the same four tests pass with `BR_TEST_ADAPTER_LUID`:
+  - RTX 4070, DXVA: video memory 184 MB before and after scrubbing;
+  - WARP, software decoding with upload: 257 MB before and after.
+
+  This software path is the one CI runners use. Its first CI run failed:
+  the plain memory buffers given to the software decoder have no
+  `IMF2DBuffer`. They are now read with the output type's default stride.
 
 ## Not verified
 
@@ -169,9 +176,8 @@ each request returned. DXVA decoding was used.
   The D3D11 path is covered only by the error classification.
 - **A profiler capture** (PIX, GPUView) of the fence pairs. That no CPU wait
   or read-back happens rests on the code paths and the counters.
-- **NVIDIA as the GPU device**, the one ADR 0002 measured. Memory with
-  playback on it was not measured.
+- **Process memory with NVIDIA as the GPU device** (ADR 0002 measured
+  260 MB for its D3D12 driver), including the extra D3D11 decode device.
+  Only local video memory was measured.
 - **Mixed adapters**, for example a video recorded on one GPU and played on
   another: decoding does not depend on it, but it was not tested.
-- **The software decoding path** runs on CI (WARP). Locally it was only
-  compiled.

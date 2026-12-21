@@ -26,13 +26,13 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC};
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MSH264DecoderMFT, IMF2DBuffer, IMFDXGIBuffer, IMFDXGIDeviceManager, IMFSample, IMFTransform,
-    MF_E_NOTACCEPTING, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_LOW_LATENCY, MF_MT_FRAME_SIZE,
-    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_SA_D3D11_AWARE, MFCreateDXGIDeviceManager,
-    MFCreateMediaType, MFMediaType_Video, MFSampleExtension_CleanPoint, MFSampleExtension_Discontinuity,
-    MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
-    MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_MESSAGE_SET_D3D_MANAGER, MFT_OUTPUT_DATA_BUFFER,
-    MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFVideoFormat_H264, MFVideoFormat_NV12,
-    MFVideoInterlace_Progressive,
+    MF_E_NOTACCEPTING, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_LOW_LATENCY,
+    MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_SA_D3D11_AWARE,
+    MFCreateDXGIDeviceManager, MFCreateMediaType, MFMediaType_Video, MFSampleExtension_CleanPoint,
+    MFSampleExtension_Discontinuity, MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_COMMAND_FLUSH,
+    MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_MESSAGE_SET_D3D_MANAGER,
+    MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES,
+    MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::core::Interface;
@@ -88,6 +88,8 @@ pub struct MfH264Decoder {
     output_buffer_size: u32,
     /// Coded size of the current output type (software path).
     coded_size: PhysicalSize,
+    /// Bytes per luma row in system-memory output (software path).
+    stride: u32,
     ready: VecDeque<DecodedFrame>,
     /// The next input starts a new stream (after creation or a flush).
     discontinuity: bool,
@@ -170,6 +172,7 @@ impl MfH264Decoder {
             provides_samples: false,
             output_buffer_size: 0,
             coded_size: size,
+            stride: size.width,
             ready: VecDeque::new(),
             discontinuity: true,
             stats: DecoderStats::default(),
@@ -383,29 +386,52 @@ impl MfH264Decoder {
             CPUAccessFlags: 0,
             MiscFlags: 0,
         };
-        let two_d: IMF2DBuffer = buffer.cast().map_err(win32("IMF2DBuffer"))?;
-        let mut line0 = std::ptr::null_mut();
-        let mut pitch = 0i32;
+        let create = |data: *const u8, pitch: u32| {
+            let data = windows::Win32::Graphics::Direct3D11::D3D11_SUBRESOURCE_DATA {
+                pSysMem: data.cast(),
+                SysMemPitch: pitch,
+                SysMemSlicePitch: 0,
+            };
+            let mut texture = None;
+            // SAFETY: `data` holds NV12 of the coded size with this pitch (luma
+            // rows, then interleaved chroma rows right after them), locked by the caller.
+            unsafe {
+                self.device
+                    .device()
+                    .CreateTexture2D(&desc, Some(&data), Some(&mut texture))
+            }
+            .map_err(win32("CreateTexture2D(decoded NV12)"))?;
+            texture.ok_or(CodecError::Unsupported("CreateTexture2D returned no texture"))
+        };
+        // A 2D buffer knows its pitch; the plain memory buffers we give the
+        // software decoder use the output type's default stride.
+        if let Ok(two_d) = buffer.cast::<IMF2DBuffer>() {
+            let mut line0 = std::ptr::null_mut();
+            let mut pitch = 0i32;
+            // SAFETY: locks the buffer; unlocked right after the texture is created.
+            unsafe { two_d.Lock2D(&mut line0, &mut pitch) }.map_err(win32("IMF2DBuffer::Lock2D"))?;
+            let texture = create(line0.cast_const(), pitch.unsigned_abs());
+            // SAFETY: matches the Lock2D above.
+            let unlocked = unsafe { two_d.Unlock2D() };
+            let texture = texture?;
+            unlocked.map_err(win32("IMF2DBuffer::Unlock2D"))?;
+            return Ok(texture);
+        }
+        let mut data = std::ptr::null_mut();
+        let mut len = 0u32;
         // SAFETY: locks the buffer; unlocked right after the texture is created.
-        unsafe { two_d.Lock2D(&mut line0, &mut pitch) }.map_err(win32("IMF2DBuffer::Lock2D"))?;
-        let data = windows::Win32::Graphics::Direct3D11::D3D11_SUBRESOURCE_DATA {
-            pSysMem: line0.cast_const().cast(),
-            SysMemPitch: pitch.cast_unsigned(),
-            SysMemSlicePitch: 0,
+        unsafe { buffer.Lock(&mut data, None, Some(&mut len)) }.map_err(win32("IMFMediaBuffer::Lock"))?;
+        let needed = u64::from(self.stride) * u64::from(size.height) * 3 / 2;
+        let texture = if u64::from(len) < needed {
+            Err(CodecError::Unsupported("decoded buffer smaller than an NV12 picture"))
+        } else {
+            create(data.cast_const(), self.stride)
         };
-        let mut texture = None;
-        // SAFETY: the locked buffer holds NV12 of the coded size with this pitch
-        // (luma rows, then interleaved chroma rows right after them).
-        let created = unsafe {
-            self.device
-                .device()
-                .CreateTexture2D(&desc, Some(&data), Some(&mut texture))
-        };
-        // SAFETY: matches the Lock2D above.
-        let unlocked = unsafe { two_d.Unlock2D() };
-        created.map_err(win32("CreateTexture2D(decoded NV12)"))?;
-        unlocked.map_err(win32("IMF2DBuffer::Unlock2D"))?;
-        texture.ok_or(CodecError::Unsupported("CreateTexture2D returned no texture"))
+        // SAFETY: matches the Lock above.
+        let unlocked = unsafe { buffer.Unlock() };
+        let texture = texture?;
+        unlocked.map_err(win32("IMFMediaBuffer::Unlock"))?;
+        Ok(texture)
     }
 
     fn set_output_type(&mut self) -> Result<(), CodecError> {
@@ -421,6 +447,12 @@ impl MfH264Decoder {
                 self.coded_size = PhysicalSize::new(width, height);
             }
         }
+        // SAFETY: plain getter; a negative stride would mean bottom-up, which NV12 never is.
+        self.stride = unsafe { output.GetUINT32(&MF_MT_DEFAULT_STRIDE) }
+            .ok()
+            .map(|v| v.cast_signed().unsigned_abs())
+            .filter(|&v| v >= self.coded_size.width)
+            .unwrap_or(self.coded_size.width);
         // SAFETY: plain getter.
         let info = unsafe { self.transform.GetOutputStreamInfo(0) }.map_err(win32("GetOutputStreamInfo"))?;
         let flags = (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0).cast_unsigned();
