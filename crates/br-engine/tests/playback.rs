@@ -1,0 +1,380 @@
+//! Video playback end to end on the machine's GPU: a variable-frame-rate
+//! fMP4 (10 MHz) made by our encoder and muxer, decoded (DXVA when
+//! available), shared into the wgpu D3D12 device and converted to RGBA.
+//!
+//! Every frame carries its index as binary bars and fixed colour patches, so
+//! the test reads back what a seek returned and checks it exactly.
+
+#![cfg(windows)]
+// Test helpers outside `#[test]` functions are not covered by clippy.toml's test exemptions.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::print_stderr)]
+// Synthetic frames and timestamps are small, known values.
+#![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_possible_wrap)]
+
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use br_capture::wgc::{AdapterSelection, D3D11Device};
+use br_codec::mf::MfH264Encoder;
+use br_codec::{EncoderConfig, Submitted};
+use br_core::{MediaTime, MonoTime, PhysicalSize};
+use br_engine::playback::VideoPlayback;
+use br_gpu::wgpu;
+use br_gpu::yuv::YuvConversion;
+use br_gpu::{AdapterRequest, GpuContext, GpuError};
+use br_mux::{Mp4Writer, VideoSample, VideoTrackConfig};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Texture2D,
+};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3, IDXGIFactory4,
+};
+
+const SIZE: PhysicalSize = PhysicalSize::new(640, 360);
+const FRAMES: u32 = 150;
+/// The first frame comes 50 ms after the segment origin (a late first frame).
+const FIRST_FRAME_NS: i64 = 50_000_000;
+/// Variable spacing, in microseconds, like a capture of moving content.
+const DELTAS_US: [i64; 6] = [16_667, 8_333, 33_333, 13_889, 100_000, 20_833];
+/// Index bars: 8 bars of 80 px at the bottom.
+const BARS: u32 = 8;
+const BAR_TOP: u32 = 280;
+/// Patches in the top band: (x range, rgb).
+const PATCHES: [(u32, [u8; 3]); 6] = [
+    (0, [255, 0, 0]),
+    (1, [0, 255, 0]),
+    (2, [0, 0, 255]),
+    (3, [128, 128, 128]),
+    (4, [255, 255, 255]),
+    (5, [16, 32, 200]),
+];
+const PATCH_WIDTH: u32 = 100;
+const PATCH_BOTTOM: u32 = 200;
+
+/// Tests share the process's single GPU device; the device-loss test must not
+/// pull it from under the others.
+static GPU_LOCK: Mutex<()> = Mutex::new(());
+
+fn init_logs() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "br_engine=info,br_gpu=info,br_codec=info".into()),
+        )
+        .with_test_writer()
+        .try_init();
+}
+
+fn frame_time(n: u32) -> MediaTime {
+    let offset: i64 = (0..n).map(|i| DELTAS_US[i as usize % DELTAS_US.len()] * 1_000).sum();
+    MediaTime::from_nanos(FIRST_FRAME_NS + offset)
+}
+
+fn pixels(n: u32) -> Vec<u8> {
+    let (w, h) = (SIZE.width, SIZE.height);
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let [r, g, b] = if y < PATCH_BOTTOM {
+                PATCHES
+                    .iter()
+                    .find(|(i, _)| x / PATCH_WIDTH == *i)
+                    .map_or([40, 40, 40], |(_, c)| *c)
+            } else if y >= BAR_TOP {
+                let bit = x / (w / BARS);
+                if (n >> (BARS - 1 - bit)) & 1 == 1 {
+                    [255; 3]
+                } else {
+                    [0; 3]
+                }
+            } else {
+                // Moving content between the two bands.
+                let v = ((x + 3 * n) % 64) as u8 * 4;
+                [v, 255 - v, 90]
+            };
+            px.extend_from_slice(&[b, g, r, 255]);
+        }
+    }
+    px
+}
+
+/// Encodes the test video with our encoder and muxer (as a recording does).
+fn make_video(path: &Path) {
+    let device = D3D11Device::create(&AdapterSelection::Default).unwrap();
+    let origin = MonoTime::from_nanos(10_000_000_000);
+    let config = EncoderConfig::new(SIZE, 60);
+    let mut encoder = MfH264Encoder::new(Arc::clone(&device), &config, origin).unwrap();
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: SIZE.width,
+        Height: SIZE.height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+        ..Default::default()
+    };
+    let mut source: Option<ID3D11Texture2D> = None;
+    // SAFETY: valid descriptor, no initial data.
+    unsafe { device.device().CreateTexture2D(&desc, None, Some(&mut source)) }.unwrap();
+    let source = source.unwrap();
+
+    let mut packets = Vec::new();
+    for n in 0..FRAMES {
+        let px = pixels(n);
+        // SAFETY: `px` holds SIZE BGRA pixels with a row pitch of width * 4.
+        unsafe {
+            device
+                .immediate_context()
+                .UpdateSubresource(&source, 0, None, px.as_ptr().cast(), SIZE.width * 4, 0);
+        }
+        let pts = MonoTime::from_nanos(origin.as_nanos() + frame_time(n).as_nanos() as u64);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while encoder.encode(&source, SIZE, pts).unwrap() != Submitted::Queued {
+            assert!(Instant::now() < deadline, "frame {n} not queued");
+            packets.extend(encoder.packets());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        packets.extend(encoder.packets());
+    }
+    let avcc = encoder.avcc();
+    let (rest, stats) = encoder.finish().unwrap();
+    packets.extend(rest);
+    assert_eq!(packets.len(), FRAMES as usize, "{stats:?}");
+    let avcc = avcc.or_else(|| {
+        let (sps, pps) = br_mux::h264::parameter_sets(&packets[0].data)?;
+        br_mux::h264::avc_decoder_configuration_record(sps, pps).ok()
+    });
+    let mut mux = Mp4Writer::create(path, &VideoTrackConfig::new(avcc.unwrap(), 60)).unwrap();
+    for p in &packets {
+        mux.write(&VideoSample {
+            pts: p.pts,
+            dts: p.dts,
+            keyframe: p.keyframe,
+            annex_b: &p.data,
+        })
+        .unwrap();
+    }
+    let mux = mux.finish().unwrap();
+    eprintln!(
+        "test video: {} frames, {} keyframes, {} fragments",
+        FRAMES, stats.keyframes, mux.fragments
+    );
+    assert!(mux.fragments >= 3, "the test needs several GOPs");
+}
+
+fn video() -> (tempfile::TempDir, std::path::PathBuf) {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("screen.mp4");
+    make_video(&path);
+    (tmp, path)
+}
+
+/// RGBA bytes of `texture` (tight rows).
+fn read_back(gpu: &GpuContext, texture: &wgpu::Texture) -> Vec<u8> {
+    let (w, h) = (texture.width(), texture.height());
+    let padded = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let buffer = gpu.device().create_buffer(&wgpu::BufferDescriptor {
+        label: Some("test read-back"),
+        size: u64::from(padded * h),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = gpu
+        .device()
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(h),
+            },
+        },
+        texture.size(),
+    );
+    gpu.queue().submit([encoder.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    gpu.device().poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let data = buffer.slice(..).get_mapped_range().unwrap();
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for row in data.chunks(padded as usize).take(h as usize) {
+        out.extend_from_slice(&row[..(w * 4) as usize]);
+    }
+    out
+}
+
+fn pixel(rgba: &[u8], x: u32, y: u32) -> [u8; 3] {
+    let i = ((y * SIZE.width + x) * 4) as usize;
+    [rgba[i], rgba[i + 1], rgba[i + 2]]
+}
+
+/// The frame index encoded in the bars.
+fn index_of(rgba: &[u8]) -> u32 {
+    let bar = SIZE.width / BARS;
+    (0..BARS).fold(0, |n, b| {
+        let [r, g, bl] = pixel(rgba, b * bar + bar / 2, (BAR_TOP + SIZE.height) / 2);
+        let lit = u32::from(r) + u32::from(g) + u32::from(bl) > 3 * 128;
+        (n << 1) | u32::from(lit)
+    })
+}
+
+fn shown(playback: &mut VideoPlayback, time: MediaTime) -> u32 {
+    playback.frame_at(time).unwrap();
+    let gpu = Arc::clone(playback.gpu().unwrap());
+    let texture = playback.frame_at(time).unwrap().clone();
+    index_of(&read_back(&gpu, &texture))
+}
+
+/// Local video memory used by this process on the adapter.
+fn video_memory(gpu: &GpuContext) -> u64 {
+    let luid = gpu.info().luid.unwrap();
+    // SAFETY: plain factory creation and adapter lookup.
+    let factory: IDXGIFactory4 = unsafe { CreateDXGIFactory1() }.unwrap();
+    let luid = windows::Win32::Foundation::LUID {
+        LowPart: (luid.0 & 0xFFFF_FFFF) as u32,
+        HighPart: (luid.0 >> 32) as i32,
+    };
+    // SAFETY: as above.
+    let adapter: IDXGIAdapter3 = unsafe { factory.EnumAdapterByLuid(luid) }.unwrap();
+    let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+    // SAFETY: valid out-pointer.
+    unsafe { adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) }.unwrap();
+    info.CurrentUsage
+}
+
+#[test]
+fn seeking_and_scrubbing_return_the_exact_frame_without_leaking() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (_tmp, path) = video();
+    let mut playback = VideoPlayback::open(&path, AdapterRequest::Any).unwrap();
+    eprintln!(
+        "decoder: {}, GPU: {}",
+        if playback.hardware_decoding().unwrap() {
+            "DXVA"
+        } else {
+            "software"
+        },
+        playback.gpu().unwrap().info().name
+    );
+    let times = playback.frame_times();
+    assert_eq!(times.len(), FRAMES as usize);
+    // The exact 10 MHz times that were written, first frame late.
+    for (n, t) in times.iter().enumerate() {
+        assert_eq!(*t, frame_time(n as u32));
+    }
+
+    // Before the first frame: the first frame. Between frames: the earlier one.
+    assert_eq!(shown(&mut playback, MediaTime::ZERO), 0);
+    for n in 0..FRAMES {
+        let t = frame_time(n);
+        assert_eq!(shown(&mut playback, t), n, "at the time of frame {n}");
+        let next = frame_time(n + 1);
+        let between = MediaTime::from_nanos(t.as_nanos() + (next.as_nanos() - t.as_nanos()) / 2);
+        assert_eq!(shown(&mut playback, between), n, "between frames {n} and {}", n + 1);
+        assert!(playback.frames_held() <= 1);
+    }
+    let played = playback.stats();
+    assert!(played.reader.sequential > 0, "{played:?}");
+
+    // Scrubbing: random positions, backwards and forwards.
+    let gpu = Arc::clone(playback.gpu().unwrap());
+    let before = video_memory(&gpu);
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    for i in 0..400 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let n = (state % u64::from(FRAMES)) as u32;
+        assert_eq!(shown(&mut playback, frame_time(n)), n, "scrub step {i} to frame {n}");
+        assert!(playback.frames_held() <= 1, "decoder surfaces held after step {i}");
+    }
+    let after = video_memory(&gpu);
+    let stats = playback.stats();
+    eprintln!("{stats:#?}\nvideo memory {} -> {} MB", before >> 20, after >> 20);
+    assert!(stats.reader.seeks > 0 && stats.reader.discarded > 0);
+    assert_eq!(stats.import.cpu_waits, 0);
+    assert!(
+        after <= before + 32 * 1024 * 1024,
+        "video memory grew by {} MB while scrubbing",
+        (after.saturating_sub(before)) >> 20
+    );
+}
+
+#[test]
+fn colours_come_out_as_bt709_limited_range() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (_tmp, path) = video();
+    let mut playback = VideoPlayback::open(&path, AdapterRequest::Any).unwrap();
+    // From the `colr` box the muxer wrote.
+    assert_eq!(playback.conversion(), Some(YuvConversion::BT709_LIMITED));
+    let gpu = Arc::clone(playback.gpu().unwrap());
+    let rgba = read_back(&gpu, &playback.frame_at(frame_time(40)).unwrap().clone());
+    for (i, want) in PATCHES {
+        // The middle of each patch, away from chroma bleeding at the edges.
+        let got = pixel(&rgba, i * PATCH_WIDTH + PATCH_WIDTH / 2, PATCH_BOTTOM / 2);
+        let worst = got.iter().zip(want).map(|(g, w)| g.abs_diff(w)).max().unwrap();
+        eprintln!("patch {i}: want {want:?}, got {got:?}");
+        assert!(worst <= 6, "patch {i}: want {want:?}, got {got:?}");
+    }
+}
+
+#[test]
+fn a_lost_device_is_rebuilt_and_playback_continues() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (_tmp, path) = video();
+    let mut playback = VideoPlayback::open(&path, AdapterRequest::Any).unwrap();
+    assert_eq!(shown(&mut playback, frame_time(30)), 30);
+    let (generation, luid, lost) = {
+        let lost = playback.gpu().unwrap();
+        lost.simulate_device_loss();
+        assert!(lost.is_lost());
+        assert!(matches!(lost.check(), Err(GpuError::DeviceLost(_))));
+        (lost.info().generation, lost.info().luid, Arc::downgrade(lost))
+    };
+    // No reference to the lost device is kept here: D3D12 has one device per
+    // adapter and process, so a new one on the same adapter can only be
+    // created once every reference to the removed one is gone.
+
+    // Next frame: the loss is detected, everything is rebuilt, the frame is right.
+    assert_eq!(shown(&mut playback, frame_time(90)), 90);
+    assert!(lost.upgrade().is_none(), "the lost device is still referenced");
+    let rebuilt = playback.gpu().unwrap();
+    assert!(rebuilt.info().generation > generation);
+    assert_eq!(rebuilt.info().luid, luid, "rebuilt on another adapter");
+    assert!(!rebuilt.is_lost());
+    assert_eq!(playback.stats().rebuilds, 1);
+    // The process device is the new one.
+    assert!(Arc::ptr_eq(&GpuContext::acquire(AdapterRequest::Any).unwrap(), rebuilt));
+    // Seeking backwards still works on the new device.
+    assert_eq!(shown(&mut playback, frame_time(5)), 5);
+}
+
+#[test]
+fn playback_uses_the_process_gpu_device() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (_tmp, path) = video();
+    let first = VideoPlayback::open(&path, AdapterRequest::Any).unwrap();
+    let second = VideoPlayback::open(&path, AdapterRequest::Any).unwrap();
+    let shared = GpuContext::acquire(AdapterRequest::Any).unwrap();
+    assert!(Arc::ptr_eq(first.gpu().unwrap(), &shared));
+    assert!(Arc::ptr_eq(second.gpu().unwrap(), &shared));
+    // Asking for the same adapter by LUID also returns it.
+    let luid = shared.info().luid.unwrap();
+    assert!(Arc::ptr_eq(
+        &GpuContext::acquire(AdapterRequest::Luid(luid)).unwrap(),
+        &shared
+    ));
+    // Another adapter while this device is alive: refused, never a second device.
+    let other = br_gpu::Luid(luid.0 ^ 1);
+    assert!(matches!(
+        GpuContext::acquire(AdapterRequest::Luid(other)),
+        Err(GpuError::AdapterInUse { .. })
+    ));
+}

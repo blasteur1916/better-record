@@ -1,8 +1,9 @@
 //! Hardware video encode and decode behind the `VideoEncoder` / `VideoDecoder`
 //! traits. Backends: Media Foundation, VideoToolbox, Vulkan Video.
 //!
-//! Only H.264 encoding through Media Foundation exists so far (the `mf`
-//! module, Windows). Its output is what the MP4 muxer expects: Annex B access
+//! Only H.264 through Media Foundation exists so far (the `mf` module,
+//! Windows): encoding, and DXVA decoding with frame-accurate access to
+//! recorded fMP4 files. The encoder's output is what the MP4 muxer expects: Annex B access
 //! units, no B-frames (`pts == dts`), a keyframe at least every second,
 //! timestamps taken from the capture (variable frame rate), and BT.709
 //! limited-range colour signalled in the bitstream.
@@ -177,7 +178,7 @@ pub enum Submitted {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum CodecError {
-    #[error("video encoding is not supported: {0}")]
+    #[error("not supported by the video codec: {0}")]
     Unsupported(&'static str),
     #[error("no usable H.264 encoder: {0}")]
     NoEncoder(String),
@@ -187,6 +188,8 @@ pub enum CodecError {
     DrainTimeout(Duration),
     #[error(transparent)]
     Bitstream(#[from] br_mux::h264::BitstreamError),
+    #[error("cannot read the video: {0}")]
+    Container(String),
     #[cfg(windows)]
     #[error("{operation} failed: {source}")]
     Win32 {
@@ -200,10 +203,26 @@ impl CodecError {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::Unsupported(_) | Self::NoEncoder(_) => ErrorCode::Unsupported,
-            Self::Bitstream(_) => ErrorCode::InvalidData,
+            Self::Bitstream(_) | Self::Container(_) => ErrorCode::InvalidData,
             Self::WorkerStopped(_) | Self::DrainTimeout(_) => ErrorCode::Internal,
             #[cfg(windows)]
-            Self::Win32 { .. } => ErrorCode::Os,
+            Self::Win32 { source, .. } => {
+                use windows::Win32::Graphics::Dxgi::{
+                    DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
+                    DXGI_ERROR_DRIVER_INTERNAL_ERROR,
+                };
+                let removed = [
+                    DXGI_ERROR_DEVICE_REMOVED,
+                    DXGI_ERROR_DEVICE_RESET,
+                    DXGI_ERROR_DEVICE_HUNG,
+                    DXGI_ERROR_DRIVER_INTERNAL_ERROR,
+                ];
+                if removed.contains(&source.code()) {
+                    ErrorCode::DeviceLost
+                } else {
+                    ErrorCode::Os
+                }
+            }
         }
     }
 }

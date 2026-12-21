@@ -389,9 +389,101 @@ pub fn annex_b_to_length_prefixed(annex_b: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The parameter sets of an `avcC` record, as NAL units, and the size of
+/// the samples' NAL length prefixes (1, 2 or 4 bytes).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvcConfig {
+    pub sps: Vec<Vec<u8>>,
+    pub pps: Vec<Vec<u8>>,
+    pub length_size: usize,
+}
+
+impl AvcConfig {
+    /// Parses an `AVCDecoderConfigurationRecord` (ISO/IEC 14496-15).
+    pub fn parse(avcc: &[u8]) -> Result<Self, BitstreamError> {
+        fn take<'a>(avcc: &'a [u8], at: &mut usize, n: usize) -> Result<&'a [u8], BitstreamError> {
+            let bytes = avcc.get(*at..*at + n).ok_or(BitstreamError::Truncated)?;
+            *at += n;
+            Ok(bytes)
+        }
+        fn sets(avcc: &[u8], at: &mut usize, count: usize) -> Result<Vec<Vec<u8>>, BitstreamError> {
+            (0..count)
+                .map(|_| {
+                    let len = take(avcc, at, 2)?;
+                    let len = usize::from(u16::from_be_bytes([len[0], len[1]]));
+                    take(avcc, at, len).map(<[u8]>::to_vec)
+                })
+                .collect()
+        }
+        let mut at = 0;
+        let header = take(avcc, &mut at, 5)?;
+        if header[0] != 1 {
+            return Err(BitstreamError::Unsupported("avcC version other than 1"));
+        }
+        let length_size = usize::from(header[4] & 0x03) + 1;
+        if length_size == 3 {
+            return Err(BitstreamError::Unsupported("3-byte NAL length prefixes"));
+        }
+        let sps_count = usize::from(take(avcc, &mut at, 1)?[0] & 0x1F);
+        let sps = sets(avcc, &mut at, sps_count)?;
+        let pps_count = usize::from(take(avcc, &mut at, 1)?[0]);
+        let pps = sets(avcc, &mut at, pps_count)?;
+        if sps.is_empty() || pps.is_empty() {
+            return Err(BitstreamError::Unsupported("avcC without SPS or PPS"));
+        }
+        Ok(Self { sps, pps, length_size })
+    }
+
+    /// SPS then PPS, with start codes: what a decoder needs before a keyframe.
+    pub fn annex_b_parameter_sets(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for unit in self.sps.iter().chain(&self.pps) {
+            out.extend_from_slice(&[0, 0, 0, 1]);
+            out.extend_from_slice(unit);
+        }
+        out
+    }
+}
+
+/// Converts an MP4 sample (NAL units with `length_size`-byte big-endian
+/// length prefixes) to Annex B, appending to `out`.
+pub fn length_prefixed_to_annex_b(sample: &[u8], length_size: usize, out: &mut Vec<u8>) -> Result<(), BitstreamError> {
+    let mut rest = sample;
+    while !rest.is_empty() {
+        let prefix = rest.get(..length_size).ok_or(BitstreamError::Truncated)?;
+        let len = prefix.iter().fold(0usize, |acc, b| (acc << 8) | usize::from(*b));
+        let unit = rest
+            .get(length_size..length_size + len)
+            .ok_or(BitstreamError::Truncated)?;
+        out.extend_from_slice(&[0, 0, 0, 1]);
+        out.extend_from_slice(unit);
+        rest = &rest[length_size + len..];
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn avcc_and_samples_round_trip_to_annex_b() {
+        let pps = [0x68, 0xEB, 0xC3, 0xCB, 0x22, 0xC0];
+        let avcc = avc_decoder_configuration_record(SPS_1080P, &pps).unwrap();
+        let config = AvcConfig::parse(&avcc).unwrap();
+        assert_eq!(config.sps, vec![SPS_1080P.to_vec()]);
+        assert_eq!(config.pps, vec![pps.to_vec()]);
+        assert_eq!(config.length_size, 4);
+
+        let annex_b = [0, 0, 0, 1, 0x65, 0x88, 0x84, 0, 0, 0, 1, 0x06, 0x05];
+        let sample = annex_b_to_length_prefixed(&annex_b);
+        let mut back = Vec::new();
+        length_prefixed_to_annex_b(&sample, 4, &mut back).unwrap();
+        assert_eq!(back, annex_b);
+        assert!(length_prefixed_to_annex_b(&sample[..sample.len() - 1], 4, &mut back).is_err());
+        // High profile: 4 extension bytes end the record; cut into the PPS.
+        assert!(AvcConfig::parse(&avcc[..avcc.len() - 6]).is_err());
+    }
 
     /// SPS and PPS written by ffmpeg/libx264 (`-profile:v high -level 4.0 -bf 0
     /// -colorspace bt709 -color_range tv`), 1920x1080. ffprobe reports for this

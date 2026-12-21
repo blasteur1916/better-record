@@ -997,14 +997,14 @@ fn output_type(
 }
 
 #[derive(Clone, Copy)]
-enum Direction {
+pub(super) enum Direction {
     Input,
     Output,
 }
 
 /// The first type of `subtype` the encoder proposes for a stream. Input types
 /// can only be listed once the output type is set.
-fn available_type(transform: &IMFTransform, direction: Direction, subtype: &GUID) -> Option<IMFMediaType> {
+pub(super) fn available_type(transform: &IMFTransform, direction: Direction, subtype: &GUID) -> Option<IMFMediaType> {
     (0..64)
         .map_while(|i| match direction {
             // SAFETY: plain enumeration; stops at MF_E_NO_MORE_TYPES.
@@ -1098,7 +1098,7 @@ fn tracked_sample(pool: &Arc<Nv12Pool>, slot: usize) -> Result<IMFSample, CodecE
     Ok(sample)
 }
 
-fn memory_sample(capacity: u32) -> Result<IMFSample, CodecError> {
+pub(super) fn memory_sample(capacity: u32) -> Result<IMFSample, CodecError> {
     // SAFETY: plain constructors.
     let buffer = unsafe { MFCreateMemoryBuffer(capacity) }.map_err(win32("MFCreateMemoryBuffer"))?;
     // SAFETY: as above.
@@ -1108,7 +1108,7 @@ fn memory_sample(capacity: u32) -> Result<IMFSample, CodecError> {
     Ok(sample)
 }
 
-fn bytes_sample(bytes: &[u8]) -> Result<IMFSample, CodecError> {
+pub(super) fn bytes_sample(bytes: &[u8]) -> Result<IMFSample, CodecError> {
     let len = u32::try_from(bytes.len()).map_err(|_| CodecError::Unsupported("frame over 4 GiB"))?;
     // SAFETY: plain constructor.
     let buffer = unsafe { MFCreateMemoryBuffer(len) }.map_err(win32("MFCreateMemoryBuffer"))?;

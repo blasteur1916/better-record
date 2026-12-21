@@ -85,5 +85,6 @@ included.
 
 ## Not yet verified
 
-- Real device loss (for example `dxcap -forcetdr`). This will be covered by
-  `br-gpu` tests in Phase 1, step 9.
+- Real device loss (for example `dxcap -forcetdr`). Step 9 covers a removed
+  D3D12 device (`ID3D12Device5::RemoveDevice`) and the rebuild of the video
+  pipeline on a new device (ADR 0008). A real TDR is still untested.

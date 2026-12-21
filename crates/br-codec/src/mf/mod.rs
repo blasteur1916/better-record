@@ -12,8 +12,10 @@
 //! created and used on the encoder thread only.
 
 mod convert;
+mod decoder;
 mod encoder;
 mod pool;
+mod reader;
 mod select;
 
 use std::mem::ManuallyDrop;
@@ -23,7 +25,9 @@ use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_LITE, MFStart
 use windows::Win32::System::Variant::{VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_UI4};
 
 pub use convert::VideoConverter;
+pub use decoder::{DecodedFrame, DecoderInfo, DecoderStats, MfH264Decoder};
 pub use encoder::MfH264Encoder;
+pub use reader::{Mp4VideoReader, ReaderStats};
 
 use crate::CodecError;
 

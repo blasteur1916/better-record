@@ -2,9 +2,12 @@
 //! platform `cfg`.
 //!
 //! So far: the bundle lock ([`lock`]), crash recovery ([`recovery`]) and, on
-//! Windows, the recording session (the `session` module).
+//! Windows, the recording session and video playback (the `session` and
+//! `playback` modules).
 
 pub mod lock;
+#[cfg(windows)]
+pub mod playback;
 pub mod recovery;
 #[cfg(windows)]
 pub mod session;
@@ -35,6 +38,8 @@ pub enum EngineError {
     Mux(#[from] br_mux::MuxError),
     #[error(transparent)]
     Platform(#[from] br_platform::PlatformError),
+    #[error(transparent)]
+    Gpu(#[from] br_gpu::GpuError),
     #[cfg(windows)]
     #[error(transparent)]
     Capture(#[from] br_capture::CaptureError),
@@ -64,6 +69,7 @@ impl EngineError {
             Self::InputLog(_) => ErrorCode::InvalidData,
             Self::Mux(e) => e.code(),
             Self::Platform(e) => e.code(),
+            Self::Gpu(e) => e.code(),
             #[cfg(windows)]
             Self::Capture(e) => e.code(),
             #[cfg(windows)]

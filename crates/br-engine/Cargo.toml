@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 br-core = { workspace = true }
+br-gpu = { workspace = true }
 br-mux = { workspace = true }
 br-platform = { workspace = true }
 br-project = { workspace = true }
@@ -25,6 +26,15 @@ br-input = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+
+[target.'cfg(windows)'.dev-dependencies]
+tracing-subscriber = { workspace = true }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+] }
 
 [lints]
 workspace = true

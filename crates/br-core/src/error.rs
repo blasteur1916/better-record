@@ -24,6 +24,9 @@ pub enum ErrorCode {
     InvalidData,
     /// An OS call failed for a reason the user cannot act on.
     Os,
+    /// The GPU was reset or removed (driver update, TDR, eGPU unplugged).
+    /// Recoverable: GPU resources are rebuilt on a new device.
+    DeviceLost,
     /// A bug: an invariant was violated.
     Internal,
 }
@@ -38,6 +41,7 @@ impl ErrorCode {
             Self::Io => "io",
             Self::InvalidData => "invalid_data",
             Self::Os => "os",
+            Self::DeviceLost => "device_lost",
             Self::Internal => "internal",
         }
     }
@@ -63,6 +67,7 @@ mod tests {
             ErrorCode::Io,
             ErrorCode::InvalidData,
             ErrorCode::Os,
+            ErrorCode::DeviceLost,
             ErrorCode::Internal,
         ] {
             assert_eq!(serde_json::to_string(&code).unwrap(), format!("\"{}\"", code.as_str()));
