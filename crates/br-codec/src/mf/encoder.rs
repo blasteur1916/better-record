@@ -321,25 +321,32 @@ impl MfH264Encoder {
     }
 
     /// Fallback without a video processor: read the frame back and convert it
-    /// in Rust. Pixels beyond the source (a window that shrank) are black;
-    /// a larger source is cropped. Slow, but exact.
+    /// in Rust, placed exactly as the video processor places it
+    /// ([`nv12::Placement`]: odd edge cropped, other sizes letterboxed).
+    /// Slow, but exact.
     fn convert_on_cpu(&mut self, texture: &ID3D11Texture2D, valid: PhysicalSize) -> Result<Vec<u8>, CodecError> {
         let out = self.output_size;
-        let region = PhysicalSize::new(valid.width.min(out.width), valid.height.min(out.height));
-        let (w, rw) = (out.width as usize, region.width as usize);
-        let mut bgra = [0u8, 0, 0, 255].repeat(w * out.height as usize);
+        let texture_size = super::convert::texture_size(texture);
+        let valid = PhysicalSize::new(
+            valid.width.min(texture_size.width),
+            valid.height.min(texture_size.height),
+        );
+        let (w, h) = (valid.width as usize, valid.height as usize);
+        let mut source = vec![0u8; w * h * 4];
         self.readback.read(
             self.device.device(),
             self.device.immediate_context(),
             texture,
             DXGI_FORMAT_B8G8R8A8_UNORM,
-            region,
+            valid,
             |bytes, pitch| {
-                for (y, row) in bytes.chunks(pitch).take(region.height as usize).enumerate() {
-                    bgra[y * w * 4..y * w * 4 + rw * 4].copy_from_slice(&row[..rw * 4]);
+                for (y, row) in bytes.chunks(pitch).take(h).enumerate() {
+                    source[y * w * 4..(y + 1) * w * 4].copy_from_slice(&row[..w * 4]);
                 }
             },
         )?;
+        let bgra = nv12::place_bgra(&source, w * 4, valid, out);
+        let w = out.width as usize;
         nv12::bgra_to_nv12(&bgra, w * 4, out).ok_or(CodecError::Unsupported("invalid frame size for CPU conversion"))
     }
 }

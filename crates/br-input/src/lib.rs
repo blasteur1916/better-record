@@ -16,8 +16,7 @@ use std::time::Duration;
 use br_core::{DisplayId, ErrorCode, MonoTime, WindowId};
 use serde::Serialize;
 
-/// `cursor_id` of input events while the cursor is hidden. Not in the cursor index.
-pub const HIDDEN_CURSOR: u16 = u16::MAX;
+pub use br_project::tracks::HIDDEN_CURSOR;
 
 /// Files of one segment.
 #[derive(Debug, Clone, PartialEq, Eq)]

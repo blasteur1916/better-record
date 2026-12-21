@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 
+use br_core::{PhysicalRect, ScaleFactor};
 use br_platform::qpc;
 use br_project::input_log::MouseButton;
 use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
@@ -29,12 +30,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_XBUTTONUP,
 };
 
+use crate::GeometrySource;
 use crate::keys::{ModifierState, is_shortcut};
 
 /// Cursor poll period requested from the OS timer (about 64 Hz in practice).
 const POLL_MS: u32 = 8;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum RawKind {
     Move,
     /// A position seen by the cursor poll but not reported by the mouse hook
@@ -54,6 +56,13 @@ pub(crate) enum RawKind {
     Cursor {
         handle: usize,
         visible: bool,
+    },
+    /// The captured area changed, seen by the poll in the same tick as the
+    /// pointer position (same timestamp), so that the two stay consistent
+    /// while a window is dragged.
+    Geometry {
+        rect: PhysicalRect,
+        scale: ScaleFactor,
     },
 }
 
@@ -75,6 +84,8 @@ struct HookState {
     /// Key of the shortcut being held, to ignore keyboard auto-repeat.
     held_shortcut: Option<u16>,
     cursor: Option<(usize, bool)>,
+    geometry_source: Option<GeometrySource>,
+    geometry: Option<(PhysicalRect, ScaleFactor)>,
 }
 
 impl HookState {
@@ -205,7 +216,8 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-/// Cursor shape and position, from the message loop (not a hook callback).
+/// Cursor shape and position, and the captured area's geometry, from the
+/// message loop (not a hook callback).
 fn poll_cursor() {
     let now = qpc::ticks();
     let mut info = CURSORINFO {
@@ -228,12 +240,29 @@ fn poll_cursor() {
             s.cursor = Some((handle, visible));
             s.push(now, RawKind::Cursor { handle, visible });
         }
+        // A minimized window has no geometry: it keeps its last one.
+        let current = match &s.geometry_source {
+            Some(GeometrySource::Window(id)) => br_platform::win32::window_geometry(*id),
+            Some(GeometrySource::Display(id)) => br_platform::win32::display_geometry(id),
+            None => None,
+        };
+        if let Some((rect, scale)) = current
+            && s.geometry != Some((rect, scale))
+        {
+            s.geometry = Some((rect, scale));
+            s.push(now, RawKind::Geometry { rect, scale });
+        }
     });
 }
 
 /// Installs the hooks, reports the thread id (for `WM_QUIT`) on `ready`, and
 /// runs the message loop until `WM_QUIT`.
-pub(crate) fn run(ring: rtrb::Producer<RawEvent>, dropped: Arc<AtomicU64>, ready: &SyncSender<Result<u32, String>>) {
+pub(crate) fn run(
+    ring: rtrb::Producer<RawEvent>,
+    dropped: Arc<AtomicU64>,
+    geometry_source: Option<GeometrySource>,
+    ready: &SyncSender<Result<u32, String>>,
+) {
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(HookState {
             ring,
@@ -242,6 +271,8 @@ pub(crate) fn run(ring: rtrb::Producer<RawEvent>, dropped: Arc<AtomicU64>, ready
             position: (0, 0),
             held_shortcut: None,
             cursor: None,
+            geometry_source,
+            geometry: None,
         });
     });
     // Physical coordinates from GetCursorInfo, like the hooks report.

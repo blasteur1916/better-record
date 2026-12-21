@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::path::BundlePath;
 
+/// `cursor_id` of input events while the cursor is hidden. Not in the cursor index.
+pub const HIDDEN_CURSOR: u16 = u16::MAX;
+
 /// `cursors/index.json`: every cursor shape seen during the segment.
 /// `cursor_id` in the input log refers to [`CursorShape::id`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

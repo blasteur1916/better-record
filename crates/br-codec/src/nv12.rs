@@ -20,6 +20,121 @@ pub fn encoded_size(size: PhysicalSize) -> PhysicalSize {
     PhysicalSize::new(size.width & !1, size.height & !1)
 }
 
+/// Where a captured picture lands in the encoded frame. The encoded size is
+/// fixed for a stream (the source's size when it started, see
+/// [`encoded_size`]); a source of another size (a captured window was
+/// resized) is scaled to fit, centred, on even coordinates, with black bars.
+///
+/// Both conversion paths (GPU video processor, CPU fallback) place pictures
+/// with this, and the renderer maps captured coordinates with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    /// The part of the source that is used: all of it, except an odd last
+    /// column or row when the source is the stream's own size.
+    pub source: PhysicalSize,
+    /// Top-left corner of the picture in the encoded frame.
+    pub x: u32,
+    pub y: u32,
+    /// Size of the picture in the encoded frame.
+    pub size: PhysicalSize,
+}
+
+impl Placement {
+    /// `valid` is the size of the captured picture, `output` the encoded size.
+    pub fn new(valid: PhysicalSize, output: PhysicalSize) -> Self {
+        if encoded_size(valid) == output {
+            // Same picture, odd last row or column cropped, never scaled.
+            return Self {
+                source: output,
+                x: 0,
+                y: 0,
+                size: output,
+            };
+        }
+        // Aspect-preserving fit, centred, on even coordinates.
+        let scale = (f64::from(output.width) / f64::from(valid.width.max(1)))
+            .min(f64::from(output.height) / f64::from(valid.height.max(1)));
+        let fit = |v: u32, max: u32| {
+            // Bounded by `max`, so it fits u32.
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "clamped to 0..=max"
+            )]
+            let n = (f64::from(v) * scale).round().clamp(0.0, f64::from(max)) as u32;
+            n & !1
+        };
+        let size = PhysicalSize::new(fit(valid.width, output.width), fit(valid.height, output.height));
+        Self {
+            source: valid,
+            x: ((output.width - size.width) / 2) & !1,
+            y: ((output.height - size.height) / 2) & !1,
+            size,
+        }
+    }
+
+    /// Horizontal and vertical encoded pixels per source pixel.
+    pub fn scale(&self) -> (f64, f64) {
+        (
+            f64::from(self.size.width) / f64::from(self.source.width.max(1)),
+            f64::from(self.size.height) / f64::from(self.source.height.max(1)),
+        )
+    }
+
+    /// A position in source pixels (continuous: pixel `i` spans `i..i+1`)
+    /// to the same position in the encoded frame.
+    pub fn to_encoded(&self, x: f64, y: f64) -> (f64, f64) {
+        let (sx, sy) = self.scale();
+        (f64::from(self.x) + x * sx, f64::from(self.y) + y * sy)
+    }
+}
+
+/// The BGRA picture of an encoded frame: the `valid` pixels of `src` (row
+/// pitch `stride` bytes) placed by [`Placement`] into `output`, black
+/// elsewhere. Scaling, when needed, is bilinear at pixel centres, as the
+/// video processor does.
+pub fn place_bgra(src: &[u8], stride: usize, valid: PhysicalSize, output: PhysicalSize) -> Vec<u8> {
+    let p = Placement::new(valid, output);
+    let (ow, oh) = (output.width as usize, output.height as usize);
+    let mut out = [0u8, 0, 0, 255].repeat(ow * oh);
+    let (sw, sh) = (p.source.width as usize, p.source.height as usize);
+    if sw == 0 || sh == 0 {
+        return out;
+    }
+    let at = |x: usize, y: usize, c: usize| f64::from(src.get(y * stride + x * 4 + c).copied().unwrap_or(0));
+    let (scale_x, scale_y) = p.scale();
+    for dy in 0..p.size.height as usize {
+        for dx in 0..p.size.width as usize {
+            let o = ((p.y as usize + dy) * ow + p.x as usize + dx) * 4;
+            if p.size == p.source {
+                for c in 0..3 {
+                    out[o + c] = src.get(dy * stride + dx * 4 + c).copied().unwrap_or(0);
+                }
+                continue;
+            }
+            // Centre of the destination pixel, in source pixels.
+            let fx = ((dx as f64 + 0.5) / scale_x - 0.5).clamp(0.0, (sw - 1) as f64);
+            let fy = ((dy as f64 + 0.5) / scale_y - 0.5).clamp(0.0, (sh - 1) as f64);
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "clamped to the source"
+            )]
+            let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
+            let (x1, y1) = ((x0 + 1).min(sw - 1), (y0 + 1).min(sh - 1));
+            let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
+            for c in 0..3 {
+                let top = at(x0, y0, c) * (1.0 - tx) + at(x1, y0, c) * tx;
+                let bottom = at(x0, y1, c) * (1.0 - tx) + at(x1, y1, c) * tx;
+                #[expect(clippy::cast_possible_truncation, reason = "f64 to f32 for rounding only")]
+                let v = (top * (1.0 - ty) + bottom * ty) as f32;
+                out[o + c] = clamp_u8(v);
+            }
+        }
+    }
+    out
+}
+
 /// Bytes of an NV12 picture without row padding.
 pub fn nv12_len(size: PhysicalSize) -> usize {
     let luma = size.width as usize * size.height as usize;
@@ -133,6 +248,49 @@ mod tests {
         assert_eq!(&nv12[..4], &[63, 32, 63, 32]);
         let purple = convert_solid(128, 0, 128);
         assert!(nv12[4].abs_diff(purple.1) <= 1 && nv12[5].abs_diff(purple.2) <= 1);
+    }
+
+    #[test]
+    fn odd_size_is_cropped_not_scaled() {
+        let p = Placement::new(PhysicalSize::new(641, 481), PhysicalSize::new(640, 480));
+        assert_eq!(p.source, PhysicalSize::new(640, 480));
+        assert_eq!((p.x, p.y, p.size), (0, 0, PhysicalSize::new(640, 480)));
+        assert_eq!(p.to_encoded(10.5, 20.25), (10.5, 20.25));
+    }
+
+    #[test]
+    fn other_sizes_fit_centred_on_even_coordinates() {
+        // Window grew from 640x480 to 960x480: scaled to 640x320, centred vertically.
+        let p = Placement::new(PhysicalSize::new(960, 480), PhysicalSize::new(640, 480));
+        assert_eq!((p.x, p.y, p.size), (0, 80, PhysicalSize::new(640, 320)));
+        assert_eq!(p.to_encoded(480.0, 240.0), (320.0, 240.0));
+        // Shrunk to 321x241: scaled up, odd sizes kept even.
+        let p = Placement::new(PhysicalSize::new(321, 241), PhysicalSize::new(640, 480));
+        assert!(
+            [p.x, p.y, p.size.width, p.size.height]
+                .iter()
+                .all(|v| v.is_multiple_of(2))
+        );
+    }
+
+    #[test]
+    fn cpu_placement_matches_the_geometry() {
+        // A 4x2 source with a white pixel at (2, 1), into an 8x8 frame:
+        // scaled x2, centred vertically (rows 2..6).
+        let valid = PhysicalSize::new(4, 2);
+        let mut src = [0u8, 0, 0, 255].repeat(8);
+        src[(4 + 2) * 4..(4 + 2) * 4 + 3].copy_from_slice(&[255, 255, 255]);
+        let out = place_bgra(&src, 16, valid, PhysicalSize::new(8, 8));
+        let p = Placement::new(valid, PhysicalSize::new(8, 8));
+        assert_eq!((p.x, p.y, p.size), (0, 2, PhysicalSize::new(8, 4)));
+        // Source pixel (2, 1) covers encoded (4..6, 4..6).
+        assert_eq!(p.to_encoded(2.5, 1.5), (5.0, 5.0));
+        let px = |x: usize, y: usize| out[(y * 8 + x) * 4];
+        assert!(px(4, 4) > 100 && px(5, 5) > 100, "{:?}", (px(4, 4), px(5, 5)));
+        assert!(px(2, 4) < 60 && px(7, 5) < 60);
+        assert_eq!((px(0, 0), px(0, 7)), (0, 0)); // letterbox bars
+        // Same size: copied as is.
+        assert_eq!(place_bgra(&src, 16, valid, valid), src);
     }
 
     #[test]

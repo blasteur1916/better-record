@@ -1,4 +1,49 @@
 //! The compositor: WGSL passes, spring-driven camera, cursor rendering. The same
 //! graph serves the live preview and the deterministic export.
+//!
+//! v0 (ADR 0009):
+//! - [`mapping`]: desktop positions (input log) to video pixels, through the
+//!   capture geometry over time and the encoder's placement.
+//! - [`cursor`]: the pointer's interpolated position and shape over time.
+//! - [`cursor_art`] and [`cursors`]: vector re-drawings of standard cursors,
+//!   captured bitmaps for the others, premultiplied in linear light.
+//! - [`layout`]: the video on the canvas (padding, corner radius, shadow).
+//! - [`compositor`]: background gradient, analytic shadow, rounded video and
+//!   cursor, on any sRGB target (off-screen texture or swapchain).
+//!
+//! The video frame comes in as RGBA from the playback pipeline, where NV12
+//! BT.709 limited range is converted (`br_gpu::yuv`).
 
 #![forbid(unsafe_code)]
+
+pub mod compositor;
+pub mod cursor;
+pub mod cursor_art;
+pub mod cursors;
+pub mod layout;
+pub mod mapping;
+
+use br_core::ErrorCode;
+
+pub use compositor::{Compositor, CursorDraw, Scene};
+
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum RenderError {
+    #[error("cannot read a cursor image: {0}")]
+    Image(String),
+    #[error("not supported by the renderer: {0}")]
+    Unsupported(&'static str),
+    #[error(transparent)]
+    Gpu(#[from] br_gpu::GpuError),
+}
+
+impl RenderError {
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Image(_) => ErrorCode::InvalidData,
+            Self::Unsupported(_) => ErrorCode::Unsupported,
+            Self::Gpu(e) => e.code(),
+        }
+    }
+}

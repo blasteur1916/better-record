@@ -34,6 +34,9 @@ use crate::EngineError;
 pub const MAX_REBUILDS: u32 = 3;
 /// NV12 slots between the decoder and the GPU device.
 const IMPORT_SLOTS: usize = 3;
+/// The frame's format: the video's non-linear values, as decoded. Sample it
+/// through a view of `OUTPUT_FORMAT.add_srgb_suffix()` (declared on the
+/// texture) to get linear light, as `br_render::Compositor` expects.
 pub const OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -258,7 +261,8 @@ impl Pipeline {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            // The compositor samples through an sRGB view (linear light).
+            view_formats: &[OUTPUT_FORMAT.add_srgb_suffix()],
             texture_binding_view_dimension: None,
         });
         let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());

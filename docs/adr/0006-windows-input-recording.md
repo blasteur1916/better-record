@@ -76,9 +76,13 @@ All of it on the capture clock, in `input.bin`, `cursors/` and
    - Positions are physical virtual-desktop pixels: LL hooks report them
      whatever the DPI awareness, and the hook thread is per-monitor v2 for
      `GetCursorInfo`.
-   - The captured window or display is checked every 50 ms (visible frame
-     bounds and DPI). A move, resize or DPI change appends to
-     `geometry.json`.
+   - The captured window or display is checked in the same 8 ms timer tick
+     as the cursor poll, on the hook thread, with the same timestamp
+     (visible frame bounds and DPI). A move, resize or DPI change goes
+     through the ring and is appended to `geometry.json`.
+   - Until ADR 0009, it was checked every 50 ms on the writer thread, and
+     timed before that thread's writes. A dragged window then drifted
+     against the pointer by several pixels.
    - A minimized window keeps its last geometry.
 
 7. **Flushing.**

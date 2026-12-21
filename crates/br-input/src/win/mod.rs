@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
 use self::cursors::CursorCache;
 use self::hooks::{RawEvent, RawKind};
 use crate::merge::Merger;
-use crate::{GeometrySource, HIDDEN_CURSOR, InputError, InputOptions, InputStats};
+use crate::{HIDDEN_CURSOR, InputError, InputOptions, InputStats};
 
 /// Events between the hook thread and the writer: minutes of 1000 Hz mouse
 /// input, far more than the writer ever lets accumulate.
@@ -39,8 +39,6 @@ const DRAIN_PERIOD: Duration = Duration::from_millis(4);
 /// How long events wait in the merge buffer for older ones.
 const MERGE_WINDOW: MediaTime = MediaTime::from_nanos(30_000_000);
 const MERGE_CAPACITY: usize = 8_192;
-/// How often the captured window or display geometry is checked.
-const GEOMETRY_PERIOD: Duration = Duration::from_millis(50);
 
 /// A running input recording. Stop it with [`stop`](Self::stop).
 #[derive(Debug)]
@@ -80,7 +78,8 @@ impl InputRecorder {
             .name("input-hooks".into())
             .spawn({
                 let dropped = Arc::clone(&dropped);
-                move || hooks::run(producer, dropped, &ready_tx)
+                let geometry = options.geometry.clone();
+                move || hooks::run(producer, dropped, geometry, &ready_tx)
             })
             .map_err(|e| InputError::Thread(e.to_string()))?;
         let hook_thread_id = ready_rx
@@ -142,7 +141,6 @@ struct Writer {
     cursors: CursorCache,
     geometry: GeometryTrack,
     geometry_dirty: bool,
-    last_geometry: Option<(PhysicalRect, ScaleFactor)>,
     buttons: Buttons,
     cursor_id: u16,
     stats: InputStats,
@@ -168,7 +166,6 @@ impl Writer {
             cursors,
             geometry: GeometryTrack::default(),
             geometry_dirty: false,
-            last_geometry: None,
             buttons: Buttons::default(),
             cursor_id: HIDDEN_CURSOR,
             stats: InputStats::default(),
@@ -177,15 +174,10 @@ impl Writer {
 
     fn run(mut self, stop: &AtomicBool) -> Result<InputStats, InputError> {
         let mut next_flush = Instant::now() + self.options.flush_interval;
-        let mut next_geometry = Instant::now();
         while !stop.load(Ordering::Acquire) {
             self.drain_ring()?;
             let now = self.now();
             self.release(now, false)?;
-            if Instant::now() >= next_geometry {
-                self.poll_geometry(now);
-                next_geometry += GEOMETRY_PERIOD;
-            }
             if Instant::now() >= next_flush {
                 self.flush(false)?;
                 next_flush += self.options.flush_interval;
@@ -246,6 +238,10 @@ impl Writer {
                 i32::from(delta),
             ),
             RawKind::Shortcut { key } => (InputKind::Shortcut, crate::keys::hid_usage(key)),
+            RawKind::Geometry { rect, scale } => {
+                self.record_geometry(time, rect, scale);
+                return Ok(None);
+            }
             RawKind::Cursor { handle, visible } => {
                 let id = self
                     .cursors
@@ -285,24 +281,12 @@ impl Writer {
         Ok(())
     }
 
-    /// Records where the captured window or display is, when it moves,
-    /// resizes or changes DPI. A minimized window keeps its last geometry.
-    fn poll_geometry(&mut self, now: MediaTime) {
-        let current = match &self.options.geometry {
-            Some(GeometrySource::Window(id)) => br_platform::win32::window_geometry(*id),
-            Some(GeometrySource::Display(id)) => br_platform::win32::display_geometry(id),
-            None => None,
-        };
-        if let Some((rect, scale)) = current
-            && self.last_geometry != Some((rect, scale))
-        {
-            self.last_geometry = Some((rect, scale));
-            let time = if now.is_negative() { MediaTime::ZERO } else { now };
-            let time = self.geometry.changes.last().map_or(time, |l| time.max(l.time));
-            self.geometry.changes.push(GeometryChange { time, rect, scale });
-            self.geometry_dirty = true;
-            self.stats.geometry_changes += 1;
-        }
+    fn record_geometry(&mut self, time: MediaTime, rect: PhysicalRect, scale: ScaleFactor) {
+        let time = if time.is_negative() { MediaTime::ZERO } else { time };
+        let time = self.geometry.changes.last().map_or(time, |l| time.max(l.time));
+        self.geometry.changes.push(GeometryChange { time, rect, scale });
+        self.geometry_dirty = true;
+        self.stats.geometry_changes += 1;
     }
 
     /// Hands buffered events to the OS (crash-safe: `input.bin` tolerates a

@@ -35,6 +35,14 @@ capture thread: BGRA ── VideoProcessor ──► NV12 surface (pool of 6) �
 - **Source resizes.** A source of another size (a resized window) is
   scaled to fit, centred, with black bars. The encoded size never changes
   within a stream.
+- **One placement for every path (ADR 0009).** `nv12::Placement` decides
+  the crop or the letterbox. The video processor uses it, and so does the
+  renderer to map pointer positions.
+  - Until ADR 0009, the CPU fallback instead cropped or padded at the
+    top-left, so a resized window was placed differently without a video
+    processor.
+  - It now letterboxes the same way, with bilinear scaling
+    (`nv12::place_bgra`).
 - **Surface pool.** A surface is busy from conversion until Media
   Foundation releases the sample built on it (`IMFTrackedSample`
   allocator callback). The capture side never waits: without a free surface

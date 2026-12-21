@@ -83,6 +83,15 @@ fn adapter() -> AdapterRequest {
     }
 }
 
+/// Random seeks in the scrubbing test: 400 locally, 48 on CI (software
+/// decoding on WARP makes each one slow there). BR_TEST_SCRUB_STEPS overrides.
+fn scrub_steps() -> u32 {
+    std::env::var("BR_TEST_SCRUB_STEPS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(if std::env::var_os("CI").is_some() { 48 } else { 400 })
+}
+
 fn frame_time(n: u32) -> MediaTime {
     let offset: i64 = (0..n).map(|i| DELTAS_US[i as usize % DELTAS_US.len()] * 1_000).sum();
     MediaTime::from_nanos(FIRST_FRAME_NS + offset)
@@ -303,7 +312,7 @@ fn seeking_and_scrubbing_return_the_exact_frame_without_leaking() {
     let gpu = Arc::clone(playback.gpu().unwrap());
     let before = video_memory(&gpu);
     let mut state = 0x2545_F491_4F6C_DD1D_u64;
-    for i in 0..400 {
+    for i in 0..scrub_steps() {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;

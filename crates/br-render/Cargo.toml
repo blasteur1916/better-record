@@ -8,6 +8,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+br-codec = { workspace = true }
+br-core = { workspace = true }
+br-gpu = { workspace = true }
+br-project = { workspace = true }
+png = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

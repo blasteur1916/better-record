@@ -206,6 +206,7 @@ dependencies = [
  "br-mux",
  "br-platform",
  "br-project",
+ "br-render",
  "serde",
  "serde_json",
  "tempfile",
@@ -285,6 +286,16 @@ dependencies = [
 [[package]]
 name = "br-render"
 version = "0.0.0"
+dependencies = [
+ "br-codec",
+ "br-core",
+ "br-gpu",
+ "br-project",
+ "png",
+ "tempfile",
+ "thiserror",
+ "tracing",
+]
 
 [[package]]
 name = "bumpalo"

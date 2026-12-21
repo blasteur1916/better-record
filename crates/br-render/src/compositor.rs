@@ -1,0 +1,529 @@
+//! The render graph: background, frame shadow, video, cursor, in one pass on
+//! any sRGB colour target. The target can be an off-screen texture (tests,
+//! export) or a swapchain image (preview): the graph does not depend on it.
+//!
+//! Every layer writes premultiplied, linear-light colour and is blended with
+//! premultiplied "over": no dark fringe at anti-aliased corners or cursor
+//! edges. The target is sRGB, so the GPU blends in linear light and encodes
+//! on store; a swapchain without an sRGB format is used through an sRGB view.
+
+use std::sync::{Arc, Weak};
+
+use br_gpu::{GpuContext, wgpu};
+use br_project::schema::Background;
+
+use crate::RenderError;
+use crate::cursor_art::CursorImage;
+use crate::layout::Layout;
+
+/// The cursor, placed on the canvas.
+#[derive(Debug, Clone)]
+pub struct CursorDraw {
+    pub image: Arc<CursorImage>,
+    /// Canvas position of the hotspot (continuous pixels).
+    pub x: f64,
+    pub y: f64,
+    /// Canvas pixels per image pixel.
+    pub scale: f64,
+    pub opacity: f32,
+}
+
+/// One frame to draw.
+#[derive(Debug)]
+pub struct Scene<'a> {
+    pub layout: Layout,
+    pub background: &'a Background,
+    /// The video frame, through a view that decodes sRGB (for example the
+    /// `Rgba8UnormSrgb` view of the playback texture): samples are linear.
+    pub video: &'a wgpu::TextureView,
+    pub cursor: Option<CursorDraw>,
+}
+
+const BACKGROUND_SIZE: u64 = 192;
+const FRAME_SIZE: u64 = 48;
+const SPRITE_SIZE: u64 = 32;
+const MAX_STOPS: usize = 8;
+
+struct Uniform {
+    buffer: wgpu::Buffer,
+    group: wgpu::BindGroup,
+}
+
+struct CursorTexture {
+    image: Weak<CursorImage>,
+    view: wgpu::TextureView,
+}
+
+pub struct Compositor {
+    target_format: wgpu::TextureFormat,
+    background: wgpu::RenderPipeline,
+    shadow: wgpu::RenderPipeline,
+    video: wgpu::RenderPipeline,
+    sprite: wgpu::RenderPipeline,
+    image_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    background_params: Uniform,
+    frame_params: Uniform,
+    sprite_params: Uniform,
+    cursor_textures: Vec<CursorTexture>,
+}
+
+impl std::fmt::Debug for Compositor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Compositor")
+            .field("target_format", &self.target_format)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Compositor {
+    /// `target_format` must be an sRGB format (see the module docs).
+    pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Result<Self, RenderError> {
+        if !target_format.has_srgb_suffix() {
+            return Err(RenderError::Unsupported(
+                "the render target must be an sRGB format (use an sRGB view of the swapchain)",
+            ));
+        }
+        let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("br-render uniforms"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("br-render image"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let uniform = |label, size| {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &uniform_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            Uniform { buffer, group }
+        };
+
+        let module = |label, source: &'static str| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            })
+        };
+        let background_module = module(
+            "br-render background",
+            concat!(include_str!("common.wgsl"), include_str!("background.wgsl")),
+        );
+        let frame_module = module(
+            "br-render frame",
+            concat!(include_str!("common.wgsl"), include_str!("frame.wgsl")),
+        );
+        let sprite_module = module(
+            "br-render sprite",
+            concat!(include_str!("common.wgsl"), include_str!("sprite.wgsl")),
+        );
+        let layout = |groups: &[&wgpu::BindGroupLayout]| {
+            let groups: Vec<Option<&wgpu::BindGroupLayout>> = groups.iter().map(|g| Some(*g)).collect();
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("br-render"),
+                bind_group_layouts: &groups,
+                immediate_size: 0,
+            })
+        };
+        let uniforms_only = layout(&[&uniform_layout]);
+        let with_image = layout(&[&uniform_layout, &image_layout]);
+        let pipeline = |label, module: &wgpu::ShaderModule, vs, fs, layout: &wgpu::PipelineLayout, blend| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module,
+                    entry_point: Some(vs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module,
+                    entry_point: Some(fs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: target_format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        Ok(Self {
+            target_format,
+            background: pipeline(
+                "br-render background",
+                &background_module,
+                "vs_full",
+                "fs_background",
+                &uniforms_only,
+                None,
+            ),
+            shadow: pipeline(
+                "br-render shadow",
+                &frame_module,
+                "vs_shadow",
+                "fs_shadow",
+                &uniforms_only,
+                over,
+            ),
+            video: pipeline(
+                "br-render video",
+                &frame_module,
+                "vs_video",
+                "fs_video",
+                &with_image,
+                over,
+            ),
+            sprite: pipeline(
+                "br-render cursor",
+                &sprite_module,
+                "vs_sprite",
+                "fs_sprite",
+                &with_image,
+                over,
+            ),
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("br-render linear"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                ..Default::default()
+            }),
+            background_params: uniform("br-render background", BACKGROUND_SIZE),
+            frame_params: uniform("br-render frame", FRAME_SIZE),
+            sprite_params: uniform("br-render sprite", SPRITE_SIZE),
+            image_layout,
+            cursor_textures: Vec::new(),
+        })
+    }
+
+    pub fn target_format(&self) -> wgpu::TextureFormat {
+        self.target_format
+    }
+
+    /// Draws `scene` into `target` (a view of the compositor's target format,
+    /// the size of `scene.layout.canvas`) and submits the work.
+    pub fn render(
+        &mut self,
+        gpu: &GpuContext,
+        target: &wgpu::TextureView,
+        scene: &Scene<'_>,
+    ) -> Result<(), RenderError> {
+        let device = gpu.device();
+        let queue = gpu.queue();
+        let layout = &scene.layout;
+        let canvas = [layout.canvas.width as f32, layout.canvas.height as f32];
+
+        queue.write_buffer(
+            &self.background_params.buffer,
+            0,
+            &background_bytes(scene.background, canvas),
+        );
+        let c = &layout.content;
+        queue.write_buffer(
+            &self.frame_params.buffer,
+            0,
+            &floats(&[
+                c.x as f32,
+                c.y as f32,
+                c.width as f32,
+                c.height as f32,
+                canvas[0],
+                canvas[1],
+                layout.corner_radius as f32,
+                layout.shadow_sigma as f32,
+                layout.shadow_opacity as f32,
+                layout.shadow_offset_y as f32,
+                0.0,
+                0.0,
+            ]),
+        );
+        let video_group = self.image_group(device, scene.video);
+        let cursor = match &scene.cursor {
+            Some(cursor) => {
+                let image = &cursor.image;
+                let (w, h) = (
+                    f64::from(image.width) * cursor.scale,
+                    f64::from(image.height) * cursor.scale,
+                );
+                let (mut x, mut y) = (
+                    cursor.x - image.hotspot[0] * cursor.scale,
+                    cursor.y - image.hotspot[1] * cursor.scale,
+                );
+                if (cursor.scale - 1.0).abs() < 1e-9 {
+                    // Drawn 1:1: on whole pixels, so the bitmap stays sharp
+                    // (the hotspot moves by at most half a pixel).
+                    (x, y) = (x.round(), y.round());
+                }
+                queue.write_buffer(
+                    &self.sprite_params.buffer,
+                    0,
+                    &floats(&[
+                        x as f32,
+                        y as f32,
+                        w as f32,
+                        h as f32,
+                        canvas[0],
+                        canvas[1],
+                        cursor.opacity,
+                        0.0,
+                    ]),
+                );
+                let view = self.cursor_view(gpu, image);
+                Some(self.image_group(device, &view))
+            }
+            None => None,
+        };
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("br-render frame"),
+        });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("br-render composite"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.background);
+            pass.set_bind_group(0, &self.background_params.group, &[]);
+            pass.draw(0..3, 0..1);
+            if layout.shadow_opacity > 0.0 {
+                pass.set_pipeline(&self.shadow);
+                pass.set_bind_group(0, &self.frame_params.group, &[]);
+                pass.draw(0..6, 0..1);
+            }
+            pass.set_pipeline(&self.video);
+            pass.set_bind_group(0, &self.frame_params.group, &[]);
+            pass.set_bind_group(1, &video_group, &[]);
+            pass.draw(0..6, 0..1);
+            if let Some(group) = &cursor {
+                pass.set_pipeline(&self.sprite);
+                pass.set_bind_group(0, &self.sprite_params.group, &[]);
+                pass.set_bind_group(1, group, &[]);
+                pass.draw(0..6, 0..1);
+            }
+        }
+        queue.submit([encoder.finish()]);
+        gpu.check()?;
+        Ok(())
+    }
+
+    fn image_group(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("br-render image"),
+            layout: &self.image_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        })
+    }
+
+    /// The GPU copy of a cursor image, uploaded once per image.
+    fn cursor_view(&mut self, gpu: &GpuContext, image: &Arc<CursorImage>) -> wgpu::TextureView {
+        self.cursor_textures.retain(|t| t.image.strong_count() > 0);
+        if let Some(t) = self
+            .cursor_textures
+            .iter()
+            .find(|t| std::ptr::eq(t.image.as_ptr(), Arc::as_ptr(image)))
+        {
+            return t.view.clone();
+        }
+        let size = wgpu::Extent3d {
+            width: image.width,
+            height: image.height,
+            depth_or_array_layers: 1,
+        };
+        let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("br-render cursor"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // Half floats: premultiplied linear values keep their precision in the darks.
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let bytes: Vec<u8> = image
+            .pixels
+            .iter()
+            .flatten()
+            .flat_map(|v| f16_bits(*v).to_le_bytes())
+            .collect();
+        gpu.queue().write_texture(
+            texture.as_image_copy(),
+            &bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(image.width * 8),
+                rows_per_image: Some(image.height),
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.cursor_textures.push(CursorTexture {
+            image: Arc::downgrade(image),
+            view: view.clone(),
+        });
+        view
+    }
+}
+
+fn floats(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// The `Background` uniform of `background.wgsl`.
+fn background_bytes(background: &Background, canvas: [f32; 2]) -> Vec<u8> {
+    let (stops, angle): (Vec<(br_project::color::Color, f64)>, f64) = match background {
+        Background::Solid { color } => (vec![(*color, 0.0)], 0.0),
+        Background::LinearGradient { stops, angle_deg } => {
+            let mut s: Vec<_> = stops.iter().map(|s| (s.color, s.position.clamp(0.0, 1.0))).collect();
+            s.sort_by(|a, b| a.1.total_cmp(&b.1));
+            (s, *angle_deg)
+        }
+    };
+    let stops = if stops.is_empty() {
+        vec![(br_project::color::Color::rgb(0, 0, 0), 0.0)]
+    } else {
+        stops
+    };
+    let count = stops.len().min(MAX_STOPS);
+    let radians = angle.to_radians();
+    let mut bytes = floats(&[canvas[0], canvas[1], radians.sin() as f32, -radians.cos() as f32]);
+    for v in [u32::try_from(count).unwrap_or(1), 0, 0, 0] {
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    for i in 0..MAX_STOPS {
+        let (c, _) = stops[i.min(count - 1)];
+        bytes.extend(floats(&[
+            f32::from(c.r) / 255.0,
+            f32::from(c.g) / 255.0,
+            f32::from(c.b) / 255.0,
+            1.0,
+        ]));
+    }
+    let positions: Vec<f32> = (0..MAX_STOPS).map(|i| stops[i.min(count - 1)].1 as f32).collect();
+    bytes.extend(floats(&positions));
+    bytes
+}
+
+/// IEEE 754 binary16 bits of `v`, rounded to nearest.
+fn f16_bits(v: f32) -> u16 {
+    if v.is_nan() {
+        return 0x7E00;
+    }
+    let bits = v.to_bits();
+    let sign = u16::try_from((bits >> 16) & 0x8000).unwrap_or(0);
+    let exponent = i32::try_from((bits >> 23) & 0xFF).unwrap_or(0) - 127 + 15;
+    let mantissa = bits & 0x007F_FFFF;
+    if exponent >= 31 {
+        return sign | 0x7C00;
+    }
+    if exponent <= 0 {
+        if exponent < -10 {
+            return sign;
+        }
+        // Subnormal: shift the implicit 1 in, round to nearest.
+        let m = mantissa | 0x0080_0000;
+        let shift = u32::try_from(14 - exponent).unwrap_or(31);
+        let half = 1u32 << (shift - 1);
+        return sign | u16::try_from((m + half) >> shift).unwrap_or(0);
+    }
+    let rounded = (u32::try_from(exponent).unwrap_or(0) << 10) + ((mantissa + 0x1000) >> 13);
+    sign | u16::try_from(rounded.min(0x7C00)).unwrap_or(0x7C00)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn half_float_conversion() {
+        assert_eq!(f16_bits(0.0), 0);
+        assert_eq!(f16_bits(1.0), 0x3C00);
+        assert_eq!(f16_bits(0.5), 0x3800);
+        assert_eq!(f16_bits(-2.0), 0xC000);
+        assert_eq!(f16_bits(65_504.0), 0x7BFF);
+        assert_eq!(f16_bits(1e6), 0x7C00);
+        // Smallest subnormal.
+        assert_eq!(f16_bits(5.960_464_5e-8), 1);
+        // Rounds to nearest: 1 + 2^-11 is halfway, 1 + 3 * 2^-12 rounds up.
+        assert_eq!(f16_bits(1.0 + 3.0 / 4096.0), 0x3C01);
+    }
+
+    #[test]
+    fn background_uniform_layout() {
+        let bg = Background::Solid {
+            color: br_project::color::Color::rgb(255, 0, 0),
+        };
+        let bytes = background_bytes(&bg, [640.0, 360.0]);
+        assert_eq!(bytes.len() as u64, BACKGROUND_SIZE);
+        assert_eq!(&bytes[16..20], &1u32.to_le_bytes());
+        assert_eq!(&bytes[32..36], &1.0f32.to_le_bytes());
+    }
+}

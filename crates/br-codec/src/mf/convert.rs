@@ -161,7 +161,9 @@ impl VideoConverter {
         .map_err(win32("CreateVideoProcessorInputView"))?;
 
         let valid = PhysicalSize::new(valid.width.min(source_size.width), valid.height.min(source_size.height));
-        let (src, dst) = placement(valid, self.output_size);
+        let placement = nv12::Placement::new(valid, self.output_size);
+        let src = rect(0, 0, placement.source);
+        let dst = rect(placement.x, placement.y, placement.size);
         let vc = &self.video_context;
         let p = &self.processor;
         // SAFETY: the rectangles live across the calls.
@@ -245,31 +247,6 @@ fn create_processor(
     // SAFETY: `enumerator` was created on this device.
     let processor = unsafe { device.CreateVideoProcessor(&enumerator, 0) }.map_err(win32("CreateVideoProcessor"))?;
     Ok((enumerator, processor))
-}
-
-/// Source and destination rectangles for `valid` into `output`.
-fn placement(valid: PhysicalSize, output: PhysicalSize) -> (RECT, RECT) {
-    if nv12::encoded_size(valid) == output {
-        // Same picture, odd last row or column cropped.
-        return (rect(0, 0, output), rect(0, 0, output));
-    }
-    // Aspect-preserving fit, centred, on even coordinates.
-    let scale = (f64::from(output.width) / f64::from(valid.width.max(1)))
-        .min(f64::from(output.height) / f64::from(valid.height.max(1)));
-    let fit = |v: u32, max: u32| {
-        // Bounded by `max`, so it fits u32.
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "clamped to 0..=max"
-        )]
-        let n = (f64::from(v) * scale).round().clamp(0.0, f64::from(max)) as u32;
-        n & !1
-    };
-    let size = PhysicalSize::new(fit(valid.width, output.width), fit(valid.height, output.height));
-    let x = ((output.width - size.width) / 2) & !1;
-    let y = ((output.height - size.height) / 2) & !1;
-    (rect(0, 0, valid), rect(x, y, size))
 }
 
 fn rect(x: u32, y: u32, size: PhysicalSize) -> RECT {
@@ -387,23 +364,6 @@ pub(crate) fn pack_nv12(mapped: &[u8], pitch: usize, size: PhysicalSize) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn odd_size_is_cropped_not_scaled() {
-        let (src, dst) = placement(PhysicalSize::new(641, 481), PhysicalSize::new(640, 480));
-        assert_eq!((src.right, src.bottom, dst.right, dst.bottom), (640, 480, 640, 480));
-    }
-
-    #[test]
-    fn other_sizes_fit_centred_on_even_coordinates() {
-        // Window grew from 640x480 to 960x480: scaled to 640x320, centred vertically.
-        let (src, dst) = placement(PhysicalSize::new(960, 480), PhysicalSize::new(640, 480));
-        assert_eq!((src.right, src.bottom), (960, 480));
-        assert_eq!((dst.left, dst.top, dst.right, dst.bottom), (0, 80, 640, 400));
-        // Shrunk to 321x241: scaled up, odd sizes kept even.
-        let (_, dst) = placement(PhysicalSize::new(321, 241), PhysicalSize::new(640, 480));
-        assert!(dst.left % 2 == 0 && dst.top % 2 == 0 && (dst.right - dst.left) % 2 == 0);
-    }
 
     #[test]
     fn packs_padded_rows() {
