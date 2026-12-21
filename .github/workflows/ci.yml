@@ -28,12 +28,14 @@ jobs:
         run: rustup toolchain install
       - run: cargo fmt --all --check
 
+  # macOS runners can queue for 30+ minutes, so they do not gate pushes: the
+  # macOS code is linted here by cross-compilation, and tested in macos.yml.
   check:
     name: clippy + test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,6 +48,20 @@ jobs:
         run: cargo test --workspace --all-targets --locked
       - name: Doc tests
         run: cargo test --workspace --doc --locked
+
+  macos-cross:
+    name: clippy (macOS, cross-check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Type-checks and lints without linking, so no macOS SDK is needed.
+      - name: Clippy (Apple Silicon)
+        run: cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+      - name: Clippy (Intel)
+        run: cargo clippy --workspace --all-targets --locked --target x86_64-apple-darwin -- -D warnings
 
   docs:
     name: rustdoc
