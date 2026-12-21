@@ -145,8 +145,10 @@ Windows 11, Intel Quick Sync, 144 Hz display:
 
 - Power loss. The sync points are the same as for a kill, but the OS write
   cache and the disk were not tested.
-- Ctrl+C in `br record` only by hand. A console control event cannot be
-  sent to a child process from the test without sharing its console.
+- Ctrl+C in `br record`. It sets the same stop flag as `--duration`, whose
+  path is tested, but the console handler itself was not exercised: a
+  console control event cannot be sent to a child process from the test
+  without sharing its console.
 - A source lost in the middle of a recording through the session. It is
   covered by the capture tests (ADR 0003), and the session then stops and
   finalizes like a normal stop.
