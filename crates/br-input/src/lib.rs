@@ -1,2 +1,115 @@
 //! Global pointer and shortcut tracking behind the `InputTracker` trait, with cursor
 //! shape capture. Text typing is never recorded.
+//!
+//! Only the Windows backend exists so far (the `win` module). It writes a
+//! segment's `input.bin`, `cursors/` and `geometry.json` (see `br-project`).
+//! Coordinates are physical pixels of the virtual desktop.
+
+pub mod keys;
+pub mod merge;
+#[cfg(windows)]
+pub mod win;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use br_core::{DisplayId, ErrorCode, MonoTime, WindowId};
+use serde::Serialize;
+
+/// `cursor_id` of input events while the cursor is hidden. Not in the cursor index.
+pub const HIDDEN_CURSOR: u16 = u16::MAX;
+
+/// Files of one segment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputPaths {
+    pub events: PathBuf,
+    pub cursor_dir: PathBuf,
+    /// `cursor_dir` relative to the bundle root, with `/` separators.
+    pub cursor_dir_in_bundle: String,
+    pub cursor_index: PathBuf,
+    pub geometry: PathBuf,
+}
+
+impl InputPaths {
+    /// The standard layout inside a segment directory named `segment`
+    /// (e.g. `seg_000`) of a bundle at `bundle_root`.
+    pub fn for_segment(bundle_root: &Path, segment: &str) -> Self {
+        let dir = bundle_root.join(segment);
+        Self {
+            events: dir.join("input.bin"),
+            cursor_dir: dir.join("cursors"),
+            cursor_dir_in_bundle: format!("{segment}/cursors"),
+            cursor_index: dir.join("cursors").join("index.json"),
+            geometry: dir.join("geometry.json"),
+        }
+    }
+}
+
+/// What the recorded area follows, for `geometry.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GeometrySource {
+    Display(DisplayId),
+    Window(WindowId),
+}
+
+#[derive(Debug, Clone)]
+pub struct InputOptions {
+    /// The segment origin (start gate): event times are relative to it, and
+    /// earlier events are dropped.
+    pub origin: MonoTime,
+    pub paths: InputPaths,
+    pub geometry: Option<GeometrySource>,
+    /// How often buffered events reach the OS. A crash loses at most this much.
+    pub flush_interval: Duration,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputStats {
+    pub events_written: u64,
+    pub events_before_origin: u64,
+    /// Events lost because the writer fell minutes behind. Expected zero.
+    pub ring_overflows: u64,
+    /// Events that arrived after later ones had been written (clamped).
+    pub late_events: u64,
+    /// Positions seen by the cursor poll but not by the mouse hook, typically
+    /// while an elevated window has focus (UIPI).
+    pub polled_moves: u64,
+    pub cursor_shapes: u64,
+    pub cursor_images: u64,
+    pub geometry_changes: u64,
+    pub flushes: u64,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum InputError {
+    #[error("{}: {source}", path.display())]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error(transparent)]
+    Project(#[from] br_project::ProjectError),
+    #[error(transparent)]
+    Log(#[from] br_project::input_log::InputLogError),
+    #[error("could not install input hooks: {0}")]
+    Hooks(String),
+    #[error("input thread failure: {0}")]
+    Thread(String),
+    #[error("invalid input data: {0}")]
+    Invalid(String),
+}
+
+impl InputError {
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Io { .. } => ErrorCode::Io,
+            Self::Project(e) => e.code(),
+            Self::Log(_) | Self::Invalid(_) => ErrorCode::InvalidData,
+            Self::Hooks(_) => ErrorCode::Os,
+            Self::Thread(_) => ErrorCode::Internal,
+        }
+    }
+}

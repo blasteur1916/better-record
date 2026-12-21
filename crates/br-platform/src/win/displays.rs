@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use br_core::{DisplayId, PhysicalRect, ScaleFactor};
+use br_core::{DisplayId, PhysicalPoint, PhysicalRect, ScaleFactor};
 use windows::Win32::Devices::Display::{
     DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
     DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED,
@@ -8,8 +8,11 @@ use windows::Win32::Devices::Display::{
     DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo,
     GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
 };
-use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, LPARAM, RECT};
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW};
+use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW,
+    MonitorFromPoint,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 use windows::core::BOOL;
@@ -63,6 +66,41 @@ pub fn monitor_handle(id: &DisplayId) -> Result<HMONITOR, PlatformError> {
         }
     }
     Err(PlatformError::DisplayNotFound(id.clone()))
+}
+
+/// Physical bounds and scale of a connected display, or `None` if it is gone.
+pub fn display_geometry(id: &DisplayId) -> Option<(PhysicalRect, ScaleFactor)> {
+    let _dpi = ThreadDpiScope::per_monitor_v2();
+    let monitor = monitor_handle(id).ok()?;
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: `info` is a MONITORINFOEXW whose cbSize tells the OS it may write the extended fields.
+    if !unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()) }.as_bool() {
+        return None;
+    }
+    let r = info.monitorInfo.rcMonitor;
+    Some((
+        PhysicalRect::from_ltrb(r.left, r.top, r.right, r.bottom)?,
+        monitor_scale(monitor),
+    ))
+}
+
+/// Scale of the display under a desktop point (the nearest one if the point
+/// is between displays).
+pub fn scale_at(point: PhysicalPoint) -> ScaleFactor {
+    let _dpi = ThreadDpiScope::per_monitor_v2();
+    // SAFETY: plain query; never returns null with MONITOR_DEFAULTTONEAREST.
+    let monitor = unsafe { MonitorFromPoint(POINT { x: point.x, y: point.y }, MONITOR_DEFAULTTONEAREST) };
+    monitor_scale(monitor)
+}
+
+fn monitor_scale(monitor: HMONITOR) -> ScaleFactor {
+    let (mut x, mut y) = (0u32, 0u32);
+    // SAFETY: both out-pointers are valid, writable u32s.
+    let ok = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y) }.is_ok();
+    ok.then(|| ScaleFactor::from_dpi(x))
+        .flatten()
+        .unwrap_or(ScaleFactor::IDENTITY)
 }
 
 unsafe extern "system" fn collect_monitor(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {

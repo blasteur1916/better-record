@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use br_core::{DisplayId, PhysicalRect, WindowId};
+use br_core::{DisplayId, PhysicalRect, ScaleFactor, WindowId};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
@@ -97,6 +97,24 @@ fn describe(hwnd: HWND, own_pid: u32) -> Option<WindowInfo> {
         display: display_of(hwnd),
         is_minimized,
     })
+}
+
+/// Visible frame and DPI scale of a window, or `None` if it is gone or
+/// minimized (no on-screen geometry).
+pub fn window_geometry(id: WindowId) -> Option<(PhysicalRect, ScaleFactor)> {
+    let _dpi = ThreadDpiScope::per_monitor_v2();
+    let hwnd = HWND(id.as_raw() as usize as *mut _);
+    // SAFETY: any HWND value is accepted; stale handles return false.
+    if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(hwnd)) }.as_bool()
+        // SAFETY: as above.
+        || unsafe { IsIconic(hwnd) }.as_bool()
+    {
+        return None;
+    }
+    let bounds = frame_bounds(hwnd).filter(|b| !b.is_empty())?;
+    // SAFETY: as above; 0 for an invalid window.
+    let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+    Some((bounds, ScaleFactor::from_dpi(dpi).unwrap_or(ScaleFactor::IDENTITY)))
 }
 
 /// Hidden by DWM although `WS_VISIBLE`: on another virtual desktop, or a suspended UWP app.

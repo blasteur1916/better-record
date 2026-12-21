@@ -119,7 +119,7 @@ impl Bundle {
         project.validate().map_err(ProjectError::Invalid)?;
         let mut json = serde_json::to_vec_pretty(project)?;
         json.push(b'\n');
-        replace_atomically(&self.root.join(MANIFEST), &json)
+        write_atomically(&self.root.join(MANIFEST), &json)
     }
 
     fn remove_stale_temp_files(&self) {
@@ -193,8 +193,9 @@ fn absolute(path: &Path) -> Result<PathBuf, ProjectError> {
 }
 
 /// Writes `bytes` to a unique temporary file next to `target`, flushes it to
-/// disk, then renames it over `target`.
-fn replace_atomically(target: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
+/// disk, then renames it over `target` (retrying briefly on Windows sharing
+/// violations). Readers see the old or the new content, never a mix.
+pub fn write_atomically(target: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let dir = target.parent().ok_or_else(|| ProjectError::Io {
         path: target.to_path_buf(),

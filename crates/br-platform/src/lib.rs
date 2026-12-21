@@ -15,7 +15,8 @@ pub use win::qpc;
 /// Native handles for other Windows backends of this workspace.
 #[cfg(windows)]
 pub mod win32 {
-    pub use crate::win::displays::monitor_handle;
+    pub use crate::win::displays::{display_geometry, monitor_handle, scale_at};
+    pub use crate::win::windows::window_geometry;
 }
 
 #[cfg(unix)]

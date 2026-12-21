@@ -1,0 +1,300 @@
+//! The hook thread: low-level mouse and keyboard hooks, plus a cursor poll on
+//! the same thread's message loop.
+//!
+//! Hook callbacks run on this thread, inside `GetMessage`, and Windows removes
+//! a hook whose callback is slow (`LowLevelHooksTimeout`). They therefore only
+//! read QPC, filter, and push a `Copy` event into a preallocated lock-free
+//! ring: no allocation, no lock, no I/O. Key presses that are not shortcuts
+//! are dropped inside the callback and never leave it.
+//!
+//! UIPI: hooks of a normal process are not called for input going to an
+//! elevated (Administrator) window. While one has focus, clicks and
+//! shortcuts are missing; the cursor poll still reports positions.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::SyncSender;
+
+use br_platform::qpc;
+use br_project::input_log::MouseButton;
+use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CURSOR_SHOWING, CURSORINFO, CallNextHookEx, DispatchMessageW, GetCursorInfo, GetMessageW, HC_ACTION, HHOOK,
+    KBDLLHOOKSTRUCT, KillTimer, MSG, MSLLHOOKSTRUCT, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDOWN,
+    WM_XBUTTONUP,
+};
+
+use crate::keys::{ModifierState, is_shortcut};
+
+/// Cursor poll period requested from the OS timer (about 64 Hz in practice).
+const POLL_MS: u32 = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RawKind {
+    Move,
+    /// A position seen by the cursor poll but not reported by the mouse hook
+    /// (input to an elevated window, see the module docs).
+    PolledMove,
+    Button {
+        button: MouseButton,
+        down: bool,
+    },
+    Wheel {
+        delta: i16,
+        horizontal: bool,
+    },
+    Shortcut {
+        key: u16,
+    },
+    Cursor {
+        handle: usize,
+        visible: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RawEvent {
+    pub(crate) qpc: i64,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) modifiers: u16,
+    pub(crate) kind: RawKind,
+}
+
+/// Everything the callbacks touch, owned by the hook thread.
+struct HookState {
+    ring: rtrb::Producer<RawEvent>,
+    dropped: Arc<AtomicU64>,
+    modifiers: ModifierState,
+    position: (i32, i32),
+    /// Key of the shortcut being held, to ignore keyboard auto-repeat.
+    held_shortcut: Option<u16>,
+    cursor: Option<(usize, bool)>,
+}
+
+impl HookState {
+    /// Never blocks and never allocates: a full ring drops the event and counts it.
+    fn push(&mut self, qpc: i64, kind: RawKind) {
+        let event = RawEvent {
+            qpc,
+            x: self.position.0,
+            y: self.position.1,
+            modifiers: self.modifiers.modifiers().0,
+            kind,
+        };
+        if self.ring.push(event).is_err() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+thread_local! {
+    // Const-initialized: no lazy allocation on first use inside a callback.
+    static STATE: RefCell<Option<HookState>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` on the hook state. Re-entrant calls (which Windows does not make
+/// for LL hooks) are skipped instead of panicking.
+fn with_state(f: impl FnOnce(&mut HookState)) {
+    STATE.with(|cell| {
+        if let Ok(mut guard) = cell.try_borrow_mut()
+            && let Some(state) = guard.as_mut()
+        {
+            f(state);
+        }
+    });
+}
+
+unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION.cast_signed() {
+        let now = qpc::ticks();
+        // SAFETY: for HC_ACTION, lParam points to a MSLLHOOKSTRUCT valid for this call.
+        let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+        let high = (info.mouseData >> 16) as u16;
+        let kind = match wparam.0 as u32 {
+            WM_MOUSEMOVE => Some(RawKind::Move),
+            WM_LBUTTONDOWN => Some(RawKind::Button {
+                button: MouseButton::Left,
+                down: true,
+            }),
+            WM_LBUTTONUP => Some(RawKind::Button {
+                button: MouseButton::Left,
+                down: false,
+            }),
+            WM_RBUTTONDOWN => Some(RawKind::Button {
+                button: MouseButton::Right,
+                down: true,
+            }),
+            WM_RBUTTONUP => Some(RawKind::Button {
+                button: MouseButton::Right,
+                down: false,
+            }),
+            WM_MBUTTONDOWN => Some(RawKind::Button {
+                button: MouseButton::Middle,
+                down: true,
+            }),
+            WM_MBUTTONUP => Some(RawKind::Button {
+                button: MouseButton::Middle,
+                down: false,
+            }),
+            m @ (WM_XBUTTONDOWN | WM_XBUTTONUP) => {
+                let button = if high == 1 {
+                    MouseButton::Back
+                } else {
+                    MouseButton::Forward
+                };
+                Some(RawKind::Button {
+                    button,
+                    down: m == WM_XBUTTONDOWN,
+                })
+            }
+            WM_MOUSEWHEEL => Some(RawKind::Wheel {
+                delta: high.cast_signed(),
+                horizontal: false,
+            }),
+            WM_MOUSEHWHEEL => Some(RawKind::Wheel {
+                delta: high.cast_signed(),
+                horizontal: true,
+            }),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            with_state(|s| {
+                s.position = (info.pt.x, info.pt.y);
+                s.push(now, kind);
+            });
+        }
+    }
+    // SAFETY: passes the event on unchanged, as every hook must.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION.cast_signed() {
+        let now = qpc::ticks();
+        // SAFETY: for HC_ACTION, lParam points to a KBDLLHOOKSTRUCT valid for this call.
+        let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        let key = info.vkCode as u16;
+        let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+        let up = matches!(wparam.0 as u32, WM_KEYUP | WM_SYSKEYUP);
+        if down || up {
+            with_state(|s| {
+                if s.modifiers.update(key, down) {
+                    return;
+                }
+                if up {
+                    if s.held_shortcut == Some(key) {
+                        s.held_shortcut = None;
+                    }
+                    return;
+                }
+                // Only shortcuts leave this callback; typed text is discarded here.
+                if s.held_shortcut != Some(key) && is_shortcut(s.modifiers, key) {
+                    s.held_shortcut = Some(key);
+                    s.push(now, RawKind::Shortcut { key });
+                }
+            });
+        }
+    }
+    // SAFETY: passes the event on unchanged, as every hook must.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Cursor shape and position, from the message loop (not a hook callback).
+fn poll_cursor() {
+    let now = qpc::ticks();
+    let mut info = CURSORINFO {
+        cbSize: size_of::<CURSORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` has its size set; the call only writes into it.
+    if unsafe { GetCursorInfo(&mut info) }.is_err() {
+        return;
+    }
+    let visible = info.flags.0 & CURSOR_SHOWING.0 != 0;
+    let handle = info.hCursor.0 as usize;
+    let POINT { x, y } = info.ptScreenPos;
+    with_state(|s| {
+        if (x, y) != s.position {
+            s.position = (x, y);
+            s.push(now, RawKind::PolledMove);
+        }
+        if s.cursor != Some((handle, visible)) {
+            s.cursor = Some((handle, visible));
+            s.push(now, RawKind::Cursor { handle, visible });
+        }
+    });
+}
+
+/// Installs the hooks, reports the thread id (for `WM_QUIT`) on `ready`, and
+/// runs the message loop until `WM_QUIT`.
+pub(crate) fn run(ring: rtrb::Producer<RawEvent>, dropped: Arc<AtomicU64>, ready: &SyncSender<Result<u32, String>>) {
+    STATE.with(|cell| {
+        *cell.borrow_mut() = Some(HookState {
+            ring,
+            dropped,
+            modifiers: ModifierState::default(),
+            position: (0, 0),
+            held_shortcut: None,
+            cursor: None,
+        });
+    });
+    // Physical coordinates from GetCursorInfo, like the hooks report.
+    let _ = br_platform::ensure_dpi_awareness();
+
+    let hooks = match install() {
+        Ok(h) => h,
+        Err(e) => {
+            let _ = ready.send(Err(e));
+            return;
+        }
+    };
+    // SAFETY: a thread timer with no window; WM_TIMER arrives in this loop.
+    let timer = unsafe { SetTimer(None, 0, POLL_MS, None) };
+    poll_cursor();
+    // SAFETY: plain query.
+    let _ = ready.send(Ok(unsafe { GetCurrentThreadId() }));
+
+    let mut msg = MSG::default();
+    // SAFETY: standard message loop; hook callbacks are dispatched from inside GetMessageW.
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+        if msg.message == WM_TIMER {
+            poll_cursor();
+        } else {
+            // SAFETY: as above.
+            unsafe { DispatchMessageW(&msg) };
+        }
+    }
+
+    // SAFETY: the timer and hooks were created by this thread.
+    unsafe {
+        let _ = KillTimer(None, timer);
+    }
+    for hook in hooks {
+        // SAFETY: as above.
+        let _ = unsafe { UnhookWindowsHookEx(hook) };
+    }
+    STATE.with(|cell| cell.borrow_mut().take());
+}
+
+fn install() -> Result<[HHOOK; 2], String> {
+    // SAFETY: plain query of this module's handle.
+    let module = unsafe { GetModuleHandleW(None) }.map_err(|e| e.to_string())?;
+    // SAFETY: the callbacks are 'static functions of this module.
+    let mouse = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(module.into()), 0) }
+        .map_err(|e| format!("mouse hook: {e}"))?;
+    // SAFETY: as above.
+    match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), Some(module.into()), 0) } {
+        Ok(keyboard) => Ok([mouse, keyboard]),
+        Err(e) => {
+            // SAFETY: installed just above by this thread.
+            let _ = unsafe { UnhookWindowsHookEx(mouse) };
+            Err(format!("keyboard hook: {e}"))
+        }
+    }
+}

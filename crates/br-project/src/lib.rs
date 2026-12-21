@@ -12,7 +12,7 @@ pub mod path;
 pub mod schema;
 pub mod tracks;
 
-pub use bundle::{Bundle, parse_project};
+pub use bundle::{Bundle, parse_project, write_atomically};
 pub use color::Color;
 pub use error::ProjectError;
 pub use ids::{ItemId, ProjectId, SegmentId};
