@@ -1,0 +1,98 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Spikes are throwaway experiments with their own lockfiles.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Every third-party version is pinned here (see docs/adr/0001-dependency-baseline.md).
+# Member crates use `dep = { workspace = true }`.
+[workspace.dependencies]
+# Internal
+br-core = { path = "crates/br-core" }
+br-platform = { path = "crates/br-platform" }
+br-project = { path = "crates/br-project" }
+br-capture = { path = "crates/br-capture" }
+br-input = { path = "crates/br-input" }
+br-codec = { path = "crates/br-codec" }
+br-mux = { path = "crates/br-mux" }
+br-audio = { path = "crates/br-audio" }
+br-gpu = { path = "crates/br-gpu" }
+br-render = { path = "crates/br-render" }
+br-engine = { path = "crates/br-engine" }
+
+# Foundations
+thiserror = "2.0.21"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0"
+uuid = { version = "1.29.3", features = ["v7", "serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# GPU
+wgpu = "31.0.1"
+pollster = "1.0.3"
+raw-window-handle = "0.6.2"
+
+# Windows. Must stay on the 0.62 line shared by wgpu-hal, tauri and windows-capture.
+windows = "0.62.2"
+windows-core = "0.62.2"
+windows-capture = "2.0.1"
+wasapi = "0.28.0"
+
+# macOS
+screencapturekit = "12.0.2"
+videotoolbox = "0.23.0"
+
+# Audio
+rtrb = "0.4.1"
+rubato = "5.1.1"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+# Every `unsafe` block states why it is sound, one operation at a time.
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+# Libraries report errors instead of panicking or printing.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+# Numeric conversions are a common source of HiDPI and timestamp bugs.
+cast_lossless = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+# Hygiene
+semicolon_if_nothing_returned = "warn"
+redundant_closure_for_method_calls = "warn"
+inefficient_to_string = "warn"
+manual_let_else = "warn"
+needless_pass_by_value = "warn"
+large_types_passed_by_value = "warn"
+mem_forget = "deny"
+exit = "warn"
+
+[profile.dev.package."*"]
+# Keep GPU and codec dependencies fast in debug builds.
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

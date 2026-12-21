@@ -1,0 +1,13 @@
+[package]
+name = "br-mux"
+description = "Pure Rust fragmented MP4 writer and reader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

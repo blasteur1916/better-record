@@ -1,0 +1,13 @@
+[package]
+name = "br-gpu"
+description = "Shared wgpu device, adapter selection, native texture interop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

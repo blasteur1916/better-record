@@ -1,0 +1,17 @@
+[package]
+name = "br-cli"
+description = "Headless command line for recording, probing and exporting; used by integration tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "br"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true
