@@ -285,13 +285,13 @@ fn read_back(gpu: &GpuContext, texture: &wgpu::Texture) -> Vec<u8> {
 }
 
 /// Centre of the marker in a decoded frame (video pixels, continuous),
-/// searched within 64 px of `near`: luma-weighted, above mid grey.
-fn marker_centre(rgba: &[u8], width: u32, near: (f64, f64)) -> Option<(f64, f64)> {
+/// searched within `radius` px of `near`: luma-weighted, above mid grey.
+fn marker_centre(rgba: &[u8], width: u32, near: (f64, f64), radius: i64) -> Option<(f64, f64)> {
     let height = (rgba.len() / 4) as u32 / width;
     let (cx, cy) = (near.0 as i64, near.1 as i64);
     let (mut sx, mut sy, mut n) = (0.0, 0.0, 0.0);
-    for y in (cy - 64).max(0)..(cy + 64).min(i64::from(height)) {
-        for x in (cx - 64).max(0)..(cx + 64).min(i64::from(width)) {
+    for y in (cy - radius).max(0)..(cy + radius).min(i64::from(height)) {
+        for x in (cx - radius).max(0)..(cx + radius).min(i64::from(width)) {
             let i = ((y as u32 * width + x as u32) * 4) as usize;
             let luma = 0.2126 * f64::from(rgba[i]) + 0.7152 * f64::from(rgba[i + 1]) + 0.0722 * f64::from(rgba[i + 2]);
             let w = (luma - 128.0).max(0.0);
@@ -385,7 +385,16 @@ fn the_recorded_pointer_lands_on_what_it_pointed_at() {
         let rgba = read_back(&gpu, &texture);
         let pointer = track.at(time).unwrap();
         let mapped = mapping.to_video(time, pointer.x, pointer.y);
-        let (mx, my) = marker_centre(&rgba, texture.width(), (mapped.x, mapped.y)).expect("marker not found");
+        let Some((mx, my)) = marker_centre(&rgba, texture.width(), (mapped.x, mapped.y), 64) else {
+            // Where is it then? The whole frame, for the report.
+            let size = (texture.width(), texture.height());
+            let anywhere = marker_centre(&rgba, size.0, (0.0, 0.0), i64::from(size.0.max(size.1)));
+            panic!(
+                "marker not found near the pointer at {time:?}: pointer {pointer:?}, mapped {mapped:?},                  area {:?}, initial geometry {:?}, frame {size:?}, bright pixels centred on {anywhere:?}",
+                mapping.area_at(time),
+                segment.initial_geometry,
+            );
+        };
         if std::env::var_os("BR_TEST_ALIGNMENT_TRACE").is_some() {
             eprintln!(
                 "{time:?}: pointer ({:.1}, {:.1}) mapped ({:.2}, {:.2}) marker ({mx:.2}, {my:.2})",
