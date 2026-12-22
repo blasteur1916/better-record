@@ -153,7 +153,7 @@ pub fn cursor_at(
         video.scale * layout.scale() * style.scale,
         layout.zoom,
     )?;
-    let (x, y) = layout.video_to_canvas(video.x, video.y);
+    let (x, y, closer) = layout.place(video.x, video.y);
     let still = [-FRAME_NS, FRAME_NS].into_iter().all(|d| {
         track
             .smoothed(MediaTime::from_nanos(time.as_nanos() + d), style.smoothing)
@@ -163,8 +163,9 @@ pub fn cursor_at(
         image,
         x,
         y,
-        scale,
+        scale: scale * closer,
         opacity,
+        motion: [0.0; 2],
         snap: still && layout.zoom <= 1.0,
     })
 }

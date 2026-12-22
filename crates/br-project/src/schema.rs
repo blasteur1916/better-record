@@ -243,6 +243,13 @@ pub struct Frame {
     pub shadow: Shadow,
     /// Strength of the 3D tilt that follows camera motion, 0.0 to 1.0.
     pub tilt: f64,
+    /// Motion blur of the video while the camera moves, 0.0 to 1.0.
+    #[serde(default = "default_motion_blur")]
+    pub motion_blur: f64,
+}
+
+fn default_motion_blur() -> f64 {
+    0.5
 }
 
 impl Default for Frame {
@@ -251,7 +258,8 @@ impl Default for Frame {
             padding: 0.08,
             corner_radius: 0.012,
             shadow: Shadow::default(),
-            tilt: 0.0,
+            tilt: 0.5,
+            motion_blur: default_motion_blur(),
         }
     }
 }
@@ -364,7 +372,7 @@ impl Default for CursorStyle {
             scale: 1.4,
             smoothing: 0.65,
             hide_when_idle_ms: Some(2_000),
-            motion_blur: 0.5,
+            motion_blur: default_motion_blur(),
             click_effect: ClickEffect::Ring,
         }
     }
@@ -561,6 +569,7 @@ impl Project {
         v.range(f.shadow.opacity, 0.0, 1.0, "edit.canvas.frame.shadow.opacity");
         v.range(f.shadow.offset_y, -0.5, 0.5, "edit.canvas.frame.shadow.offset_y");
         v.range(f.tilt, 0.0, 1.0, "edit.canvas.frame.tilt");
+        v.range(f.motion_blur, 0.0, 1.0, "edit.canvas.frame.motion_blur");
     }
 
     fn validate_timeline(&self, v: &mut Validator) {

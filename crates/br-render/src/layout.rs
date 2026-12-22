@@ -27,6 +27,49 @@ pub struct Layout {
     pub shadow_opacity: f64,
     /// How much a camera enlarged the video (1.0: as laid out).
     pub zoom: f64,
+    /// Rotation of the video about the canvas's vertical and horizontal
+    /// axes, radians. Positive: the right side, the bottom come closer.
+    pub tilt: [f64; 2],
+    /// The tilt a view of full tilt gives.
+    max_tilt: f64,
+}
+
+/// The tilt of a camera at full speed, at full strength.
+const MAX_TILT: f64 = 14.0 * std::f64::consts::PI / 180.0;
+/// Distance of the eye, in canvas diagonals.
+const EYE: f64 = 1.3;
+
+/// A projective map of the plane, row by row.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Projection(pub [[f64; 3]; 3]);
+
+impl Projection {
+    fn then(&self, next: &Self) -> Self {
+        let (a, b) = (&next.0, &self.0);
+        Self(std::array::from_fn(|i| {
+            std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum())
+        }))
+    }
+
+    /// Of an invertible map (those made here are).
+    fn inverse(&self) -> Self {
+        let m = &self.0;
+        let minor = |r: usize, c: usize| {
+            let (r1, r2) = ((r + 1) % 3, (r + 2) % 3);
+            let (c1, c2) = ((c + 1) % 3, (c + 2) % 3);
+            m[r1][c1] * m[r2][c2] - m[r1][c2] * m[r2][c1]
+        };
+        let determinant: f64 = (0..3).map(|c| m[0][c] * minor(0, c)).sum();
+        Self(std::array::from_fn(|i| {
+            std::array::from_fn(|j| minor(j, i) / determinant)
+        }))
+    }
+
+    /// The image of a point, and how much is enlarged there by perspective.
+    fn apply(&self, x: f64, y: f64) -> (f64, f64, f64) {
+        let [px, py, w] = self.0.map(|r| r[0] * x + r[1] * y + r[2]);
+        (px / w, py / w, 1.0 / w)
+    }
 }
 
 impl Layout {
@@ -54,11 +97,13 @@ impl Layout {
             shadow_offset_y: frame.shadow.offset_y * short,
             shadow_opacity: frame.shadow.opacity.clamp(0.0, 1.0),
             zoom: 1.0,
+            tilt: [0.0; 2],
+            max_tilt: frame.tilt.clamp(0.0, 1.0) * MAX_TILT,
         }
     }
 
     /// The same layout seen through a camera: the video, its corners and its
-    /// shadow are enlarged and moved, the background stays.
+    /// shadow are enlarged, moved and tilted, the background stays.
     #[must_use]
     pub fn with_view(&self, view: &View) -> Self {
         let zoom = view.scale;
@@ -77,6 +122,7 @@ impl Layout {
             shadow_sigma: self.shadow_sigma * zoom,
             shadow_offset_y: self.shadow_offset_y * zoom,
             zoom: self.zoom * zoom,
+            tilt: view.tilt.map(|t| t * self.max_tilt),
             ..*self
         }
     }
@@ -88,8 +134,60 @@ impl Layout {
 
     /// A video position (encoded pixels, continuous) on the canvas.
     pub fn video_to_canvas(&self, x: f64, y: f64) -> (f64, f64) {
+        let (x, y, _) = self.place(x, y);
+        (x, y)
+    }
+
+    /// Like [`video_to_canvas`](Self::video_to_canvas), with how much the
+    /// tilt enlarges things there.
+    pub fn place(&self, x: f64, y: f64) -> (f64, f64, f64) {
         let s = self.scale();
-        (self.content.x + x * s, self.content.y + y * s)
+        let (x, y) = (self.content.x + x * s, self.content.y + y * s);
+        if self.tilt == [0.0; 2] {
+            return (x, y, 1.0);
+        }
+        self.tilted().apply(x, y)
+    }
+
+    /// From the canvas as laid out to the canvas as seen.
+    fn tilted(&self) -> Projection {
+        let (w, h) = (f64::from(self.canvas.width), f64::from(self.canvas.height));
+        let eye = EYE * w.hypot(h).max(1.0);
+        let (sin_a, cos_a) = self.tilt[0].sin_cos();
+        let (sin_b, cos_b) = (-self.tilt[1]).sin_cos();
+        let to_centre = Projection([[1.0, 0.0, -w / 2.0], [0.0, 1.0, -h / 2.0], [0.0, 0.0, 1.0]]);
+        let turn = Projection([
+            [cos_a, 0.0, 0.0],
+            [sin_a * sin_b, cos_b, 0.0],
+            [-sin_a * cos_b / eye, sin_b / eye, 1.0],
+        ]);
+        let back = Projection([[1.0, 0.0, w / 2.0], [0.0, 1.0, h / 2.0], [0.0, 0.0, 1.0]]);
+        to_centre.then(&turn).then(&back)
+    }
+
+    /// From the canvas as seen to the canvas as laid out.
+    pub fn canvas_to_flat(&self) -> Projection {
+        if self.tilt == [0.0; 2] {
+            return Projection([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        }
+        self.tilted().inverse()
+    }
+
+    /// From the canvas as seen to fractions of the video.
+    pub fn canvas_to_fraction(&self) -> Projection {
+        let c = &self.content;
+        let (w, h) = (c.width.max(1e-6), c.height.max(1e-6));
+        self.canvas_to_flat().then(&Projection([
+            [1.0 / w, 0.0, -c.x / w],
+            [0.0, 1.0 / h, -c.y / h],
+            [0.0, 0.0, 1.0],
+        ]))
+    }
+
+    /// The video's corners on the canvas.
+    pub fn corners(&self) -> [(f64, f64); 4] {
+        let (w, h) = (f64::from(self.video.width), f64::from(self.video.height));
+        [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].map(|(x, y)| self.video_to_canvas(x, y))
     }
 }
 
@@ -122,6 +220,37 @@ mod tests {
             }
         );
         assert_eq!(l.video_to_canvas(12.5, 3.0), (12.5, 3.0));
+    }
+
+    #[test]
+    fn a_tilted_video_maps_there_and_back() {
+        let l = Layout::new(
+            PhysicalSize::new(1600, 900),
+            PhysicalSize::new(1920, 1080),
+            &frame(0.05, 0.0),
+        );
+        let tilted = l.with_view(&View {
+            scale: 1.5,
+            pan: [0.3, -0.4],
+            tilt: [0.8, -0.5],
+        });
+        let back = tilted.canvas_to_fraction();
+        for (x, y) in [(0.0, 0.0), (1920.0, 0.0), (700.0, 900.0), (1920.0, 1080.0)] {
+            let (cx, cy) = tilted.video_to_canvas(x, y);
+            let (u, v, _) = back.apply(cx, cy);
+            assert!((u * 1920.0 - x).abs() < 1e-6 && (v * 1080.0 - y).abs() < 1e-6);
+        }
+        // The right side comes closer: it is taller.
+        let turned = l.with_view(&View {
+            tilt: [1.0, 0.0],
+            ..View::WHOLE
+        });
+        let [a, b, c, d] = turned.corners();
+        assert!(d.1 - b.1 > c.1 - a.1 + 20.0, "{:?}", turned.corners());
+        assert!(turned.place(1920.0, 540.0).2 > 1.0 && turned.place(0.0, 540.0).2 < 1.0);
+        // The middle of the canvas does not move.
+        let (x, y) = turned.video_to_canvas(960.0, 540.0);
+        assert!((x - 800.0).abs() < 1e-9 && (y - 450.0).abs() < 1e-9);
     }
 
     #[test]

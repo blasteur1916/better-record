@@ -134,6 +134,14 @@ export type Appearance = {
 	cursorSmoothing: number,
 	/**  Hide the cursor while it is not used. */
 	cursorAutoHide: boolean,
+	/**  Percent, 0 to 100. */
+	cursorMotionBlur: number,
+	/**  Rings where the user clicks, and a cursor that reacts to it. */
+	clickAnimation: boolean,
+	/**  How much the video tilts while the camera moves. Percent, 0 to 100. */
+	tilt: number,
+	/**  Of the video while the camera moves. Percent, 0 to 100. */
+	motionBlur: number,
 };
 
 /**  `CursorPack` of `project.json`. */

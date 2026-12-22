@@ -28,7 +28,7 @@ use br_render::cursor::CursorTrack;
 use br_render::cursors::{CursorSet, cursor_at};
 use br_render::layout::Layout;
 use br_render::mapping::CaptureMapping;
-use br_render::{Compositor, CursorDraw, Scene};
+use br_render::{ClickDraw, Compositor, CursorDraw, Scene};
 
 const TARGET: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -178,6 +178,7 @@ fn plain_frame() -> Frame {
             ..Shadow::default()
         },
         tilt: 0.0,
+        motion_blur: 0.0,
     }
 }
 
@@ -392,6 +393,8 @@ fn the_cursor_hotspot_lands_within_one_physical_pixel() {
         let video = solid_video(&gpu, encoded, [0, 0, 0]);
         let scene = Scene {
             layout,
+            shutter: None,
+            clicks: &[],
             background: &black(),
             video: &video,
             cursor: Some(cursor),
@@ -443,16 +446,23 @@ fn a_zoomed_video_and_its_cursor_stay_together() {
     );
     let track = CursorTrack::new(&pointer(MediaTime::ZERO, 203.5, 103.5));
     let mut set = dot_cursor(tmp.path(), 7, 1.0, CursorKind::Custom);
-    for (scale, pan) in [(1.0, [0.0, 0.0]), (1.37, [0.4, -0.2]), (2.0, [0.5, 0.1])] {
+    for (scale, pan, tilt) in [
+        (1.0, [0.0, 0.0], [0.0, 0.0]),
+        (1.37, [0.4, -0.2], [0.0, 0.0]),
+        (2.0, [0.5, 0.1], [0.0, 0.0]),
+        (2.0, [0.5, 0.1], [0.9, -0.6]),
+    ] {
         let frame = Frame {
             padding: 0.05,
             ..plain_frame()
         };
-        let layout = Layout::new(canvas, size, &frame).with_view(&br_render::camera::View { scale, pan });
+        let layout = Layout::new(canvas, size, &frame).with_view(&br_render::camera::View { scale, pan, tilt });
         let cursor = cursor_at(ms(1), &track, &mapping, &layout, &mut set, &natural(CursorPack::System)).unwrap();
         let mut centre = |cursor| {
             let scene = Scene {
                 layout,
+                shutter: None,
+                clicks: &[],
                 background: &black(),
                 video: &video,
                 cursor,
@@ -466,6 +476,112 @@ fn a_zoomed_video_and_its_cursor_stay_together() {
             assert!(error < 0.6, "{what} at {scale}: {got:?}, expected {expected:?}");
         }
     }
+}
+
+#[test]
+fn motion_blur_spreads_light_along_the_movement_only() {
+    let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(gpu) = gpu() else { return };
+    let mut compositor = Compositor::new(gpu.device(), TARGET).unwrap();
+    let size = PhysicalSize::new(200, 100);
+    let mut px = Vec::new();
+    for y in 0..size.height {
+        for x in 0..size.width {
+            let lit = (90..110).contains(&x) && (40..60).contains(&y);
+            px.extend_from_slice(if lit { &[255; 4] } else { &[0, 0, 0, 255] });
+        }
+    }
+    let video = video(&gpu, size, &px);
+    let layout = Layout::new(size, size, &plain_frame());
+    let shifted = |dx: f64| {
+        let mut l = layout;
+        l.content.x += dx;
+        l
+    };
+    let mut draw = |shutter| {
+        let scene = Scene {
+            layout,
+            shutter,
+            clicks: &[],
+            background: &black(),
+            video: &video,
+            cursor: None,
+        };
+        render(&gpu, &mut compositor, &scene)
+    };
+    let sharp = draw(None);
+    assert_eq!(draw(Some([layout; 2])), sharp);
+    let blurred = draw(Some([shifted(-10.0), shifted(10.0)]));
+    let red = |rgba: &[u8], x, y| pixel(rgba, size, x, y)[0];
+    // Half the light at the edges (188 in sRGB), none beyond the movement.
+    assert!((180..196).contains(&red(&blurred, 90, 50)), "{}", red(&blurred, 90, 50));
+    assert!((180..196).contains(&red(&blurred, 109, 50)));
+    assert_eq!(red(&blurred, 78, 50), 0);
+    assert_eq!(
+        (red(&blurred, 100, 39), red(&blurred, 100, 40)),
+        (0, red(&blurred, 100, 50))
+    );
+}
+
+#[test]
+fn a_moving_cursor_is_blurred_and_a_ring_is_drawn_under_it() {
+    let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(gpu) = gpu() else { return };
+    let mut compositor = Compositor::new(gpu.device(), TARGET).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let size = PhysicalSize::new(200, 100);
+    let video = solid_video(&gpu, size, [0, 0, 0]);
+    let layout = Layout::new(size, size, &plain_frame());
+    let mapping = CaptureMapping::new(
+        CaptureGeometry {
+            rect: PhysicalRect::new(0, 0, size.width, size.height),
+            scale: ScaleFactor::new(1.0).unwrap(),
+        },
+        &GeometryTrack::default(),
+        size,
+    );
+    let track = CursorTrack::new(&pointer(MediaTime::ZERO, 100.0, 50.0));
+    let mut set = dot_cursor(tmp.path(), 7, 1.0, CursorKind::Custom);
+    let still = cursor_at(ms(1), &track, &mapping, &layout, &mut set, &natural(CursorPack::System)).unwrap();
+    let mut draw = |cursor, clicks: &[ClickDraw]| {
+        let scene = Scene {
+            layout,
+            shutter: None,
+            clicks,
+            background: &black(),
+            video: &video,
+            cursor,
+        };
+        render(&gpu, &mut compositor, &scene)
+    };
+    let moving = CursorDraw {
+        motion: [40.0, 0.0],
+        snap: false,
+        ..still.clone()
+    };
+    let (sharp, blurred) = (draw(Some(still), &[]), draw(Some(moving), &[]));
+    let lit = |rgba: &[u8]| {
+        (0..size.width)
+            .filter(|&x| (0..size.height).any(|y| pixel(rgba, size, x, y)[0] > 20))
+            .count()
+    };
+    assert!(lit(&blurred) >= lit(&sharp) + 30, "{} {}", lit(&sharp), lit(&blurred));
+    // Blurred evenly to both sides: it stays centred on its place.
+    let (a, b) = (centroid(&sharp, size), centroid(&blurred, size));
+    assert!((a.0 - b.0).abs() < 1.0 && (a.1 - b.1).abs() < 1.0, "{a:?} {b:?}");
+
+    let ring = ClickDraw {
+        x: 100.0,
+        y: 50.0,
+        radius: 30.0,
+        width: 4.0,
+        opacity: 1.0,
+    };
+    let rgba = draw(None, &[ring]);
+    let blue = |x, y| pixel(&rgba, size, x, y)[2];
+    assert!(blue(130, 50) > 240 && blue(69, 50) > 240 && blue(100, 20) > 240);
+    assert!(blue(100, 50) > 60 && blue(100, 50) < 200);
+    assert_eq!(blue(140, 50), 0);
 }
 
 #[test]
@@ -511,6 +627,8 @@ fn vector_cursors_replace_standard_shapes_at_their_hotspot() {
         let video = solid_video(&gpu, size, [90, 90, 90]);
         let scene = Scene {
             layout,
+            shutter: None,
+            clicks: &[],
             background: &black(),
             video: &video,
             cursor: Some(cursor),
@@ -564,6 +682,8 @@ fn video_colours_pass_through_unchanged() {
     let video = video(&gpu, size, &px);
     let scene = Scene {
         layout: Layout::new(size, size, &plain_frame()),
+        shutter: None,
+        clicks: &[],
         background: &black(),
         video: &video,
         cursor: None,
@@ -614,6 +734,8 @@ fn edges_have_no_dark_halo() {
     for (x, y) in [(200.37, 150.81), (layout.content.x + 1.3, layout.content.y + 0.6)] {
         let scene = Scene {
             layout,
+            shutter: None,
+            clicks: &[],
             background: &white,
             video: &video,
             cursor: Some(CursorDraw {
@@ -623,6 +745,7 @@ fn edges_have_no_dark_halo() {
                 scale: 3.37,
                 opacity: 1.0,
                 snap: true,
+                motion: [0.0; 2],
             }),
         };
         let rgba = render(&gpu, &mut compositor, &scene);
@@ -661,6 +784,8 @@ fn gradient_and_shadow() {
     };
     let scene = Scene {
         layout: Layout::new(canvas, tiny, &frame),
+        shutter: None,
+        clicks: &[],
         background: &gradient,
         video: &video,
         cursor: None,
@@ -688,10 +813,13 @@ fn gradient_and_shadow() {
             offset_y: 0.02,
         },
         tilt: 0.0,
+        motion_blur: 0.0,
     };
     let layout = Layout::new(canvas, video_size, &frame);
     let scene = Scene {
         layout,
+        shutter: None,
+        clicks: &[],
         background: &white,
         video: &video,
         cursor: None,
@@ -727,6 +855,8 @@ fn a_canvas_drawn_into_part_of_a_larger_target() {
     let video = video(&gpu, canvas, &px);
     let scene = Scene {
         layout: Layout::new(canvas, canvas, &plain_frame()),
+        shutter: None,
+        clicks: &[],
         background: &black(),
         video: &video,
         cursor: None,
@@ -763,6 +893,8 @@ fn a_wallpaper_covers_the_canvas() {
         let background = Background::Wallpaper { name: name.into() };
         let scene = Scene {
             layout: Layout::new(canvas, tiny, &frame),
+            shutter: None,
+            clicks: &[],
             background: &background,
             video: &video,
             cursor: None,

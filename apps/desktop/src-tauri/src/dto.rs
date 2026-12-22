@@ -213,6 +213,14 @@ pub struct Appearance {
     pub cursor_smoothing: u32,
     /// Hide the cursor while it is not used.
     pub cursor_auto_hide: bool,
+    /// Percent, 0 to 100.
+    pub cursor_motion_blur: u32,
+    /// Rings where the user clicks, and a cursor that reacts to it.
+    pub click_animation: bool,
+    /// How much the video tilts while the camera moves. Percent, 0 to 100.
+    pub tilt: u32,
+    /// Of the video while the camera moves. Percent, 0 to 100.
+    pub motion_blur: u32,
 }
 
 /// The canvas's shape.

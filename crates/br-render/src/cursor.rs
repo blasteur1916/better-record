@@ -51,6 +51,14 @@ pub struct PointerAt {
     pub shape: Option<u16>,
 }
 
+/// A button pressed at a place of the desktop (physical pixels).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Press {
+    pub time: MediaTime,
+    pub x: f64,
+    pub y: f64,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct CursorTrack {
     positions: Vec<Position>,
@@ -59,6 +67,7 @@ pub struct CursorTrack {
     held: Vec<(i64, i64)>,
     /// When the pointer moved, clicked or scrolled (ns).
     active: Vec<i64>,
+    presses: Vec<Press>,
 }
 
 impl CursorTrack {
@@ -72,6 +81,11 @@ impl CursorTrack {
                 InputKind::Press => {
                     track.held.push((t, t));
                     presses.push((e.data, t));
+                    track.presses.push(Press {
+                        time: e.time,
+                        x: f64::from(e.x),
+                        y: f64::from(e.y),
+                    });
                 }
                 InputKind::Release => {
                     if let Some(i) = presses.iter().rposition(|p| p.0 == e.data) {
@@ -96,6 +110,7 @@ impl CursorTrack {
         track.positions.sort_by_key(|p| p.time);
         track.shapes.sort_by_key(|s| s.0);
         track.active.sort_unstable();
+        track.presses.sort_by_key(|p| p.time);
         track.held.sort_unstable();
         track.held.dedup_by(|next, kept| {
             let joined = next.0 <= kept.1;
@@ -206,6 +221,32 @@ impl CursorTrack {
             sum += weight;
         }
         Some((x / sum, y / sum))
+    }
+
+    /// The presses after `from`, up to `to`.
+    pub fn presses(&self, from: MediaTime, to: MediaTime) -> &[Press] {
+        let start = self.presses.partition_point(|p| p.time <= from);
+        let end = self.presses.partition_point(|p| p.time <= to);
+        &self.presses[start.min(end)..end]
+    }
+
+    /// How far a button looks pressed, 0 to 1. A short click takes a moment
+    /// to be seen.
+    pub fn pressed(&self, time: MediaTime) -> f64 {
+        const DOWN: i64 = 90_000_000;
+        const UP: i64 = 220_000_000;
+        let t = time.as_nanos();
+        let i = self.held.partition_point(|h| h.0 <= t + DOWN / 2);
+        self.held[i.saturating_sub(2)..i]
+            .iter()
+            .map(|&(start, end)| {
+                let from = start - DOWN / 2;
+                let until = end.max(from + DOWN);
+                #[expect(clippy::cast_precision_loss, reason = "a fraction of an animation")]
+                let part = |since: i64, length: i64| smoothstep(since as f64 / length as f64);
+                part(t - from, DOWN) * (1.0 - part(t - until, UP))
+            })
+            .fold(0.0, f64::max)
     }
 
     /// How visible the pointer is when it is hidden after `idle` without use.

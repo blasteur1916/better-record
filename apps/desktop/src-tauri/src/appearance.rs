@@ -11,7 +11,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use br_core::{ErrorCode, PhysicalSize};
-use br_project::schema::{Aspect, Background, CursorPack, Edit, GradientStop, OutputFormat};
+use br_project::schema::{Aspect, Background, ClickEffect, CursorPack, Edit, GradientStop, OutputFormat};
 use br_project::tracks::CursorKind;
 use br_project::{Bundle, Color};
 use br_render::cursor_art::VectorCursor;
@@ -30,6 +30,17 @@ fn per_mille(v: f64) -> u32 {
     )]
     let v = (v * 1000.0).round().clamp(0.0, 1000.0) as u32;
     v
+}
+
+fn percent(v: f64) -> u32 {
+    (per_mille(v) + 5) / 10
+}
+
+fn from_percent(name: &str, value: u32) -> Result<f64, AppError> {
+    if value > 100 {
+        return Err(invalid(&format!("{name} is out of range ({value} > 100)")));
+    }
+    Ok(f64::from(value) / 100.0)
 }
 
 fn fraction(name: &str, value: u32, max: u32) -> Result<f64, AppError> {
@@ -147,8 +158,12 @@ impl Appearance {
                 reason = "clamped to the schema's range"
             )]
             cursor_size: (edit.cursor.scale * 100.0).round().clamp(25.0, 800.0) as u32,
-            cursor_smoothing: per_mille(edit.cursor.smoothing).div_ceil(10),
+            cursor_smoothing: percent(edit.cursor.smoothing),
             cursor_auto_hide: edit.cursor.hide_when_idle_ms.is_some(),
+            cursor_motion_blur: percent(edit.cursor.motion_blur),
+            click_animation: edit.cursor.click_effect != ClickEffect::None,
+            tilt: percent(frame.tilt),
+            motion_blur: percent(frame.motion_blur),
         }
     }
 
@@ -191,9 +206,10 @@ impl Appearance {
         if !(25..=800).contains(&self.cursor_size) {
             return Err(invalid("the cursor size is out of range"));
         }
-        if self.cursor_smoothing > 100 {
-            return Err(invalid("the cursor smoothing is out of range"));
-        }
+        let smoothing = from_percent("the cursor smoothing", self.cursor_smoothing)?;
+        let cursor_blur = from_percent("the cursor's motion blur", self.cursor_motion_blur)?;
+        let tilt = from_percent("the tilt", self.tilt)?;
+        let motion_blur = from_percent("the motion blur", self.motion_blur)?;
 
         let aspect = Aspect::from(self.aspect);
         if aspect != edit.canvas.aspect {
@@ -212,7 +228,15 @@ impl Appearance {
         edit.canvas.frame.shadow.sigma = sigma;
         edit.cursor.pack = self.cursor_pack.into();
         edit.cursor.scale = f64::from(self.cursor_size) / 100.0;
-        edit.cursor.smoothing = f64::from(self.cursor_smoothing) / 100.0;
+        edit.canvas.frame.tilt = tilt;
+        edit.canvas.frame.motion_blur = motion_blur;
+        edit.cursor.smoothing = smoothing;
+        edit.cursor.motion_blur = cursor_blur;
+        edit.cursor.click_effect = match (self.click_animation, edit.cursor.click_effect) {
+            (false, _) => ClickEffect::None,
+            (true, ClickEffect::None) => ClickEffect::Ring,
+            (true, kept) => kept,
+        };
         edit.cursor.hide_when_idle_ms = self
             .cursor_auto_hide
             .then(|| edit.cursor.hide_when_idle_ms.unwrap_or(HIDE_AFTER_MS));
@@ -368,6 +392,10 @@ mod tests {
                 cursor_size: size,
                 cursor_smoothing: value.min(100),
                 cursor_auto_hide: value == 0,
+                cursor_motion_blur: value.min(100),
+                click_animation: value == 0,
+                tilt: value.min(100),
+                motion_blur: value.min(100),
             };
             appearance.apply(&mut project.edit, VIDEO).unwrap();
             project.validate().unwrap();
@@ -417,6 +445,10 @@ mod tests {
         let bad = [
             Appearance {
                 padding: 451,
+                ..good.clone()
+            },
+            Appearance {
+                tilt: 101,
                 ..good.clone()
             },
             Appearance {

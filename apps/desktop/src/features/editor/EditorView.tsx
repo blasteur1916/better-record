@@ -178,6 +178,7 @@ export function EditorView({
               <ScenePanel appearance={project.appearance} wallpapers={assets?.wallpapers ?? []} onChange={onAppearance} />
             ) : tool === "zoom" ? (
               <ZoomPanel
+                onAppearance={onAppearance}
                 project={project}
                 strip={strip}
                 selected={selected}

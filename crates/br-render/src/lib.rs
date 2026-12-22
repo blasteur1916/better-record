@@ -10,6 +10,7 @@
 //! - [`layout`]: the video on the canvas (padding, corner radius, shadow).
 //! - [`camera`] and [`autozoom`]: zooms simulated by springs, and where to
 //!   put them (ADR 0012).
+//! - [`recording`]: all of these at one time, for one frame.
 //! - [`typing`]: when and where text was typed.
 //! - [`wallpapers`]: the pictures that come with the app.
 //! - [`compositor`]: background, analytic shadow, rounded video and
@@ -28,12 +29,13 @@ pub mod cursor_art;
 pub mod cursors;
 pub mod layout;
 pub mod mapping;
+pub mod recording;
 pub mod typing;
 pub mod wallpapers;
 
 use br_core::ErrorCode;
 
-pub use compositor::{Compositor, CursorDraw, Scene};
+pub use compositor::{ClickDraw, Compositor, CursorDraw, Scene};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

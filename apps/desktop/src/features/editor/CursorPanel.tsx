@@ -8,11 +8,18 @@ type Props = {
 };
 
 /** The defaults of a new recording (`CursorStyle::default` in br-project). */
-const defaults = { cursorPack: "graphite", cursorSize: 140, cursorSmoothing: 65, cursorAutoHide: true } as const;
+const defaults = {
+  cursorPack: "graphite",
+  cursorSize: 140,
+  cursorSmoothing: 65,
+  cursorMotionBlur: 50,
+  cursorAutoHide: true,
+  clickAnimation: true,
+} as const;
 
 /** How the recorded pointer is drawn: its movement and its style. */
 export function CursorPanel({ appearance, cursors, onChange }: Props) {
-  const { cursorPack, cursorSize, cursorSmoothing, cursorAutoHide } = appearance;
+  const { cursorPack, cursorSize, cursorSmoothing, cursorMotionBlur, cursorAutoHide, clickAnimation } = appearance;
   const choose = (pack: Appearance["cursorPack"]) => {
     onChange({ ...appearance, cursorPack: pack });
   };
@@ -28,7 +35,9 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
             cursorPack === defaults.cursorPack &&
             cursorSize === defaults.cursorSize &&
             cursorSmoothing === defaults.cursorSmoothing &&
-            cursorAutoHide === defaults.cursorAutoHide
+            cursorMotionBlur === defaults.cursorMotionBlur &&
+            cursorAutoHide === defaults.cursorAutoHide &&
+            clickAnimation === defaults.clickAnimation
           }
           onClick={() => {
             onChange({ ...appearance, ...defaults });
@@ -60,6 +69,26 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
             onChange({ ...appearance, cursorSmoothing: smoothing });
           }}
         />
+        <Slider
+          label="Motion blur"
+          value={cursorMotionBlur}
+          max={100}
+          step={5}
+          display={cursorMotionBlur === 0 ? "Off" : `${cursorMotionBlur.toString()}%`}
+          onChange={(blur) => {
+            onChange({ ...appearance, cursorMotionBlur: blur });
+          }}
+        />
+        <div className="flex items-center justify-between text-xs font-medium text-fg">
+          Click animation
+          <Toggle
+            label="Click animation"
+            checked={clickAnimation}
+            onChange={(animate) => {
+              onChange({ ...appearance, clickAnimation: animate });
+            }}
+          />
+        </div>
         <div className="flex items-center justify-between text-xs font-medium text-fg">
           Hide when not used
           <Toggle

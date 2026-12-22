@@ -23,15 +23,11 @@ use br_core::{ErrorCode, MediaTime, PhysicalSize};
 use br_engine::lock::BundleLock;
 use br_engine::playback::{OUTPUT_FORMAT, VideoPlayback};
 use br_gpu::{AdapterRequest, GpuContext, wgpu};
-use br_project::SegmentId;
-use br_project::schema::{Edit, Zoom};
-use br_render::camera::Camera;
+use br_project::schema::Edit;
 use br_render::compositor::Region;
-use br_render::cursor::CursorTrack;
-use br_render::cursors::{CursorSet, cursor_at};
-use br_render::layout::Layout;
+use br_render::cursors::CursorSet;
 use br_render::mapping::CaptureMapping;
-use br_render::typing::TypingTrack;
+use br_render::recording::Recording;
 use br_render::{Compositor, Scene};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
 use tauri::AppHandle;
@@ -431,14 +427,7 @@ impl Drop for Renderer {
 /// A project as the render thread holds it.
 struct Preview {
     playback: VideoPlayback,
-    track: CursorTrack,
-    typing: TypingTrack,
-    mapping: CaptureMapping,
-    cursors: CursorSet,
-    segment: SegmentId,
-    /// The zooms `camera` was made from.
-    zooms: Vec<Zoom>,
-    camera: Camera,
+    recording: Recording,
     /// Keeps other processes out of the bundle while it is open.
     _lock: BundleLock,
 }
@@ -480,26 +469,13 @@ impl Preview {
             zooms: zooms.blocks(&project.edit),
             appearance: Appearance::of(&project.edit),
         };
+        let cursors = CursorSet::load(&project.cursors, &project.root);
         let preview = Self {
-            track: CursorTrack::new(&project.events),
-            typing: TypingTrack::new(&project.events),
-            mapping,
-            cursors: CursorSet::load(&project.cursors, &project.root),
-            segment: project.segment,
-            zooms: Vec::new(),
-            camera: Camera::default(),
+            recording: Recording::new(project.segment, &project.events, mapping, cursors),
             playback,
             _lock: project.lock,
         };
         Ok((preview, info, duration, zooms))
-    }
-
-    /// Simulates the camera again if the zooms changed.
-    fn follow(&mut self, zooms: &[Zoom]) {
-        if self.zooms != zooms {
-            self.camera = Camera::new(zooms, self.segment, &self.track, &self.typing, &self.mapping);
-            self.zooms = zooms.to_vec();
-        }
     }
 }
 
@@ -930,21 +906,14 @@ impl RenderThread {
             aspect.unwrap_or((video_size.width.max(1), video_size.height.max(1))),
         );
         let canvas = PhysicalSize::new(region.width, region.height);
-        preview.follow(&edit.zooms);
-        let layout = Layout::new(canvas, video_size, &edit.canvas.frame).with_view(&preview.camera.view(time));
-        let cursor = cursor_at(
-            time,
-            &preview.track,
-            &preview.mapping,
-            &layout,
-            &mut preview.cursors,
-            &edit.cursor,
-        );
+        let picture = preview.recording.picture(time, canvas, edit);
         let scene = Scene {
-            layout,
+            layout: picture.layout,
+            shutter: picture.shutter,
             background: &edit.canvas.background,
             video: &video,
-            cursor,
+            cursor: picture.cursor,
+            clicks: &picture.clicks,
         };
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(surface.view_format),

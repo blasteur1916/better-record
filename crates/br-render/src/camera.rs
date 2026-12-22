@@ -23,15 +23,23 @@ const STEP_S: f64 = 1.0 / 120.0;
 /// How long a zoom takes to arrive: it opens on where the pointer is then,
 /// and follows it only from there.
 pub const ENTRY: MediaTime = MediaTime::from_nanos(800_000_000);
-/// The pointer (or the text caret) moves freely in this part of the view
-/// before the camera follows it.
-const FREE_ZONE: f64 = 0.5;
+/// The camera keeps the pointer in the middle; this part of the view is the
+/// slack that spares it the smallest movements.
+const POINTER_ZONE: f64 = 0.08;
+/// The text caret moves freely in this part of the view before the camera
+/// follows it: a line can be read while it is written.
+const TEXT_ZONE: f64 = 0.5;
 /// A zoom on text opens with the caret this far left of the middle (in
 /// fractions of the view), leaving room for what is about to be typed.
 const TEXT_ROOM: f64 = 0.2;
 /// However early the camera leaves for the next line, the caret stays this
 /// close to the middle.
 const TEXT_REACH: f64 = 0.3;
+/// The speed of the picture, in its widths per second, that tilts it by three
+/// quarters.
+const TILT_SPEED: f64 = 0.9;
+/// How fast the tilt follows the speed (rad/s).
+const TILT_FREQUENCY: f64 = 7.0;
 /// Enlargements below this cannot be seen: the camera is at rest.
 const REST: f64 = 1e-4;
 /// A camera that has not come to rest this long after its last zoom is cut.
@@ -44,12 +52,16 @@ pub struct View {
     pub scale: f64,
     /// Which part is shown: -1 (left, top) to 1 (right, bottom).
     pub pan: [f64; 2],
+    /// How the camera's movement tilts the picture, horizontally and
+    /// vertically: -1 to 1, 0 at rest.
+    pub tilt: [f64; 2],
 }
 
 impl View {
     pub const WHOLE: Self = Self {
         scale: 1.0,
         pan: [0.0, 0.0],
+        tilt: [0.0, 0.0],
     };
 }
 
@@ -158,6 +170,7 @@ impl Camera {
         View {
             scale: mix(a.scale, b.scale),
             pan: [mix(a.pan[0], b.pan[0]), mix(a.pan[1], b.pan[1])],
+            tilt: [mix(a.tilt[0], b.tilt[0]), mix(a.tilt[1], b.tilt[1])],
         }
     }
 }
@@ -204,6 +217,8 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>) -> 
     let mut views = Vec::new();
     let mut scale = Spring::at(1.0);
     let mut pan = [Spring::default(); 2];
+    let mut tilt = [Spring::default(); 2];
+    let mut centre = [0.5; 2];
     let mut current = 0;
     let mut focus = opening_focus(&zooms[0], watched);
     let mut pan_target = [0.0; 2];
@@ -226,7 +241,8 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>) -> 
                 if ahead >= zoom.start.as_nanos() + ENTRY.as_nanos()
                     && let Some(p) = watched(MediaTime::from_nanos(ahead))
                 {
-                    let free = FREE_ZONE * 0.5 / zoom.scale;
+                    let zone = if p.text { TEXT_ZONE } else { POINTER_ZONE };
+                    let free = zone * 0.5 / zoom.scale;
                     for (focus, at) in focus.iter_mut().zip(p.at) {
                         *focus = inside(focus.clamp(at - free, at + free), zoom.scale);
                     }
@@ -244,14 +260,26 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>) -> 
                 pan = pan_target.map(Spring::at);
             }
         } else {
-            let at_rest = (scale.value - 1.0).abs() < REST && scale.velocity.abs() < 1e-3;
+            let at_rest = (scale.value - 1.0).abs() < REST
+                && scale.velocity.abs() < 1e-3
+                && tilt.iter().all(|t| t.value.abs() < 1e-3);
             if at_rest || t - zoom.end.as_nanos() > MAX_TAIL {
                 break;
             }
         }
+        let shown = scale.value.max(1.0);
+        let shown_pan = pan.map(|p| p.value.clamp(-1.0, 1.0));
+        for axis in 0..2 {
+            // The place of the video in the middle of the view.
+            let now = 0.5 + shown_pan[axis] * (shown - 1.0) / (2.0 * shown);
+            let speed = (now - centre[axis]) / STEP_S * shown;
+            centre[axis] = now;
+            tilt[axis].step((speed / TILT_SPEED).tanh(), TILT_FREQUENCY, 1.0);
+        }
         views.push(View {
-            scale: scale.value.max(1.0),
-            pan: pan.map(|p| p.value.clamp(-1.0, 1.0)),
+            scale: shown,
+            pan: shown_pan,
+            tilt: tilt.map(|t| t.value),
         });
         scale.step(
             if active { zoom.scale } else { 1.0 },
@@ -411,13 +439,13 @@ mod tests {
     }
 
     #[test]
-    fn the_pointer_stays_in_view_and_small_moves_do_not_move_the_camera() {
+    fn the_pointer_stays_in_the_middle_and_tiny_moves_do_not_move_the_camera() {
         // Still at the left until 2.5 s, a small move, then across in 0.8 s.
         let at = |t: i64| match t {
             ..2500 => 300.0,
-            2500..3000 => 300.0 + (t - 2500) as f32 * 0.1,
-            3000..3800 => 350.0 + (t - 3000) as f32 * 0.6,
-            _ => 830.0,
+            2500..3000 => 300.0 + (t - 2500) as f32 * 0.02,
+            3000..3800 => 310.0 + (t - 3000) as f32 * 0.5,
+            _ => 710.0,
         };
         let t = track((0..600).map(|i| (i * 8, at(i * 8), 250.0)));
         let c = camera(&[zoom(500, 6000, 2.0, ZoomTarget::FollowCursor)], &t);
@@ -426,8 +454,15 @@ mod tests {
         let l = layout();
         for t in 1400..6000 {
             let (x, _) = l.with_view(&c.view(ms(t))).video_to_canvas(f64::from(at(t)), 250.0);
-            assert!((60.0..1140.0).contains(&x), "{t} ms: pointer at {x}");
+            // The canvas is 1200 px wide.
+            assert!((x - 600.0).abs() < 260.0, "{t} ms: pointer at {x}");
+            if !(2600..4600).contains(&t) {
+                assert!((x - 600.0).abs() < 50.0, "{t} ms: pointer at {x}");
+            }
         }
+        // It leans into the movement, and is straight again after it.
+        assert!(c.view(ms(3400)).tilt[0] > 0.2, "{:?}", c.view(ms(3400)));
+        assert!(c.view(ms(5900)).tilt[0].abs() < 0.01);
     }
 
     #[test]

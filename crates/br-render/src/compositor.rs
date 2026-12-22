@@ -1,4 +1,4 @@
-//! The render graph: background, frame shadow, video, cursor, in one pass on
+//! The render graph: background, frame shadow, video, clicks, cursor, in one pass on
 //! any sRGB colour target. The target can be an off-screen texture (tests,
 //! export) or a swapchain image (preview): the graph does not depend on it.
 //!
@@ -26,9 +26,25 @@ pub struct CursorDraw {
     /// Canvas pixels per image pixel.
     pub scale: f64,
     pub opacity: f32,
+    /// How far it moves while the shutter is open (canvas pixels).
+    pub motion: [f64; 2],
     /// Drawn 1:1, put it on whole pixels: sharper, but a moving cursor would
     /// advance in steps.
     pub snap: bool,
+}
+
+/// Clicks drawn at the same time at most.
+pub const MAX_CLICKS: usize = 4;
+
+/// The ring of a click, in canvas pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClickDraw {
+    pub x: f64,
+    pub y: f64,
+    /// To the middle of the line.
+    pub radius: f64,
+    pub width: f64,
+    pub opacity: f32,
 }
 
 /// Where the canvas goes in the render target, in target pixels.
@@ -44,15 +60,25 @@ pub struct Region {
 #[derive(Debug)]
 pub struct Scene<'a> {
     pub layout: Layout,
+    /// Where the video is when the shutter opens and closes, for its motion
+    /// blur; `None` without.
+    pub shutter: Option<[Layout; 2]>,
     pub background: &'a Background,
     /// The video frame, through a view that decodes sRGB (for example the
     /// `Rgba8UnormSrgb` view of the playback texture): samples are linear.
     pub video: &'a wgpu::TextureView,
     pub cursor: Option<CursorDraw>,
+    /// The first [`MAX_CLICKS`] are drawn, under the cursor.
+    pub clicks: &'a [ClickDraw],
 }
 
 const BACKGROUND_SIZE: u64 = 192;
-const FRAME_SIZE: u64 = 48;
+const FRAME_SIZE: u64 = 208;
+const CLICKS_SIZE: u64 = 112;
+/// The logo's violet, light enough for dark pictures (sRGB).
+const CLICK_COLOR: [f32; 4] = [0.545, 0.42, 1.0, 1.0];
+/// Images averaged for the motion blur of a frame, at most.
+const MAX_BLUR_SAMPLES: f64 = 24.0;
 const SPRITE_SIZE: u64 = 48;
 const MAX_STOPS: usize = 8;
 
@@ -72,11 +98,13 @@ pub struct Compositor {
     wallpaper: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     video: wgpu::RenderPipeline,
+    clicks: wgpu::RenderPipeline,
     sprite: wgpu::RenderPipeline,
     image_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     background_params: Uniform,
     frame_params: Uniform,
+    clicks_params: Uniform,
     sprite_params: Uniform,
     cursor_textures: Vec<CursorTexture>,
     /// The last wallpaper drawn; without a group if it could not be loaded.
@@ -173,6 +201,10 @@ impl Compositor {
             "br-render sprite",
             concat!(include_str!("common.wgsl"), include_str!("sprite.wgsl")),
         );
+        let clicks_module = module(
+            "br-render clicks",
+            concat!(include_str!("common.wgsl"), include_str!("clicks.wgsl")),
+        );
         let layout = |groups: &[&wgpu::BindGroupLayout]| {
             let groups: Vec<Option<&wgpu::BindGroupLayout>> = groups.iter().map(|g| Some(*g)).collect();
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -232,7 +264,7 @@ impl Compositor {
             shadow: pipeline(
                 "br-render shadow",
                 &frame_module,
-                "vs_shadow",
+                "vs_full",
                 "fs_shadow",
                 &uniforms_only,
                 over,
@@ -240,9 +272,17 @@ impl Compositor {
             video: pipeline(
                 "br-render video",
                 &frame_module,
-                "vs_video",
+                "vs_full",
                 "fs_video",
                 &with_image,
+                over,
+            ),
+            clicks: pipeline(
+                "br-render clicks",
+                &clicks_module,
+                "vs_full",
+                "fs_clicks",
+                &uniforms_only,
                 over,
             ),
             sprite: pipeline(
@@ -264,6 +304,7 @@ impl Compositor {
             }),
             background_params: uniform("br-render background", BACKGROUND_SIZE),
             frame_params: uniform("br-render frame", FRAME_SIZE),
+            clicks_params: uniform("br-render clicks", CLICKS_SIZE),
             sprite_params: uniform("br-render sprite", SPRITE_SIZE),
             image_layout,
             cursor_textures: Vec::new(),
@@ -315,25 +356,14 @@ impl Compositor {
             0,
             &background_bytes(scene.background, canvas, origin),
         );
-        let c = &layout.content;
-        queue.write_buffer(
-            &self.frame_params.buffer,
-            0,
-            &floats(&[
-                c.x as f32,
-                c.y as f32,
-                c.width as f32,
-                c.height as f32,
-                canvas[0],
-                canvas[1],
-                layout.corner_radius as f32,
-                layout.shadow_sigma as f32,
-                layout.shadow_opacity as f32,
-                layout.shadow_offset_y as f32,
-                origin[0],
-                origin[1],
-            ]),
-        );
+        queue.write_buffer(&self.frame_params.buffer, 0, &frame_bytes(scene, canvas, origin));
+        if !scene.clicks.is_empty() {
+            queue.write_buffer(
+                &self.clicks_params.buffer,
+                0,
+                &clicks_bytes(scene.clicks, canvas, origin),
+            );
+        }
         let video_group = self.image_group(device, scene.video);
         let wallpaper = match scene.background {
             Background::Wallpaper { name } => self.wallpaper_group(gpu, name),
@@ -365,11 +395,11 @@ impl Compositor {
                         canvas[0],
                         canvas[1],
                         cursor.opacity,
-                        0.0,
+                        blur_samples(cursor.motion[0].hypot(cursor.motion[1])),
                         origin[0],
                         origin[1],
-                        0.0,
-                        0.0,
+                        cursor.motion[0] as f32,
+                        cursor.motion[1] as f32,
                     ]),
                 );
                 let view = self.cursor_view(gpu, image);
@@ -417,12 +447,17 @@ impl Compositor {
             if layout.shadow_opacity > 0.0 {
                 pass.set_pipeline(&self.shadow);
                 pass.set_bind_group(0, &self.frame_params.group, &[]);
-                pass.draw(0..6, 0..1);
+                pass.draw(0..3, 0..1);
             }
             pass.set_pipeline(&self.video);
             pass.set_bind_group(0, &self.frame_params.group, &[]);
             pass.set_bind_group(1, &video_group, &[]);
-            pass.draw(0..6, 0..1);
+            pass.draw(0..3, 0..1);
+            if !scene.clicks.is_empty() {
+                pass.set_pipeline(&self.clicks);
+                pass.set_bind_group(0, &self.clicks_params.group, &[]);
+                pass.draw(0..3, 0..1);
+            }
             if let Some(group) = &cursor {
                 pass.set_pipeline(&self.sprite);
                 pass.set_bind_group(0, &self.sprite_params.group, &[]);
@@ -566,6 +601,67 @@ impl Compositor {
 
 fn floats(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// Images to average for something that moves by `distance` canvas pixels.
+fn blur_samples(distance: f64) -> f32 {
+    if distance < 0.5 {
+        return 1.0;
+    }
+    (distance / 1.5).ceil().clamp(2.0, MAX_BLUR_SAMPLES) as f32
+}
+
+/// The `FrameParams` uniform of `frame.wgsl`.
+fn frame_bytes(scene: &Scene<'_>, canvas: [f32; 2], origin: [f32; 2]) -> Vec<u8> {
+    let layout = &scene.layout;
+    let c = &layout.content;
+    let [open, close] = scene.shutter.unwrap_or([*layout; 2]);
+    let moved = open
+        .corners()
+        .iter()
+        .zip(close.corners())
+        .map(|(a, b)| (a.0 - b.0).hypot(a.1 - b.1))
+        .fold(0.0, f64::max);
+    let samples = blur_samples(moved);
+    let [open, close] = if samples > 1.0 { [open, close] } else { [*layout; 2] };
+    let mut values = vec![
+        c.x as f32,
+        c.y as f32,
+        c.width as f32,
+        c.height as f32,
+        canvas[0],
+        canvas[1],
+        layout.corner_radius as f32,
+        layout.shadow_sigma as f32,
+        layout.shadow_opacity as f32,
+        layout.shadow_offset_y as f32,
+        origin[0],
+        origin[1],
+    ];
+    for projection in [
+        layout.canvas_to_flat(),
+        open.canvas_to_fraction(),
+        close.canvas_to_fraction(),
+    ] {
+        for row in projection.0 {
+            values.extend(row.map(|v| v as f32));
+            values.push(0.0);
+        }
+    }
+    values.extend([samples, 0.0, 0.0, 0.0]);
+    floats(&values)
+}
+
+/// The `Clicks` uniform of `clicks.wgsl`.
+fn clicks_bytes(clicks: &[ClickDraw], canvas: [f32; 2], origin: [f32; 2]) -> Vec<u8> {
+    let mut values = vec![canvas[0], canvas[1], origin[0], origin[1]];
+    values.extend(CLICK_COLOR);
+    let at = |i: usize| clicks.get(i);
+    for i in 0..MAX_CLICKS {
+        values.extend(at(i).map_or([0.0; 4], |c| [c.x as f32, c.y as f32, c.radius as f32, c.width as f32]));
+    }
+    values.extend((0..MAX_CLICKS).map(|i| at(i).map_or(0.0, |c| c.opacity)));
+    floats(&values)
 }
 
 /// The `Background` uniform of `background.wgsl`.

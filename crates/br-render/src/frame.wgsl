@@ -14,16 +14,21 @@ struct FrameParams {
     offset_y: f32,
     // Top-left of the canvas in the render target (framebuffer pixels).
     origin: vec2<f32>,
+    // Rows of projective maps, from the canvas as seen: to the canvas before
+    // the tilt, and to fractions of the video when the shutter opens and closes.
+    to_flat: array<vec4<f32>, 3>,
+    opening: array<vec4<f32>, 3>,
+    closing: array<vec4<f32>, 3>,
+    // Images averaged while the shutter is open.
+    samples: f32,
+}
+
+fn project(row0: vec4<f32>, row1: vec4<f32>, row2: vec4<f32>, p: vec2<f32>) -> vec2<f32> {
+    let q = vec3<f32>(p, 1.0);
+    return vec2<f32>(dot(row0.xyz, q), dot(row1.xyz, q)) / dot(row2.xyz, q);
 }
 
 @group(0) @binding(0) var<uniform> frame: FrameParams;
-
-@vertex
-fn vs_shadow(@builtin(vertex_index) i: u32) -> QuadOut {
-    let grow = 3.0 * frame.sigma;
-    let rect = vec4<f32>(frame.rect.xy + vec2<f32>(-grow, frame.offset_y - grow), frame.rect.zw + vec2<f32>(2.0 * grow));
-    return QuadOut(to_clip(quad_corner(i, rect), frame.canvas));
-}
 
 fn gaussian(x: f32, sigma: f32) -> f32 {
     return exp(-(x * x) / (2.0 * sigma * sigma)) / (2.5066283 * sigma);
@@ -66,7 +71,7 @@ fn rounded_box_shadow(centre: vec2<f32>, half: vec2<f32>, p: vec2<f32>, sigma: f
 
 @fragment
 fn fs_shadow(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    let p = frag.xy - frame.origin;
+    let p = project(frame.to_flat[0], frame.to_flat[1], frame.to_flat[2], frag.xy - frame.origin);
     let half = frame.rect.zw * 0.5;
     let centre = frame.rect.xy + half + vec2<f32>(0.0, frame.offset_y);
     let a = frame.opacity * clamp(rounded_box_shadow(centre, half, p, max(frame.sigma, 0.5), frame.radius), 0.0, 1.0);
@@ -74,19 +79,24 @@ fn fs_shadow(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, a);
 }
 
-@vertex
-fn vs_video(@builtin(vertex_index) i: u32) -> QuadOut {
-    return QuadOut(to_clip(quad_corner(i, frame.rect), frame.canvas));
-}
-
 @fragment
 fn fs_video(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let p = frag.xy - frame.origin;
+    let first = project(frame.opening[0], frame.opening[1], frame.opening[2], p);
+    let last = project(frame.closing[0], frame.closing[1], frame.closing[2], p);
     let half = frame.rect.zw * 0.5;
-    let d = sd_rounded_box(p - frame.rect.xy - half, half, frame.radius);
-    let coverage = clamp(0.5 - d, 0.0, 1.0);
-    let uv = (p - frame.rect.xy) / frame.rect.zw;
-    // The view decodes sRGB: the sample is linear light.
-    let color = textureSampleLevel(image, image_sampler, uv, 0.0).rgb;
-    return vec4<f32>(color * coverage, coverage);
+    // Lengths of the video as laid out, per pixel of the screen.
+    let middle = mix(first, last, 0.5) * frame.rect.zw;
+    let pixel = max(max(length(dpdx(middle)), length(dpdy(middle))), 1e-4);
+    let count = i32(frame.samples);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < count; i++) {
+        let uv = mix(first, last, (f32(i) + 0.5) / f32(count));
+        let d = sd_rounded_box(uv * frame.rect.zw - half, half, frame.radius) / pixel;
+        let coverage = clamp(0.5 - d, 0.0, 1.0);
+        // The view decodes sRGB: the sample is linear light.
+        let color = textureSampleLevel(image, image_sampler, uv, 0.0).rgb;
+        sum += vec4<f32>(color * coverage, coverage);
+    }
+    return sum / f32(count);
 }

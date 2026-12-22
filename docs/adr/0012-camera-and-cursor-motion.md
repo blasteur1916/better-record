@@ -24,8 +24,9 @@ future export must show the same picture at the same time of the recording.
    whatever the springs do.
 
 3. **Following the pointer.** A zoom opens on where the pointer is 0.8 s after
-   its start. After that the pointer moves freely in the middle half of the
-   view, and pushes the camera beyond it. The camera aims ahead by about the
+   its start, and then keeps the pointer in the middle. A slack of 8 % of the
+   view spares it the smallest movements. At the edge of the recording the
+   camera stops, as nothing lies beyond it. The camera aims ahead by about the
    delay of the springs, which is possible because the recording is known.
 
 4. **The background stays.** Only the video, its corners, its shadow and the
@@ -77,7 +78,7 @@ future export must show the same picture at the same time of the recording.
 ## Tests
 
 - Camera: no overshoot, no jump, never inside its frame's edges with an
-  erratic pointer and chained zooms, pointer kept in view.
+  erratic pointer and chained zooms, pointer kept near the middle.
 - Cursor: exact at clicks, during drags and when still; no jump.
 - Typing: the caret stays in the picture over two lines; places recorded from
   a real text field, none from a password field.

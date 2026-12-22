@@ -1,6 +1,6 @@
 import type { PointerEvent } from "react";
 
-import type { Filmstrip, ProjectInfo, ZoomBlock } from "../../ipc";
+import type { Appearance, Filmstrip, ProjectInfo, ZoomBlock } from "../../ipc";
 import { formatTime } from "../../lib/time";
 import { changeZoom, formatScale, SCALE } from "../../lib/zooms";
 import { Button, cn, Icon, Panel, SegmentedControl, Slider } from "../../ui";
@@ -15,6 +15,7 @@ type Props = {
   onAdd: (() => void) | null;
   onRemove: (id: string) => void;
   onSuggest: () => void;
+  onAppearance: (appearance: Appearance) => void;
 };
 
 const focuses = [
@@ -23,7 +24,7 @@ const focuses = [
 ] as const;
 
 /** The zooms of the recording, or the settings of the selected one. */
-export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd, onRemove, onSuggest }: Props) {
+export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd, onRemove, onSuggest, onAppearance }: Props) {
   const zoom = project.zooms.find((z) => z.id === selected);
   const suggestable = project.events.some((e) => e.kind !== "shortcut");
   if (zoom) {
@@ -79,6 +80,8 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
       </Panel>
     );
   }
+  const { appearance } = project;
+  const strength = (value: number) => (value === 0 ? "Off" : `${value.toString()}%`);
   return (
     <Panel
       title="Zoom"
@@ -96,7 +99,25 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
           {suggestable ? "Zooms on your clicks and on the text you type." : "There are no clicks or typing in this recording."}
         </p>
       </div>
-      <ol className="-mx-2 mt-4 flex flex-col gap-0.5">
+      <section aria-label="Camera movement" className="mt-6 flex flex-col gap-6">
+        <Slider
+          label="3D tilt"
+          value={appearance.tilt}
+          max={100}
+          step={5}
+          display={strength(appearance.tilt)}
+          onChange={(tilt) => { onAppearance({ ...appearance, tilt }); }}
+        />
+        <Slider
+          label="Motion blur"
+          value={appearance.motionBlur}
+          max={100}
+          step={5}
+          display={strength(appearance.motionBlur)}
+          onChange={(motionBlur) => { onAppearance({ ...appearance, motionBlur }); }}
+        />
+      </section>
+      <ol className="-mx-2 mt-5 flex flex-col gap-0.5">
         {project.zooms.map((z) => (
           <li key={z.id}>
             <button

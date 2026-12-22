@@ -24,6 +24,10 @@ const project = (title: string, createdAt: string): ProjectSummary => ({
     cursorSize: 100,
     cursorSmoothing: 65,
     cursorAutoHide: true,
+    cursorMotionBlur: 50,
+    clickAnimation: true,
+    tilt: 50,
+    motionBlur: 50,
   },
 });
 const projects = [
