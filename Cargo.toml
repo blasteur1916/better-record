@@ -111,6 +111,10 @@ opt-level = 2
 [profile.dev.package.br-audio]
 opt-level = 2
 
+# Converts the pictures of virtual cameras.
+[profile.dev.package.br-codec]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

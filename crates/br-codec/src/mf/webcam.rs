@@ -1,4 +1,5 @@
-//! Webcams, read through a Media Foundation source reader.
+//! Webcams, read through a Media Foundation source reader. Virtual cameras are
+//! in [`super::dshow`].
 //!
 //! Frames arrive in system memory at 30 fps or so, are converted to BGRA by
 //! the reader, and uploaded to a texture for the encoder.
@@ -49,8 +50,46 @@ pub trait PictureSource {
     fn next_picture(&mut self) -> Result<Option<(&ID3D11Texture2D, MonoTime)>, CodecError>;
 }
 
-/// The webcams plugged in. Does not turn them on.
+impl<S: PictureSource + ?Sized> PictureSource for Box<S> {
+    fn size(&self) -> PhysicalSize {
+        (**self).size()
+    }
+
+    fn fps(&self) -> u32 {
+        (**self).fps()
+    }
+
+    fn next_picture(&mut self) -> Result<Option<(&ID3D11Texture2D, MonoTime)>, CodecError> {
+        (**self).next_picture()
+    }
+}
+
+/// The webcams plugged in and the virtual cameras. Does not turn them on.
 pub fn webcams() -> Result<Vec<WebcamInfo>, CodecError> {
+    let mut all = plugged_in()?;
+    match super::dshow::cameras() {
+        // One that has both kinds is listed once.
+        Ok(others) => {
+            for c in others {
+                if !all.iter().any(|w| w.name == c.name) {
+                    all.push(c);
+                }
+            }
+        }
+        Err(e) => tracing::warn!("listing the virtual cameras: {e}"),
+    }
+    Ok(all)
+}
+
+/// Turns on the webcam or virtual camera `id` (from [`webcams`]).
+pub fn open_webcam(id: &str, device: Arc<D3D11Device>) -> Result<Box<dyn PictureSource>, CodecError> {
+    if let Some(camera) = super::dshow::VirtualCamera::open(id, &device)? {
+        return Ok(Box::new(camera));
+    }
+    Ok(Box::new(Webcam::open(id, device)?))
+}
+
+fn plugged_in() -> Result<Vec<WebcamInfo>, CodecError> {
     Ok(devices()?
         .iter()
         .filter_map(|d| {
@@ -266,19 +305,19 @@ impl Webcam {
             // SAFETY: as above, and nothing writes to it while it is locked.
             pixels.extend_from_slice(unsafe { std::slice::from_raw_parts(start, row) });
         }
-        // SAFETY: `pixels` holds the whole picture, tightly packed, and the
-        // texture has its size.
-        unsafe {
-            self.device.immediate_context().UpdateSubresource(
-                &self.texture,
-                0,
-                None,
-                pixels.as_ptr().cast(),
-                self.size.width * 4,
-                0,
-            );
-        }
+        upload(&self.device, &self.texture, self.size, &pixels);
         Ok(())
+    }
+}
+
+/// Copies a tightly packed BGRA picture into `texture`, which has its `size`.
+pub(super) fn upload(device: &D3D11Device, texture: &ID3D11Texture2D, size: PhysicalSize, pixels: &[u8]) {
+    assert!(pixels.len() >= size.width as usize * size.height as usize * 4);
+    // SAFETY: `pixels` holds the whole picture (checked above).
+    unsafe {
+        device
+            .immediate_context()
+            .UpdateSubresource(texture, 0, None, pixels.as_ptr().cast(), size.width * 4, 0);
     }
 }
 
@@ -338,7 +377,7 @@ fn format_of(t: &IMFMediaType) -> (PhysicalSize, u32) {
 }
 
 /// The largest picture up to [`LARGEST`] that is smooth, near 30 fps.
-fn best_format(formats: &[(PhysicalSize, u32)]) -> Option<usize> {
+pub(super) fn best_format(formats: &[(PhysicalSize, u32)]) -> Option<usize> {
     let score = |(size, fps): (PhysicalSize, u32)| {
         let fits = size.width <= LARGEST.width && size.height <= LARGEST.height;
         // Among those too large, the smallest.
@@ -356,7 +395,7 @@ fn best_format(formats: &[(PhysicalSize, u32)]) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
-fn bgra_texture(device: &D3D11Device, size: PhysicalSize) -> Result<ID3D11Texture2D, CodecError> {
+pub(super) fn bgra_texture(device: &D3D11Device, size: PhysicalSize) -> Result<ID3D11Texture2D, CodecError> {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: size.width,
         Height: size.height,

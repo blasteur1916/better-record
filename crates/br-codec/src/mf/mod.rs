@@ -14,6 +14,8 @@
 mod aac;
 mod convert;
 mod decoder;
+#[expect(non_snake_case, reason = "the names of COM methods")]
+mod dshow;
 mod encoder;
 mod pool;
 mod reader;
@@ -31,7 +33,7 @@ pub use convert::VideoConverter;
 pub use decoder::{DecodedFrame, DecoderInfo, DecoderStats, MfH264Decoder};
 pub use encoder::MfH264Encoder;
 pub use reader::{Mp4VideoReader, ReaderStats};
-pub use webcam::{PictureSource, Webcam, WebcamInfo, webcams};
+pub use webcam::{PictureSource, Webcam, WebcamInfo, open_webcam, webcams};
 
 use crate::CodecError;
 

@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_
 use std::time::Duration;
 
 use br_capture::wgc::{AdapterSelection, D3D11Device};
-use br_codec::mf::{MfH264Encoder, PictureSource, Webcam};
+use br_codec::mf::{MfH264Encoder, PictureSource, open_webcam};
 use br_codec::{EncoderConfig, EncoderPreference};
 use br_core::{MonoTime, MonotonicClock, PhysicalSize};
 use br_platform::SystemClock;
@@ -47,7 +47,7 @@ impl WebcamRecorder {
     /// the MP4 at `path`.
     pub fn prepare(id: &str, path: PathBuf) -> Result<(Self, WebcamTrack), EngineError> {
         let id = id.to_owned();
-        Self::prepare_source(move |device| Ok(Webcam::open(&id, device)?), path)
+        Self::prepare_source(move |device| Ok(open_webcam(&id, device)?), path)
     }
 
     /// Records what `open` gives (it is called on the recording thread).
@@ -142,6 +142,9 @@ fn record<S: PictureSource>(
     // The webcam runs before the recording does: it needs time to adapt to
     // the light.
     let mut begun = false;
+    // Virtual cameras may give far more pictures than they should.
+    let shortest = 750_000_000 / u64::from(fps);
+    let mut last: Option<MonoTime> = None;
     let mut outcome = Ok(());
     while !flags.stop.load(Ordering::Acquire) {
         if !begun {
@@ -156,7 +159,8 @@ fn record<S: PictureSource>(
             }
         }
         match source.next_picture() {
-            Ok(Some((texture, time))) if begun => {
+            Ok(Some((texture, time))) if begun && last.is_none_or(|l| time.as_nanos() >= l.as_nanos() + shortest) => {
+                last = Some(time);
                 encoder.encode(texture, size, time)?;
             }
             Ok(_) => {}
