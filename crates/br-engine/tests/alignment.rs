@@ -42,6 +42,7 @@ use br_render::mapping::CaptureMapping;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, ClientToScreen, CreateSolidBrush, DeleteObject, EndPaint, FillRect, InvalidateRect, PAINTSTRUCT,
+    UpdateWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -96,6 +97,9 @@ impl TestWindow {
                 )
                 .unwrap();
                 SetTimer(Some(hwnd), 1, 15, None);
+                // Painted before anyone captures it: the first frame must
+                // already show the marker.
+                let _ = UpdateWindow(hwnd);
                 tx.send(hwnd.0 as isize).unwrap();
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -205,7 +209,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             WM_TIMER => {
                 let n = GetWindowLongPtrW(hwnd, GWLP_USERDATA).wrapping_add(1);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, n);
-                let _ = InvalidateRect(Some(hwnd), None, false);
+                // Only the blinking pixel: repainting the marker would let
+                // the compositor catch it erased, half way through WM_PAINT.
+                let blink = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 2,
+                    bottom: 2,
+                };
+                let _ = InvalidateRect(Some(hwnd), Some(&blink), false);
                 LRESULT(0)
             }
             WM_PAINT => {
@@ -340,6 +352,12 @@ fn the_recorded_pointer_lands_on_what_it_pointed_at() {
         app_version: "test".into(),
     })
     .unwrap();
+    // The pointer moves once the window is being captured.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while session.progress().frames == 0 {
+        assert!(Instant::now() < deadline, "no frame captured");
+        thread::sleep(Duration::from_millis(10));
+    }
 
     // Still: the pointer on the marker's centre corner.
     let point = |w: &RemoteWindow| to_screen(w.hwnd, MARKER.0 + MARKER_SIZE / 2, MARKER.1 + MARKER_SIZE / 2);
@@ -415,7 +433,13 @@ fn the_recorded_pointer_lands_on_what_it_pointed_at() {
     let drag: Vec<MediaTime> = times
         .iter()
         .copied()
-        .filter(|t| *t > MediaTime::from_nanos(drag_from.as_nanos() + 20_000_000) && *t < drag_to)
+        // Steady motion only: at the start and the stop, linear
+        // interpolation between samples 8 ms apart cannot follow the change
+        // of speed (up to speed x period, 2 px at 250 px/s).
+        .filter(|t| {
+            *t > MediaTime::from_nanos(drag_from.as_nanos() + 30_000_000)
+                && *t < MediaTime::from_nanos(drag_to.as_nanos() - 30_000_000)
+        })
         .collect();
     assert!(!still.is_empty() && !drag.is_empty(), "no frames to check");
     let still_error = still.iter().map(|&t| check(&mut playback, t)).fold(0.0, f64::max);

@@ -121,13 +121,25 @@ targets (tests, export) and the preview swapchain (step 11).
   - Still frames: error 0.01 px. This shows the Windows Graphics Capture
     window frame starts at the visible frame bounds recorded in
     `geometry.json`.
-  - Dragged frames: 0.01 to 0.93 px over 8 consecutive runs, every frame
-    within 1 px.
+  - Steady drag: over 20 consecutive runs, every frame was within 1 px
+    (0.01 to 0.99 px).
+  - The first and last 30 ms of the drag are not checked. When the speed
+    changes, linear interpolation between samples 8 ms apart is off by up
+    to speed times period: one stop frame measured 3.3 px at 250 px/s.
+    The extended frame bounds that DWM reports also follow `SetWindowPos`
+    by up to a composition. This is a limit of sampling: on the real
+    screen, a dragged window lags the pointer too.
   - The simulated drag moves the window, then the pointer. A sample taken
     between the two calls sees them one step apart. Before the fixes of
     decision 3, dragged frames reached 1.4 to 8 px.
-  - The test therefore requires every still frame within 1 px, and 90 % of
-    dragged frames within 1 px with none beyond 2.5 px.
+  - The test requires:
+    - every still frame within 1 px;
+    - 90 % of steady dragged frames within 1 px, and none beyond 2.5 px.
+  - The test window repaints only a blinking pixel. When it repainted its
+    whole client area, DWM sometimes composed it half-way through
+    `WM_PAINT`, marker erased: about 1 run in 5, on CI too, until a
+    diagnostic showed the mapping on the marker's place and the marker
+    missing from the frame.
 - **Cursor art:** a standard arrow at 100 % and 150 % has its tip on the
   hotspot pixel, nothing beyond the outline, and a black body. Vector
   rasters are premultiplied.
@@ -147,4 +159,6 @@ targets (tests, export) and the preview swapchain (step 11).
   recording (a geometry step, not interpolated).
 - The look of our cursor art next to the system's at large zoom levels;
   this is a design review.
+- A drag performed by Windows itself (title bar held with the mouse): the
+  test moves the window and the pointer by program.
 - Cursor smoothing (`CursorStyle::smoothing`) and motion blur: later steps.
