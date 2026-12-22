@@ -13,6 +13,7 @@ pub mod commands;
 pub mod dto;
 pub mod error;
 pub mod events;
+pub mod export;
 pub mod ipc;
 pub mod library;
 pub mod project;
@@ -48,6 +49,7 @@ pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(recording::Recorder::default())
+        .manage(export::Exporter::default())
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
             ipc.mount_events(app)?;
@@ -76,6 +78,7 @@ pub fn run() {
                 {
                     tracing::error!("stopping the recording on close: {e}");
                 }
+                app.state::<export::Exporter>().stop();
                 if let Err(e) = app.state::<appearance::Saver>().flush() {
                     tracing::error!("saving the project on close: {e}");
                 }

@@ -1,5 +1,5 @@
 import type { Appearance, SceneAssets } from "../../ipc";
-import { Button, cn, Icon, Panel, Slider, Toggle } from "../../ui";
+import { Button, cn, Icon, Panel, SegmentedControl, Slider, Toggle } from "../../ui";
 
 type Props = {
   appearance: Appearance;
@@ -14,12 +14,20 @@ const defaults = {
   cursorSmoothing: 65,
   cursorMotionBlur: 50,
   cursorAutoHide: true,
-  clickAnimation: true,
+  clickEffect: "ring",
 } as const;
+
+const clickEffects = [
+  { value: "tilt", label: "3D tilt" },
+  { value: "ring", label: "Ring" },
+  { value: "ripple", label: "Ripple" },
+  { value: "pulse", label: "Pulse" },
+  { value: "none", label: "Off" },
+] as const;
 
 /** How the recorded pointer is drawn: its movement and its style. */
 export function CursorPanel({ appearance, cursors, onChange }: Props) {
-  const { cursorPack, cursorSize, cursorSmoothing, cursorMotionBlur, cursorAutoHide, clickAnimation } = appearance;
+  const { cursorPack, cursorSize, cursorSmoothing, cursorMotionBlur, cursorAutoHide, clickEffect } = appearance;
   const choose = (pack: Appearance["cursorPack"]) => {
     onChange({ ...appearance, cursorPack: pack });
   };
@@ -37,7 +45,7 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
             cursorSmoothing === defaults.cursorSmoothing &&
             cursorMotionBlur === defaults.cursorMotionBlur &&
             cursorAutoHide === defaults.cursorAutoHide &&
-            clickAnimation === defaults.clickAnimation
+            clickEffect === defaults.clickEffect
           }
           onClick={() => {
             onChange({ ...appearance, ...defaults });
@@ -79,16 +87,18 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
             onChange({ ...appearance, cursorMotionBlur: blur });
           }}
         />
-        <div className="flex items-center justify-between text-xs font-medium text-fg">
-          Click animation
-          <Toggle
+        <section aria-label="Click animation" className="flex flex-col gap-3">
+          <h3 className="text-xs font-medium text-fg">Click animation</h3>
+          <SegmentedControl
             label="Click animation"
-            checked={clickAnimation}
-            onChange={(animate) => {
-              onChange({ ...appearance, clickAnimation: animate });
+            columns={3}
+            options={clickEffects}
+            value={clickEffect}
+            onChange={(effect) => {
+              onChange({ ...appearance, clickEffect: effect });
             }}
           />
-        </div>
+        </section>
         <div className="flex items-center justify-between text-xs font-medium text-fg">
           Hide when not used
           <Toggle

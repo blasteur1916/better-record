@@ -3,7 +3,7 @@
 
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -47,6 +47,8 @@ use crate::{
 
 /// NV12 surfaces between conversion and the encoder.
 const SURFACES: usize = 6;
+/// An encoder that takes no frame for this long has failed.
+const STALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long `finish` waits for the encoder to drain.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long `finish` waits for Media Foundation to return the last surfaces.
@@ -265,6 +267,70 @@ impl MfH264Encoder {
                 Err(self.worker_error())
             }
         }
+    }
+
+    /// Like [`encode`](Self::encode), for work without a deadline (export):
+    /// waits for the encoder instead of dropping the frame. `Ok(false)` if
+    /// `cancelled` said so meanwhile. `time` is from the origin.
+    pub fn encode_waiting(
+        &mut self,
+        texture: &ID3D11Texture2D,
+        valid: PhysicalSize,
+        time: MediaTime,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<bool, CodecError> {
+        let Some(input) = self.input.clone() else {
+            return Err(CodecError::WorkerStopped("the encoder was finished".into()));
+        };
+        let time = time.as_nanos() / 100;
+        if time < 0 || self.last_time.is_some_and(|last| time <= last) {
+            return Err(CodecError::Unsupported("frame times must increase"));
+        }
+        let duration = self.frame_duration;
+        let frame = if self.converter.is_some()
+            && let Some(pool) = self.pool.clone()
+        {
+            let deadline = std::time::Instant::now() + STALL_TIMEOUT;
+            let slot = loop {
+                if let Some(slot) = pool.acquire() {
+                    break slot;
+                }
+                if cancelled() {
+                    return Ok(false);
+                }
+                match self.done.try_recv() {
+                    Ok(Err(e)) => return Err(e),
+                    Ok(Ok(())) | Err(TryRecvError::Disconnected) => return Err(self.worker_error()),
+                    Err(TryRecvError::Empty) => {}
+                }
+                if std::time::Instant::now() > deadline {
+                    return Err(CodecError::WorkerStopped("the encoder stopped responding".into()));
+                }
+                std::thread::sleep(Duration::from_micros(500));
+            };
+            let converted = match &mut self.converter {
+                Some(converter) => converter.convert(texture, valid, pool.surface(slot)),
+                None => Ok(()),
+            };
+            if let Err(e) = converted {
+                pool.release(slot);
+                return Err(e);
+            }
+            Input::Gpu { slot, time, duration }
+        } else {
+            Input::Cpu {
+                nv12: self.convert_on_cpu(texture, valid)?,
+                time,
+                duration,
+            }
+        };
+        self.shared.submitted.fetch_add(1, Ordering::Relaxed);
+        if let Err(std::sync::mpsc::SendError(frame)) = input.send(frame) {
+            self.release(&frame);
+            return Err(self.worker_error());
+        }
+        self.last_time = Some(time);
+        Ok(true)
     }
 
     /// Packets produced so far, in decode order (which is presentation order).

@@ -14,7 +14,7 @@ use br_project::schema::Background;
 
 use crate::RenderError;
 use crate::cursor_art::CursorImage;
-use crate::layout::Layout;
+use crate::layout::{Layout, Projection};
 
 /// The cursor, placed on the canvas.
 #[derive(Debug, Clone)]
@@ -28,6 +28,8 @@ pub struct CursorDraw {
     pub opacity: f32,
     /// How far it moves while the shutter is open (canvas pixels).
     pub motion: [f64; 2],
+    /// Turned about its hotspot (radians), like [`Projection::turn`].
+    pub tilt: [f64; 2],
     /// Drawn 1:1, put it on whole pixels: sharper, but a moving cursor would
     /// advance in steps.
     pub snap: bool,
@@ -45,6 +47,8 @@ pub struct ClickDraw {
     pub radius: f64,
     pub width: f64,
     pub opacity: f32,
+    /// Opacity of the inside, in parts of `opacity`.
+    pub fill: f32,
 }
 
 /// Where the canvas goes in the render target, in target pixels.
@@ -74,12 +78,14 @@ pub struct Scene<'a> {
 
 const BACKGROUND_SIZE: u64 = 192;
 const FRAME_SIZE: u64 = 208;
-const CLICKS_SIZE: u64 = 112;
+const CLICKS_SIZE: u64 = 128;
 /// The logo's violet, light enough for dark pictures (sRGB).
 const CLICK_COLOR: [f32; 4] = [0.545, 0.42, 1.0, 1.0];
 /// Images averaged for the motion blur of a frame, at most.
 const MAX_BLUR_SAMPLES: f64 = 24.0;
-const SPRITE_SIZE: u64 = 48;
+const SPRITE_SIZE: u64 = 112;
+/// Distance the cursor is seen from when it turns, in its own sizes.
+const CURSOR_EYE: f64 = 1.35;
 const MAX_STOPS: usize = 8;
 
 struct Uniform {
@@ -384,24 +390,40 @@ impl Compositor {
                     // The hotspot moves by at most half a pixel.
                     (x, y) = (x.round(), y.round());
                 }
-                queue.write_buffer(
-                    &self.sprite_params.buffer,
-                    0,
-                    &floats(&[
-                        x as f32,
-                        y as f32,
-                        w as f32,
-                        h as f32,
-                        canvas[0],
-                        canvas[1],
-                        cursor.opacity,
-                        blur_samples(cursor.motion[0].hypot(cursor.motion[1])),
-                        origin[0],
-                        origin[1],
-                        cursor.motion[0] as f32,
-                        cursor.motion[1] as f32,
-                    ]),
-                );
+                let turned = cursor.tilt != [0.0; 2];
+                let turn = Projection::turn(cursor.tilt, (cursor.x, cursor.y), CURSOR_EYE * w.max(h).max(1.0));
+                // What the turned image covers.
+                let corners = [(x, y), (x + w, y), (x, y + h), (x + w, y + h)]
+                    .map(|(x, y)| if turned { turn.apply(x, y) } else { (x, y, 1.0) });
+                let low = corners
+                    .iter()
+                    .fold((f64::MAX, f64::MAX), |a, c| (a.0.min(c.0), a.1.min(c.1)));
+                let high = corners
+                    .iter()
+                    .fold((f64::MIN, f64::MIN), |a, c| (a.0.max(c.0), a.1.max(c.1)));
+                let mut values = vec![
+                    x as f32,
+                    y as f32,
+                    w as f32,
+                    h as f32,
+                    canvas[0],
+                    canvas[1],
+                    cursor.opacity,
+                    blur_samples(cursor.motion[0].hypot(cursor.motion[1])),
+                    origin[0],
+                    origin[1],
+                    cursor.motion[0] as f32,
+                    cursor.motion[1] as f32,
+                    low.0 as f32,
+                    low.1 as f32,
+                    (high.0 - low.0) as f32,
+                    (high.1 - low.1) as f32,
+                ];
+                for row in turn.inverse().0 {
+                    values.extend(row.map(|v| v as f32));
+                    values.push(if turned { 1.0 } else { 0.0 });
+                }
+                queue.write_buffer(&self.sprite_params.buffer, 0, &floats(&values));
                 let view = self.cursor_view(gpu, image);
                 Some(self.image_group(device, &view))
             }
@@ -465,7 +487,7 @@ impl Compositor {
                 pass.draw(0..6, 0..1);
             }
         }
-        queue.submit([encoder.finish()]);
+        gpu.submit(encoder.finish());
         gpu.check()?;
         Ok(())
     }
@@ -661,6 +683,7 @@ fn clicks_bytes(clicks: &[ClickDraw], canvas: [f32; 2], origin: [f32; 2]) -> Vec
         values.extend(at(i).map_or([0.0; 4], |c| [c.x as f32, c.y as f32, c.radius as f32, c.width as f32]));
     }
     values.extend((0..MAX_CLICKS).map(|i| at(i).map_or(0.0, |c| c.opacity)));
+    values.extend((0..MAX_CLICKS).map(|i| at(i).map_or(0.0, |c| c.fill)));
     floats(&values)
 }
 

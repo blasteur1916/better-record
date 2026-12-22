@@ -10,10 +10,11 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::appearance::Saver;
 use crate::dto::{
-    Appearance, Filmstrip, Library, PlayerState, ProjectInfo, RecordingFinished, RecordingStarted, SceneAssets,
-    SourceRef, Sources, ViewportLayout, ZoomBlock,
+    Appearance, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip, Library, PlayerState, ProjectInfo,
+    RecordingFinished, RecordingStarted, SceneAssets, SourceRef, Sources, ViewportLayout, ZoomBlock,
 };
 use crate::error::AppError;
+use crate::export::{ExportJob, Exporter};
 use crate::recording::Recorder;
 use crate::viewport::Viewport;
 
@@ -155,6 +156,75 @@ pub async fn project_filmstrip(app: AppHandle) -> Result<Filmstrip, AppError> {
         crate::thumbnail::filmstrip(&root, &crate::thumbnail::cache_dir(&app)?)
     })
     .await
+}
+
+/// Asks where to save, then exports the open project as it is now. `false`
+/// when the dialog was cancelled. Progress and the end come as events.
+#[tauri::command]
+pub async fn start_export(app: AppHandle, options: ExportOptions) -> Result<bool, AppError> {
+    blocking(move || {
+        let exporter = app.state::<Exporter>();
+        if exporter.is_exporting() {
+            return Err(crate::export::busy());
+        }
+        let shared = app.state::<Viewport>().shared().clone();
+        // The preview and the export would compete for the GPU.
+        shared.pause();
+        let (source, edit, video) = shared.export_source()?;
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Export")
+            .set_file_name(format!("{}.mp4", crate::library::title_of(&source.root)))
+            .add_filter("MP4 video", &["mp4"]);
+        if let Ok(dir) = app.path().video_dir() {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(chosen) = dialog.blocking_save_file() else {
+            return Ok(false);
+        };
+        let mut destination = chosen.into_path().map_err(|e| AppError::internal(e.to_string()))?;
+        if !destination.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")) {
+            // Appended, not replaced: the name may contain dots. The dialog
+            // did not ask about replacing this name.
+            let mut name = destination.into_os_string();
+            name.push(".mp4");
+            destination = name.into();
+            if destination.exists() {
+                return Err(AppError::new(
+                    br_core::ErrorCode::Io,
+                    format!("{} already exists", destination.display()),
+                ));
+            }
+        }
+        let lines = match options.resolution {
+            ExportResolution::Hd => 1080,
+            ExportResolution::Uhd => 2160,
+        };
+        let settings = br_engine::export::ExportSettings {
+            size: br_engine::export::output_size(edit.canvas.aspect, video, lines),
+            fps: match options.frame_rate {
+                ExportFrameRate::Fps30 => 30,
+                ExportFrameRate::Fps60 => 60,
+            },
+        };
+        exporter.start(
+            &app,
+            ExportJob {
+                source,
+                edit,
+                settings,
+                destination,
+            },
+        )?;
+        Ok(true)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn cancel_export(app: AppHandle) {
+    app.state::<Exporter>().cancel();
 }
 
 #[tauri::command]

@@ -18,3 +18,4 @@ export { ConfirmDialog } from "./ConfirmDialog";
 export { Menu, type MenuItem } from "./Menu";
 export { Toggle } from "./Toggle";
 export { ToolRail } from "./ToolRail";
+export { ProgressBar } from "./ProgressBar";

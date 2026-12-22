@@ -13,6 +13,7 @@ br-gpu = { workspace = true }
 br-mux = { workspace = true }
 br-platform = { workspace = true }
 br-project = { workspace = true }
+br-render = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -25,7 +26,6 @@ br-codec = { workspace = true }
 br-input = { workspace = true }
 
 [dev-dependencies]
-br-render = { workspace = true }
 tempfile = { workspace = true }
 
 [target.'cfg(windows)'.dev-dependencies]

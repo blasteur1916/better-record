@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use serde::Serialize;
+#[cfg(windows)]
+use windows::Win32::Graphics::Direct3D12::ID3D12Fence;
 
 use crate::{GpuError, Luid};
 
@@ -50,6 +52,8 @@ pub struct GpuContext {
     instance: wgpu::Instance,
     info: GpuInfo,
     lost: Arc<LostState>,
+    /// Held during a submission, see `submit`.
+    submitting: Mutex<()>,
 }
 
 impl std::fmt::Debug for GpuContext {
@@ -176,6 +180,7 @@ impl GpuContext {
             instance,
             info,
             lost,
+            submitting: Mutex::new(()),
         })
     }
 
@@ -194,6 +199,35 @@ impl GpuContext {
     /// For creating surfaces (swapchains) on this device's adapter.
     pub fn instance(&self) -> &wgpu::Instance {
         &self.instance
+    }
+
+    /// Submits work to the queue. Threads that share the device must all use
+    /// this: fences for another API are attached to the *next* submission
+    /// ([`submit_fenced`](Self::submit_fenced)), which must not be someone else's.
+    pub fn submit(&self, commands: wgpu::CommandBuffer) {
+        let _one = self.submitting.lock().unwrap_or_else(PoisonError::into_inner);
+        self.queue.submit([commands]);
+    }
+
+    /// Submits `commands` to run once `wait` has reached its value, and has
+    /// `signal` reach its own when they are done.
+    #[cfg(windows)]
+    pub(crate) fn submit_fenced(
+        &self,
+        commands: wgpu::CommandBuffer,
+        wait: Option<(ID3D12Fence, u64)>,
+        signal: (ID3D12Fence, u64),
+    ) -> Result<(), GpuError> {
+        let _one = self.submitting.lock().unwrap_or_else(PoisonError::into_inner);
+        self.with_d3d12(|_, queue| {
+            if let Some((fence, value)) = wait {
+                queue.add_wait_fence(fence, value);
+            }
+            queue.add_signal_fence(signal.0, signal.1);
+        })
+        .ok_or(GpuError::Unsupported("the shared GPU device is not D3D12"))?;
+        self.queue.submit([commands]);
+        Ok(())
     }
 
     pub fn info(&self) -> &GpuInfo {

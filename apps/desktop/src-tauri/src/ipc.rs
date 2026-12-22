@@ -8,7 +8,9 @@
 use tauri_specta::{Builder, ErrorHandlingMode, collect_commands, collect_events};
 
 use crate::commands;
-use crate::dto::{PlayerState, PreviewFault, RecordingFinished, RecordingProgress, SaveFailed};
+use crate::dto::{
+    ExportFinished, ExportProgress, PlayerState, PreviewFault, RecordingFinished, RecordingProgress, SaveFailed,
+};
 
 pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
@@ -30,6 +32,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::suggest_zooms,
             commands::scene_assets,
             commands::project_filmstrip,
+            commands::start_export,
+            commands::cancel_export,
             commands::player_play,
             commands::player_pause,
             commands::player_seek,
@@ -41,7 +45,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             RecordingFinished,
             PlayerState,
             PreviewFault,
-            SaveFailed
+            SaveFailed,
+            ExportProgress,
+            ExportFinished
         ])
         // Results, not exceptions: every failure is typed as `AppError`.
         .error_handling(ErrorHandlingMode::Result)

@@ -4,7 +4,7 @@
 use br_core::{MediaTime, PhysicalSize};
 use br_project::ids::SegmentId;
 use br_project::input_log::InputEvent;
-use br_project::schema::{ClickEffect, Edit, Zoom};
+use br_project::schema::{CameraStyle, ClickEffect, Edit, Zoom};
 
 use crate::camera::Camera;
 use crate::compositor::{ClickDraw, CursorDraw, MAX_CLICKS};
@@ -22,6 +22,11 @@ const RING: i64 = 480_000_000;
 const RING_RADIUS: f64 = 24.0;
 /// How much smaller the cursor gets while a button is pressed.
 const PRESS_SHRINK: f64 = 0.18;
+/// How far the cursor turns while pressed with [`ClickEffect::Tilt`], about
+/// each axis (radians).
+const PRESS_TILT: [f64; 2] = [0.32, 0.88];
+/// The second ring of a ripple comes this much later (ns).
+const RIPPLE_DELAY: i64 = 140_000_000;
 
 /// One frame, but for the video itself and the background.
 #[derive(Debug, Clone)]
@@ -41,8 +46,9 @@ pub struct Recording {
     typing: TypingTrack,
     mapping: CaptureMapping,
     cursors: CursorSet,
-    /// The zooms `camera` was made from.
+    /// What `camera` was made from.
     zooms: Vec<Zoom>,
+    style: CameraStyle,
     camera: Camera,
 }
 
@@ -55,13 +61,22 @@ impl Recording {
             mapping,
             cursors,
             zooms: Vec::new(),
+            style: CameraStyle::default(),
             camera: Camera::default(),
         }
     }
 
     pub fn picture(&mut self, time: MediaTime, canvas: PhysicalSize, edit: &Edit) -> Picture {
-        if self.zooms != edit.zooms {
-            self.camera = Camera::new(&edit.zooms, self.segment, &self.track, &self.typing, &self.mapping);
+        if self.zooms != edit.zooms || self.style != edit.camera {
+            self.camera = Camera::new(
+                &edit.zooms,
+                self.segment,
+                &self.track,
+                &self.typing,
+                &self.mapping,
+                edit.camera.follow,
+            );
+            self.style = edit.camera;
             self.zooms.clone_from(&edit.zooms);
         }
         let still = Layout::new(canvas, self.mapping.encoded_size(), &edit.canvas.frame);
@@ -89,14 +104,14 @@ impl Recording {
             {
                 cursor.motion = [b.0 - a.0, b.1 - a.1];
             }
-            if style.click_effect != ClickEffect::None {
-                cursor.scale *= 1.0 - PRESS_SHRINK * self.track.pressed(time);
+            let pressed = self.track.pressed(time);
+            match style.click_effect {
+                ClickEffect::None => {}
+                ClickEffect::Tilt => cursor.tilt = PRESS_TILT.map(|t| t * pressed),
+                _ => cursor.scale *= 1.0 - PRESS_SHRINK * pressed,
             }
         }
-        let clicks = match style.click_effect {
-            ClickEffect::None => Vec::new(),
-            ClickEffect::Ring => self.rings(time, &layout, style.scale),
-        };
+        let clicks = self.clicks(time, &layout, style.click_effect, style.scale);
         Picture {
             layout,
             shutter,
@@ -105,37 +120,66 @@ impl Recording {
         }
     }
 
-    fn rings(&self, time: MediaTime, layout: &Layout, size: f64) -> Vec<ClickDraw> {
-        let mut rings: Vec<ClickDraw> = self
+    /// What is drawn for the clicks before `time`, for a cursor of `size`.
+    fn clicks(&self, time: MediaTime, layout: &Layout, effect: ClickEffect, size: f64) -> Vec<ClickDraw> {
+        let delays: &[i64] = match effect {
+            ClickEffect::None | ClickEffect::Tilt => &[],
+            ClickEffect::Ring | ClickEffect::Pulse => &[0],
+            ClickEffect::Ripple => &[0, RIPPLE_DELAY],
+        };
+        let Some(longest) = delays.last() else {
+            return Vec::new();
+        };
+        let since = MediaTime::from_nanos(time.as_nanos() - RING - longest);
+        let mut draws: Vec<ClickDraw> = self
             .track
-            .presses(MediaTime::from_nanos(time.as_nanos() - RING), time)
+            .presses(since, time)
             .iter()
             .rev()
             .filter_map(|press| {
                 let place = self.mapping.to_video(press.time, press.x, press.y);
-                if !place.inside {
-                    return None;
-                }
-                #[expect(clippy::cast_precision_loss, reason = "below half a second")]
-                let age = (time.as_nanos() - press.time.as_nanos()) as f64 / RING as f64;
-                let left = 1.0 - age;
-                let (x, y) = layout.video_to_canvas(place.x, place.y);
-                let full =
-                    RING_RADIUS * self.mapping.area_at(press.time).scale.get() * size * place.scale * layout.scale();
-                Some(ClickDraw {
-                    x,
-                    y,
-                    // Fast at first, then slowing down.
-                    radius: full * (0.25 + 0.75 * (1.0 - left * left * left)),
-                    width: full * (0.05 + 0.13 * left),
-                    #[expect(clippy::cast_possible_truncation, reason = "0 to 1")]
-                    opacity: (0.9 * left.powf(1.4)) as f32,
+                place.inside.then(|| {
+                    let full = RING_RADIUS
+                        * self.mapping.area_at(press.time).scale.get()
+                        * size
+                        * place.scale
+                        * layout.scale();
+                    (press.time, layout.video_to_canvas(place.x, place.y), full)
+                })
+            })
+            .flat_map(|(pressed, at, full)| {
+                delays.iter().filter_map(move |delay| {
+                    let since = time.as_nanos() - pressed.as_nanos() - delay;
+                    #[expect(clippy::cast_precision_loss, reason = "below a second")]
+                    let age = since as f64 / RING as f64;
+                    (0.0..1.0).contains(&age).then(|| click(effect, age, at, full))
                 })
             })
             .take(MAX_CLICKS)
             .collect();
-        rings.reverse();
-        rings
+        draws.reverse();
+        draws
+    }
+}
+
+/// A click `age` (0 to 1) into its animation; `full` is the final radius.
+fn click(effect: ClickEffect, age: f64, (x, y): (f64, f64), full: f64) -> ClickDraw {
+    let left = 1.0 - age;
+    // Fast at first, then slowing down.
+    let grown = 1.0 - left * left * left;
+    let (radius, width, opacity, fill) = if effect == ClickEffect::Pulse {
+        (0.45 + 0.4 * grown, 0.0, 0.6 * left, 1.0)
+    } else {
+        (0.25 + 0.75 * grown, 0.05 + 0.13 * left, 0.9 * left.powf(1.4), 0.22)
+    };
+    ClickDraw {
+        x,
+        y,
+        radius: full * radius,
+        width: full * width,
+        #[expect(clippy::cast_possible_truncation, reason = "0 to 1")]
+        opacity: opacity as f32,
+        fill,
     }
 }
 
@@ -225,6 +269,14 @@ mod tests {
         assert!(at(1481, &edit).clicks.is_empty());
         let (pressed, rested) = (at(1050, &edit).cursor.unwrap(), at(1600, &edit).cursor.unwrap());
         assert!(pressed.scale < rested.scale * 0.85);
+        edit.cursor.click_effect = ClickEffect::Ripple;
+        assert_eq!(at(1100, &edit).clicks.len(), 1);
+        assert_eq!(at(1200, &edit).clicks.len(), 2);
+        assert_eq!(at(1550, &edit).clicks.len(), 1);
+        edit.cursor.click_effect = ClickEffect::Tilt;
+        let tipped = at(1050, &edit);
+        assert!(tipped.clicks.is_empty() && tipped.cursor.unwrap().tilt[1] > 0.5);
+        assert_eq!(at(1600, &edit).cursor.unwrap().tilt, [0.0; 2]);
         edit.cursor.click_effect = ClickEffect::None;
         assert!(at(1020, &edit).clicks.is_empty());
         assert_eq!(at(1050, &edit).cursor.unwrap().scale, rested.scale);

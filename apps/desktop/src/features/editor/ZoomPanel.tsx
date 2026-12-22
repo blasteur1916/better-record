@@ -23,6 +23,11 @@ const focuses = [
   { value: "point", label: "Fixed point" },
 ] as const;
 
+const follows = [
+  { value: "natural", label: "Natural" },
+  { value: "centered", label: "Centered" },
+] as const;
+
 /** The zooms of the recording, or the settings of the selected one. */
 export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd, onRemove, onSuggest, onAppearance }: Props) {
   const zoom = project.zooms.find((z) => z.id === selected);
@@ -100,6 +105,20 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
         </p>
       </div>
       <section aria-label="Camera movement" className="mt-6 flex flex-col gap-6">
+        <div className="flex flex-col gap-3">
+          <h3 className="text-xs font-medium text-fg">Cursor in the frame</h3>
+          <SegmentedControl
+            label="Cursor in the frame"
+            options={follows}
+            value={appearance.follow}
+            onChange={(follow) => { onAppearance({ ...appearance, follow }); }}
+          />
+          <p className="text-xs text-fg-subtle">
+            {appearance.follow === "centered"
+              ? "Always in the middle, even near the edges."
+              : "Ignores small moves and stops at the edges."}
+          </p>
+        </div>
         <Slider
           label="3D tilt"
           value={appearance.tilt}

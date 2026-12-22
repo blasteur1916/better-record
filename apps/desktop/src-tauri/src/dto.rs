@@ -215,12 +215,32 @@ pub struct Appearance {
     pub cursor_auto_hide: bool,
     /// Percent, 0 to 100.
     pub cursor_motion_blur: u32,
-    /// Rings where the user clicks, and a cursor that reacts to it.
-    pub click_animation: bool,
+    pub click_effect: ClickAnimation,
+    /// How zooms follow the cursor.
+    pub follow: CameraFollow,
     /// How much the video tilts while the camera moves. Percent, 0 to 100.
     pub tilt: u32,
     /// Of the video while the camera moves. Percent, 0 to 100.
     pub motion_blur: u32,
+}
+
+/// What a click looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ClickAnimation {
+    None,
+    Ring,
+    Ripple,
+    Pulse,
+    /// The cursor tips over in 3D.
+    Tilt,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CameraFollow {
+    Natural,
+    Centered,
 }
 
 /// The canvas's shape.
@@ -340,6 +360,47 @@ pub struct PreviewFault {
 #[serde(rename_all = "camelCase")]
 pub struct SaveFailed {
     pub error: AppError,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportResolution {
+    /// 1080 lines (columns for a portrait video).
+    Hd,
+    /// 2160 lines.
+    Uhd,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportFrameRate {
+    Fps30,
+    Fps60,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportOptions {
+    pub resolution: ExportResolution,
+    pub frame_rate: ExportFrameRate,
+}
+
+/// Sent several times a second during an export.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportProgress {
+    pub percent: u32,
+    /// Estimated; not known at first.
+    pub remaining_ms: Option<u32>,
+}
+
+/// Sent once when an export ends, in any way.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportFinished {
+    pub path: String,
+    pub cancelled: bool,
+    pub error: Option<AppError>,
 }
 
 /// Where the native preview goes: distances in CSS pixels from each edge of

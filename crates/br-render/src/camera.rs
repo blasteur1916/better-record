@@ -8,11 +8,13 @@
 //!
 //! The pan is stored as a fraction of the room the enlargement gives
 //! (-1 to 1), not as a position: whatever the springs do, the video's edges
-//! never come further in than where they are without a zoom.
+//! never come further in than where they are without a zoom. Only a camera
+//! that keeps the pointer centred ([`Follow::Centered`]) goes beyond, by at
+//! most a quarter of the view.
 
 use br_core::MediaTime;
 use br_project::ids::SegmentId;
-use br_project::schema::{SpringParams, Zoom, ZoomTarget};
+use br_project::schema::{Follow, SpringParams, Zoom, ZoomTarget};
 
 use crate::cursor::CursorTrack;
 use crate::mapping::CaptureMapping;
@@ -26,6 +28,13 @@ pub const ENTRY: MediaTime = MediaTime::from_nanos(800_000_000);
 /// The camera keeps the pointer in the middle; this part of the view is the
 /// slack that spares it the smallest movements.
 const POINTER_ZONE: f64 = 0.08;
+/// The same for a camera that keeps the pointer centred, which also moves
+/// faster by `CENTERED_SPEED`.
+const CENTERED_ZONE: f64 = 0.02;
+const CENTERED_SPEED: f64 = 1.7;
+/// How close to the edge of the recording such a camera's middle may come, as
+/// a part of what is usual: a pointer in the corner is a quarter into the view.
+const CENTERED_EDGE: f64 = 0.5;
 /// The text caret moves freely in this part of the view before the camera
 /// follows it: a line can be read while it is written.
 const TEXT_ZONE: f64 = 0.5;
@@ -50,7 +59,8 @@ const MAX_TAIL: i64 = 20_000_000_000;
 pub struct View {
     /// 1.0 is the whole video, as laid out.
     pub scale: f64,
-    /// Which part is shown: -1 (left, top) to 1 (right, bottom).
+    /// Which part is shown: -1 (left, top) to 1 (right, bottom). Beyond that,
+    /// the background shows at the edge.
     pub pan: [f64; 2],
     /// How the camera's movement tilts the picture, horizontally and
     /// vertically: -1 to 1, 0 at rest.
@@ -129,6 +139,7 @@ impl Camera {
         track: &CursorTrack,
         typing: &TypingTrack,
         mapping: &CaptureMapping,
+        follow: Follow,
     ) -> Self {
         let mut zooms: Vec<Zoom> = zooms
             .iter()
@@ -142,7 +153,7 @@ impl Camera {
         for (i, zoom) in zooms.iter().enumerate() {
             // Otherwise the previous span went on into this zoom.
             if zoom.start.as_nanos() >= rest_from {
-                let span = simulate(&zooms[i..], &watched);
+                let span = simulate(&zooms[i..], &watched, follow);
                 rest_from = span.start + STEP * i64::try_from(span.views.len()).unwrap_or(i64::MAX / STEP);
                 spans.push(span);
             }
@@ -199,10 +210,19 @@ fn watched(track: &CursorTrack, typing: &TypingTrack, mapping: &CaptureMapping, 
         .or_else(|| track.at(time).and_then(|p| in_video((p.x, p.y), false)))
 }
 
-/// The focus closest to `focus` for which an enlarged view stays in the video.
-fn inside(focus: f64, scale: f64) -> f64 {
-    let half = 0.5 / scale;
+/// The focus closest to `focus` for which an enlarged view stays in the
+/// video, or goes beyond it as far as `edge` (1 to 0) allows.
+fn inside(focus: f64, scale: f64, edge: f64) -> f64 {
+    let half = 0.5 / scale * edge;
     focus.clamp(half, 1.0 - half)
+}
+
+/// The largest pan [`inside`] allows at `scale`.
+fn pan_limit(scale: f64, edge: f64) -> f64 {
+    if edge >= 1.0 {
+        return 1.0;
+    }
+    (scale - edge) / (scale - 1.0).max(1e-9)
 }
 
 fn frequencies(motion: &SpringParams) -> (f64, f64) {
@@ -212,7 +232,17 @@ fn frequencies(motion: &SpringParams) -> (f64, f64) {
 
 /// Runs the springs from the start of `zooms[0]` through every zoom that
 /// begins before they are at rest.
-fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>) -> Span {
+fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>, follow: Follow) -> Span {
+    let (pointer_zone, pan_speed) = match follow {
+        Follow::Natural => (POINTER_ZONE, 1.0),
+        Follow::Centered => (CENTERED_ZONE, CENTERED_SPEED),
+    };
+    let edge_of = |zoom: &Zoom| match (follow, zoom.target) {
+        (Follow::Centered, ZoomTarget::FollowCursor) => CENTERED_EDGE,
+        _ => 1.0,
+    };
+    // One limit for the whole span: it must not change between two zooms.
+    let widest = zooms.iter().map(edge_of).fold(1.0, f64::min);
     let start = zooms[0].start.as_nanos();
     let mut views = Vec::new();
     let mut scale = Spring::at(1.0);
@@ -220,17 +250,19 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>) -> 
     let mut tilt = [Spring::default(); 2];
     let mut centre = [0.5; 2];
     let mut current = 0;
-    let mut focus = opening_focus(&zooms[0], watched);
+    let mut focus = opening_focus(&zooms[0], watched, edge_of(&zooms[0]));
     let mut pan_target = [0.0; 2];
     let mut t = start;
     loop {
         while zooms.get(current + 1).is_some_and(|z| z.start.as_nanos() <= t) {
             current += 1;
-            focus = opening_focus(&zooms[current], watched);
+            focus = opening_focus(&zooms[current], watched, edge_of(&zooms[current]));
         }
         let zoom = &zooms[current];
         let active = t < zoom.end.as_nanos();
         let (scale_frequency, pan_frequency) = frequencies(&zoom.motion);
+        let pan_frequency = pan_frequency * pan_speed;
+        let edge = edge_of(zoom);
         if active {
             if matches!(zoom.target, ZoomTarget::FollowCursor) {
                 // The springs trail a moving target by about 2 / frequency:
@@ -241,20 +273,21 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>) -> 
                 if ahead >= zoom.start.as_nanos() + ENTRY.as_nanos()
                     && let Some(p) = watched(MediaTime::from_nanos(ahead))
                 {
-                    let zone = if p.text { TEXT_ZONE } else { POINTER_ZONE };
+                    let zone = if p.text { TEXT_ZONE } else { pointer_zone };
                     let free = zone * 0.5 / zoom.scale;
                     for (focus, at) in focus.iter_mut().zip(p.at) {
-                        *focus = inside(focus.clamp(at - free, at + free), zoom.scale);
+                        *focus = inside(focus.clamp(at - free, at + free), zoom.scale, edge);
                     }
                     if let Some(now) = watched(MediaTime::from_nanos(t)).filter(|w| w.text) {
                         let reach = TEXT_REACH / zoom.scale;
                         for (focus, at) in focus.iter_mut().zip(now.at) {
-                            *focus = inside(focus.clamp(at - reach, at + reach), zoom.scale);
+                            *focus = inside(focus.clamp(at - reach, at + reach), zoom.scale, edge);
                         }
                     }
                 }
             }
-            pan_target = focus.map(|f| (zoom.scale * (2.0 * f - 1.0) / (zoom.scale - 1.0)).clamp(-1.0, 1.0));
+            let limit = pan_limit(zoom.scale, edge);
+            pan_target = focus.map(|f| (zoom.scale * (2.0 * f - 1.0) / (zoom.scale - 1.0)).clamp(-limit, limit));
             if scale.value - 1.0 < REST {
                 // Nothing is enlarged yet: aim straight at the place.
                 pan = pan_target.map(Spring::at);
@@ -268,7 +301,8 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>) -> 
             }
         }
         let shown = scale.value.max(1.0);
-        let shown_pan = pan.map(|p| p.value.clamp(-1.0, 1.0));
+        let limit = pan_limit(shown, widest);
+        let shown_pan = pan.map(|p| p.value.clamp(-limit, limit));
         for axis in 0..2 {
             // The place of the video in the middle of the view.
             let now = 0.5 + shown_pan[axis] * (shown - 1.0) / (2.0 * shown);
@@ -294,7 +328,7 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>) -> 
     Span { start, views }
 }
 
-fn opening_focus(zoom: &Zoom, watched: &impl Fn(MediaTime) -> Option<Watched>) -> [f64; 2] {
+fn opening_focus(zoom: &Zoom, watched: &impl Fn(MediaTime) -> Option<Watched>, edge: f64) -> [f64; 2] {
     let focus = match zoom.target {
         ZoomTarget::Fixed { center } => center,
         ZoomTarget::FollowCursor => {
@@ -306,7 +340,7 @@ fn opening_focus(zoom: &Zoom, watched: &impl Fn(MediaTime) -> Option<Watched>) -
             }
         }
     };
-    focus.map(|f| inside(f, zoom.scale))
+    focus.map(|f| inside(f, zoom.scale, edge))
 }
 
 #[cfg(test)]
@@ -368,7 +402,14 @@ mod tests {
             &GeometryTrack::default(),
             VIDEO,
         );
-        Camera::new(zooms, SegmentId::from_index(0), track, typing, &mapping)
+        Camera::new(
+            zooms,
+            SegmentId::from_index(0),
+            track,
+            typing,
+            &mapping,
+            Follow::Natural,
+        )
     }
 
     fn layout() -> Layout {
@@ -436,6 +477,55 @@ mod tests {
             assert!(b.x + b.width >= a.x + a.width - 1e-6, "{t} ms: {b:?}");
             assert!(b.y + b.height >= a.y + a.height - 1e-6, "{t} ms: {b:?}");
         }
+    }
+
+    #[test]
+    fn a_centred_camera_keeps_the_pointer_central_even_in_the_corner() {
+        let mapping = CaptureMapping::new(
+            CaptureGeometry {
+                rect: PhysicalRect::new(0, 0, VIDEO.width, VIDEO.height),
+                scale: ScaleFactor::new(1.0).unwrap(),
+            },
+            &GeometryTrack::default(),
+            VIDEO,
+        );
+        // From the middle to the top right corner in 0.8 s.
+        let path = |t: i64| {
+            let f = ((t - 2000) as f64 / 800.0).clamp(0.0, 1.0);
+            (500.0 + 499.0 * f, 250.0 - 249.0 * f)
+        };
+        let track = track((0..600).map(|i| {
+            let (x, y) = path(i * 10);
+            (i * 10, x as f32, y as f32)
+        }));
+        let zooms = [zoom(0, 5500, 2.0, ZoomTarget::FollowCursor)];
+        let plain = Frame {
+            padding: 0.0,
+            tilt: 0.0,
+            ..Frame::default()
+        };
+        let still = Layout::new(VIDEO, VIDEO, &plain);
+        let place = |follow, t: i64| {
+            let camera = Camera::new(
+                &zooms,
+                SegmentId::from_index(0),
+                &track,
+                &TypingTrack::default(),
+                &mapping,
+                follow,
+            );
+            let (x, y) = path(t);
+            let (x, y) = still.with_view(&camera.view(ms(t))).video_to_canvas(x, y);
+            (x / 1000.0, y / 500.0)
+        };
+        for t in [1500, 2200, 2400] {
+            let (x, y) = place(Follow::Centered, t);
+            assert!((x - 0.5).abs() < 0.12 && (y - 0.5).abs() < 0.12, "{t} ms: {x} {y}");
+        }
+        let (x, y) = place(Follow::Centered, 4500);
+        assert!((x - 0.75).abs() < 0.02 && (y - 0.25).abs() < 0.02, "{x} {y}");
+        let (x, y) = place(Follow::Natural, 4500);
+        assert!(x > 0.98 && y < 0.02, "{x} {y}");
     }
 
     #[test]

@@ -403,3 +403,155 @@ fn playback_uses_the_process_gpu_device() {
         Err(GpuError::AdapterInUse { .. })
     ));
 }
+
+/// The body of the first box at `path` inside `data`.
+fn mp4_box<'a>(mut data: &'a [u8], path: &[&[u8; 4]]) -> &'a [u8] {
+    for kind in path {
+        data = loop {
+            let size = be32(data, 0) as usize;
+            assert!(size >= 8 && size <= data.len(), "no {kind:?} box");
+            if &data[4..8] == *kind {
+                break &data[8..size];
+            }
+            data = &data[size..];
+        };
+    }
+    data
+}
+
+fn be32(data: &[u8], at: usize) -> u32 {
+    u32::from_be_bytes(data[at..at + 4].try_into().unwrap())
+}
+
+/// Samples of an exported file, found through its index, in Annex B.
+fn exported_samples(file: &[u8]) -> (Vec<u8>, Vec<(bool, Vec<u8>)>) {
+    let stbl = mp4_box(file, &[b"moov", b"trak", b"mdia", b"minf", b"stbl"]);
+    let table = |kind| mp4_box(stbl, &[kind]);
+    let (sizes, runs, chunks, sync) = (table(b"stsz"), table(b"stsc"), table(b"co64"), table(b"stss"));
+    let keyframes: Vec<u32> = (0..be32(sync, 4) as usize).map(|i| be32(sync, 8 + i * 4)).collect();
+    let runs: Vec<(u32, u32)> = (0..be32(runs, 4) as usize)
+        .map(|i| (be32(runs, 8 + i * 12), be32(runs, 12 + i * 12)))
+        .collect();
+    let mut samples = Vec::new();
+    for chunk in 0..be32(chunks, 4) as usize {
+        let mut at =
+            ((u64::from(be32(chunks, 8 + chunk * 8)) << 32) | u64::from(be32(chunks, 12 + chunk * 8))) as usize;
+        let run = runs.iter().rfind(|r| r.0 as usize <= chunk + 1).unwrap();
+        for _ in 0..run.1 {
+            let size = be32(sizes, 12 + samples.len() * 4) as usize;
+            let mut sample = &file[at..at + size];
+            at += size;
+            let mut annex_b = Vec::new();
+            while !sample.is_empty() {
+                let length = be32(sample, 0) as usize;
+                annex_b.extend_from_slice(&[0, 0, 0, 1]);
+                annex_b.extend_from_slice(&sample[4..4 + length]);
+                sample = &sample[4 + length..];
+            }
+            samples.push((keyframes.contains(&(samples.len() as u32 + 1)), annex_b));
+        }
+    }
+    assert_eq!(samples.len(), be32(sizes, 8) as usize);
+    // 8 bytes of stsd, 86 of avc1, then avcC.
+    let avcc = mp4_box(&table(b"stsd")[8 + 86..], &[b"avcC"]).to_vec();
+    (avcc, samples)
+}
+
+#[test]
+fn an_export_holds_every_frame_and_replaces_only_when_complete() {
+    use br_engine::export::{ExportControl, ExportSettings, ExportSource, export};
+    use br_project::color::Color;
+    use br_project::schema::{Aspect, Background, CaptureGeometry, Edit, Frame, Shadow};
+
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (tmp, path) = video();
+    // Export opens the default adapter's device, or the one in use.
+    let _on_adapter = GpuContext::acquire(adapter()).unwrap();
+    let source = ExportSource {
+        root: tmp.path().to_path_buf(),
+        video: path.clone(),
+        segment: br_project::SegmentId::from_index(0),
+        duration: MediaTime::from_nanos(1_500_000_000),
+        initial_geometry: CaptureGeometry {
+            rect: br_core::PhysicalRect::new(0, 0, SIZE.width, SIZE.height),
+            scale: br_core::ScaleFactor::new(1.0).unwrap(),
+        },
+        geometry: br_project::tracks::GeometryTrack::default(),
+        events: Arc::from([]),
+        cursors: br_project::tracks::CursorIndex::default(),
+    };
+    // Nothing but the video, at its own size.
+    let mut edit = Edit::default();
+    edit.canvas.aspect = Aspect::Source;
+    edit.canvas.background = Background::Solid {
+        color: Color::rgb(0, 0, 0),
+    };
+    edit.canvas.frame = Frame {
+        padding: 0.0,
+        corner_radius: 0.0,
+        shadow: Shadow {
+            opacity: 0.0,
+            ..edit.canvas.frame.shadow
+        },
+        ..edit.canvas.frame
+    };
+    let settings = ExportSettings { size: SIZE, fps: 60 };
+    let destination = tmp.path().join("out.mp4");
+
+    std::fs::write(&destination, b"before").unwrap();
+    let cancelled = ExportControl::default();
+    cancelled.cancel();
+    assert!(
+        export(&source, &edit, settings, &destination, &cancelled)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(std::fs::read(&destination).unwrap(), b"before");
+
+    let control = ExportControl::default();
+    let summary = export(&source, &edit, settings, &destination, &control)
+        .unwrap()
+        .unwrap();
+    eprintln!("{summary:?}");
+    assert_eq!(control.progress(), (90, 90));
+    assert_eq!(summary.mux.frames, 90);
+    assert!(summary.mux.index_first);
+    // Nothing left behind.
+    assert!(
+        !std::fs::read_dir(tmp.path())
+            .unwrap()
+            .any(|f| f.unwrap().file_name().to_string_lossy().ends_with(".part"))
+    );
+
+    let file = std::fs::read(&destination).unwrap();
+    let (avcc, samples) = exported_samples(&file);
+    let again = tmp.path().join("again.mp4");
+    let mut mux = Mp4Writer::create(&again, &VideoTrackConfig::new(avcc, 60)).unwrap();
+    let time = |n: usize| MediaTime::from_nanos(n as i64 * 1_000_000_000 / 60);
+    for (n, (keyframe, annex_b)) in samples.iter().enumerate() {
+        mux.write(&VideoSample {
+            pts: time(n),
+            dts: time(n),
+            keyframe: *keyframe,
+            annex_b,
+        })
+        .unwrap();
+    }
+    mux.finish().unwrap();
+    let mut exported = VideoPlayback::open(&again, adapter()).unwrap();
+    for n in 0..samples.len() {
+        let shown_then = (0..FRAMES).rfind(|i| frame_time(*i) <= time(n)).unwrap_or(0);
+        // Halfway: the file's times are rounded to 100 ns.
+        let halfway = MediaTime::from_nanos(time(n).as_nanos() + 8_000_000);
+        assert_eq!(shown(&mut exported, halfway), shown_then, "exported frame {n}");
+    }
+    let gpu = Arc::clone(exported.gpu().unwrap());
+    let rgba = read_back(&gpu, &exported.frame_at(time(40)).unwrap().clone());
+    for (i, colour) in PATCHES {
+        let got = pixel(&rgba, i * PATCH_WIDTH + PATCH_WIDTH / 2, PATCH_BOTTOM / 2);
+        for (g, c) in got.iter().zip(colour) {
+            // Encoded twice.
+            assert!(g.abs_diff(c) <= 5, "patch {i}: {got:?}, expected {colour:?}");
+        }
+    }
+}

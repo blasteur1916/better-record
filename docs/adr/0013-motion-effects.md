@@ -29,9 +29,13 @@ Status: accepted
    - The blur is the camera's: movement inside the recorded video is not
      blurred, which would need motion vectors.
 
-5. **Click animation**: a ring that grows for 480 ms where the button was
-   pressed, attached to the video and under the cursor, and a cursor that
-   shrinks by 18 % while pressed. Four rings at most at the same time.
+5. **Click animation**, one of five (`ClickEffect`), attached to the video and
+   under the cursor, four shapes at most at the same time:
+   - ring (480 ms), ripple (a second ring 140 ms later), pulse (a disc); the
+     cursor shrinks by 18 % while pressed;
+   - tilt: the cursor itself tips over in 3D around its hotspot, which stays
+     on the click (`Projection::turn`, seen from close for a strong perspective);
+   - none.
 
 6. **Existing projects** keep the tilt they were saved with, which is none.
    Motion blur, absent from their file, takes its default.

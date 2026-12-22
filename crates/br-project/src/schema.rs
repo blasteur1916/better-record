@@ -152,7 +152,27 @@ pub struct Edit {
     /// Played in order. Each clip is a span of one segment.
     pub clips: Vec<Clip>,
     pub zooms: Vec<Zoom>,
+    #[serde(default)]
+    pub camera: CameraStyle,
     pub cursor: CursorStyle,
+}
+
+/// How the camera moves in zooms that follow the cursor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CameraStyle {
+    pub follow: Follow,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Follow {
+    /// The camera ignores the smallest movements and stops at the edges of
+    /// the recording.
+    #[default]
+    Natural,
+    /// The cursor stays in the middle, also near the edges, where the
+    /// background comes into view.
+    Centered,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -427,7 +447,14 @@ impl CursorPack {
 #[serde(rename_all = "snake_case")]
 pub enum ClickEffect {
     None,
+    /// A ring that grows and fades.
     Ring,
+    /// Two rings, one after the other.
+    Ripple,
+    /// A soft disc that flashes.
+    Pulse,
+    /// The cursor itself tips over in 3D, its point on the click.
+    Tilt,
 }
 
 impl Project {

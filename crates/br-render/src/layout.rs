@@ -44,6 +44,23 @@ const EYE: f64 = 1.3;
 pub struct Projection(pub [[f64; 3]; 3]);
 
 impl Projection {
+    /// A plane turned by `angles` (radians) about the vertical and horizontal
+    /// axes through `centre`, seen from `eye` away. Positive: the right side,
+    /// the bottom come closer.
+    pub fn turn(angles: [f64; 2], centre: (f64, f64), eye: f64) -> Self {
+        let (sin_a, cos_a) = angles[0].sin_cos();
+        let (sin_b, cos_b) = (-angles[1]).sin_cos();
+        let (x, y) = centre;
+        let to_centre = Self([[1.0, 0.0, -x], [0.0, 1.0, -y], [0.0, 0.0, 1.0]]);
+        let turn = Self([
+            [cos_a, 0.0, 0.0],
+            [sin_a * sin_b, cos_b, 0.0],
+            [-sin_a * cos_b / eye, sin_b / eye, 1.0],
+        ]);
+        let back = Self([[1.0, 0.0, x], [0.0, 1.0, y], [0.0, 0.0, 1.0]]);
+        to_centre.then(&turn).then(&back)
+    }
+
     fn then(&self, next: &Self) -> Self {
         let (a, b) = (&next.0, &self.0);
         Self(std::array::from_fn(|i| {
@@ -52,7 +69,8 @@ impl Projection {
     }
 
     /// Of an invertible map (those made here are).
-    fn inverse(&self) -> Self {
+    #[must_use]
+    pub fn inverse(&self) -> Self {
         let m = &self.0;
         let minor = |r: usize, c: usize| {
             let (r1, r2) = ((r + 1) % 3, (r + 2) % 3);
@@ -66,7 +84,7 @@ impl Projection {
     }
 
     /// The image of a point, and how much is enlarged there by perspective.
-    fn apply(&self, x: f64, y: f64) -> (f64, f64, f64) {
+    pub fn apply(&self, x: f64, y: f64) -> (f64, f64, f64) {
         let [px, py, w] = self.0.map(|r| r[0] * x + r[1] * y + r[2]);
         (px / w, py / w, 1.0 / w)
     }
@@ -153,16 +171,7 @@ impl Layout {
     fn tilted(&self) -> Projection {
         let (w, h) = (f64::from(self.canvas.width), f64::from(self.canvas.height));
         let eye = EYE * w.hypot(h).max(1.0);
-        let (sin_a, cos_a) = self.tilt[0].sin_cos();
-        let (sin_b, cos_b) = (-self.tilt[1]).sin_cos();
-        let to_centre = Projection([[1.0, 0.0, -w / 2.0], [0.0, 1.0, -h / 2.0], [0.0, 0.0, 1.0]]);
-        let turn = Projection([
-            [cos_a, 0.0, 0.0],
-            [sin_a * sin_b, cos_b, 0.0],
-            [-sin_a * cos_b / eye, sin_b / eye, 1.0],
-        ]);
-        let back = Projection([[1.0, 0.0, w / 2.0], [0.0, 1.0, h / 2.0], [0.0, 0.0, 1.0]]);
-        to_centre.then(&turn).then(&back)
+        Projection::turn(self.tilt, (w / 2.0, h / 2.0), eye)
     }
 
     /// From the canvas as seen to the canvas as laid out.

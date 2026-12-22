@@ -26,7 +26,9 @@ future export must show the same picture at the same time of the recording.
 3. **Following the pointer.** A zoom opens on where the pointer is 0.8 s after
    its start, and then keeps the pointer in the middle. A slack of 8 % of the
    view spares it the smallest movements. At the edge of the recording the
-   camera stops, as nothing lies beyond it. The camera aims ahead by about the
+   camera stops, as nothing lies beyond it. With `Follow::Centered`, a choice
+   of the user, the camera is faster, has almost no slack, and goes past the
+   edge by up to a quarter of the view, where the background shows. The camera aims ahead by about the
    delay of the springs, which is possible because the recording is known.
 
 4. **The background stays.** Only the video, its corners, its shadow and the

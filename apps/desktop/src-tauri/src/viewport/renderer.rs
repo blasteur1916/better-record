@@ -20,6 +20,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use br_core::{ErrorCode, MediaTime, PhysicalSize};
+use br_engine::export::ExportSource;
 use br_engine::lock::BundleLock;
 use br_engine::playback::{OUTPUT_FORMAT, VideoPlayback};
 use br_gpu::{AdapterRequest, GpuContext, wgpu};
@@ -87,6 +88,7 @@ struct Document {
     edit: Arc<Edit>,
     video: PhysicalSize,
     zooms: zooms::Track,
+    source: Arc<ExportSource>,
 }
 
 struct State {
@@ -280,6 +282,15 @@ impl Shared {
             .ok_or_else(no_project)
     }
 
+    /// The open project as it is now, for an export, and its video's size.
+    pub fn export_source(&self) -> Result<(Arc<ExportSource>, Arc<Edit>, PhysicalSize), AppError> {
+        self.lock()
+            .document
+            .as_ref()
+            .map(|d| (Arc::clone(&d.source), Arc::clone(&d.edit), d.video))
+            .ok_or_else(no_project)
+    }
+
     pub fn play(&self) {
         self.update(|s| {
             if !s.loaded || s.playing {
@@ -424,6 +435,12 @@ impl Drop for Renderer {
     }
 }
 
+/// What editing and exporting an opened project need.
+struct Opened {
+    zooms: zooms::Track,
+    source: Arc<ExportSource>,
+}
+
 /// A project as the render thread holds it.
 struct Preview {
     playback: VideoPlayback,
@@ -433,7 +450,7 @@ struct Preview {
 }
 
 impl Preview {
-    fn open(project: LoadedProject) -> Result<(Self, ProjectInfo, MediaTime, zooms::Track), AppError> {
+    fn open(project: LoadedProject) -> Result<(Self, ProjectInfo, MediaTime, Opened), AppError> {
         let playback = VideoPlayback::open(&project.video, AdapterRequest::Any)?;
         let size = playback
             .size()
@@ -469,13 +486,23 @@ impl Preview {
             zooms: zooms.blocks(&project.edit),
             appearance: Appearance::of(&project.edit),
         };
+        let source = Arc::new(ExportSource {
+            root: project.root.clone(),
+            video: project.video.clone(),
+            segment: project.segment,
+            duration,
+            initial_geometry: project.initial_geometry,
+            geometry: project.geometry.clone(),
+            events: Arc::from(project.events.as_slice()),
+            cursors: project.cursors.clone(),
+        });
         let cursors = CursorSet::load(&project.cursors, &project.root);
         let preview = Self {
             recording: Recording::new(project.segment, &project.events, mapping, cursors),
             playback,
             _lock: project.lock,
         };
-        Ok((preview, info, duration, zooms))
+        Ok((preview, info, duration, Opened { zooms, source }))
     }
 }
 
@@ -793,12 +820,13 @@ impl RenderThread {
         // The previous project goes first: its lock, its decoder.
         self.close(shared);
         let (root, edit) = (project.root.clone(), Arc::new(project.edit.clone()));
-        let (preview, info, duration, zooms) = Preview::open(project)?;
+        let (preview, info, duration, opened) = Preview::open(project)?;
         let document = Document {
             root,
             edit,
             video: PhysicalSize::new(info.width, info.height),
-            zooms,
+            zooms: opened.zooms,
+            source: opened.source,
         };
         self.preview = Some(preview);
         self.drawn = (u64::MAX, u64::MAX);

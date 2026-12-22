@@ -9,12 +9,14 @@ type Props<T extends string> = {
   value: T;
   onChange: (value: T) => void;
   disabled?: boolean;
+  /** Several rows of this many choices, instead of one row. */
+  columns?: 2 | 3;
 };
 
 /** One choice among a few, shown side by side (a radio group). */
-export function SegmentedControl<T extends string>({ label, options, value, onChange, disabled = false }: Props<T>) {
+export function SegmentedControl<T extends string>({ label, options, value, onChange, disabled = false, columns }: Props<T>) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex h-9 gap-2">
+    <div role="radiogroup" aria-label={label} className={cn("gap-2", columns === 3 ? "grid auto-rows-[2.25rem] grid-cols-3" : columns === 2 ? "grid auto-rows-[2.25rem] grid-cols-2" : "flex h-9")}>
       {options.map((o) => {
         const selected = o.value === value;
         return (

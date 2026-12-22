@@ -2,6 +2,7 @@ import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useCallback, useState, type ReactNode } from "react";
 
 import { EditorView } from "./features/editor/EditorView";
+import { useExport } from "./features/editor/useExport";
 import { usePlayer } from "./features/editor/usePlayer";
 import { useProject } from "./features/editor/useProject";
 import { LibraryView } from "./features/library/LibraryView";
@@ -55,6 +56,12 @@ export function App() {
     [refresh, openPath],
   );
   const recorder = useRecorder(onFinished);
+  const exporting = useExport((f) => {
+    // In the editor, the export panel says it.
+    if (view === "editor") return;
+    if (f.error) setNotice(`The export failed: ${f.error.message}`);
+    else if (!f.cancelled) setNotice(`Exported to ${f.path}`);
+  });
 
   const pickOther = () => {
     call(commands.pickProject())
@@ -87,6 +94,7 @@ export function App() {
           opening={project.opening}
           title={project.project?.title ?? titleOf(project.path)}
           player={player}
+          exporting={exporting}
           notices={[
             { error: project.error, onDismiss: project.clearError },
             { error: player.fault, onDismiss: () => undefined },

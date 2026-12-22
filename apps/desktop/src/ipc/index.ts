@@ -12,6 +12,8 @@ export type {
   AppError,
   Appearance,
   DisplaySource,
+  ExportFinished,
+  ExportOptions,
   Filmstrip,
   Library,
   PlayerState,

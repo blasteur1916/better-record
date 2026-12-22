@@ -7,17 +7,19 @@ import { Titlebar } from "../shell/Titlebar";
 import { CanvasBar } from "./CanvasBar";
 import { CursorPanel } from "./CursorPanel";
 import { DetailsPanel } from "./DetailsPanel";
+import { ExportPanel } from "./ExportPanel";
 import { EventsPanel } from "./EventsPanel";
 import { Preview } from "./Preview";
 import { ScenePanel } from "./ScenePanel";
 import { Timeline } from "./Timeline";
 import { Transport } from "./Transport";
 import type { Player } from "./usePlayer";
+import type { Exporting } from "./useExport";
 import { useFilmstrip } from "./useFilmstrip";
 import { useSceneAssets } from "./useSceneAssets";
 import { ZoomPanel } from "./ZoomPanel";
 
-type Tool = "scene" | "zoom" | "cursor" | "events" | "details";
+type Tool = "scene" | "zoom" | "cursor" | "events" | "details" | "export";
 
 const tools = [
   { value: "scene", label: "Scene", icon: "scene" },
@@ -25,6 +27,7 @@ const tools = [
   { value: "cursor", label: "Cursor", icon: "click" },
   { value: "events", label: "Events", icon: "events" },
   { value: "details", label: "Details", icon: "info" },
+  { value: "export", label: "Export", icon: "export" },
 ] as const;
 
 type Props = {
@@ -32,6 +35,7 @@ type Props = {
   opening: boolean;
   title: string;
   player: Player;
+  exporting: Exporting;
   notices: { error: string | null; onDismiss: () => void }[];
   onAppearance: (appearance: Appearance) => void;
   onZooms: (zooms: ZoomBlock[]) => void;
@@ -51,6 +55,7 @@ export function EditorView({
   opening,
   title,
   player,
+  exporting,
   notices,
   onAppearance,
   onZooms,
@@ -65,10 +70,13 @@ export function EditorView({
   const assets = useSceneAssets(onError);
   const strip = useFilmstrip(project?.path ?? null);
   const ready = project !== null && !opening;
-  const reveal = () => {
-    if (project) call(commands.revealInFolder(project.path)).catch((e: unknown) => {
+  const revealPath = (path: string) => {
+    call(commands.revealInFolder(path)).catch((e: unknown) => {
       onError(describe(e));
     });
+  };
+  const reveal = () => {
+    if (project) revealPath(project.path);
   };
 
   const { toggle, seek } = player;
@@ -137,8 +145,11 @@ export function EditorView({
         actions={
           <div className="flex items-center gap-2">
             <IconButton icon="folder" label="Show in folder" onClick={reveal} disabled={!project} />
-            <Button variant="primary" size="sm" icon="record" onClick={onNewRecording}>
+            <Button size="sm" icon="record" onClick={onNewRecording}>
               New recording
+            </Button>
+            <Button variant="primary" size="sm" icon="export" disabled={!project} onClick={() => { setTool("export"); }}>
+              {exporting.state.kind === "running" ? `Exporting ${exporting.state.percent.toString()}%` : "Export"}
             </Button>
           </div>
         }
@@ -192,6 +203,8 @@ export function EditorView({
               <CursorPanel appearance={project.appearance} cursors={assets?.cursors ?? []} onChange={onAppearance} />
             ) : tool === "details" ? (
               <DetailsPanel project={project} onReveal={reveal} />
+            ) : tool === "export" ? (
+              <ExportPanel exporting={exporting} enabled={ready} onReveal={revealPath} />
             ) : (
               <EventsPanel project={project} timeMs={player.state.timeMs} onSeek={player.seek} />
             ))}

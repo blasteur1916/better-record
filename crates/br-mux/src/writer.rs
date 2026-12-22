@@ -95,8 +95,7 @@ struct Pending {
 pub struct Mp4Writer<S: Sink> {
     sink: S,
     size: PhysicalSize,
-    sps: Vec<u8>,
-    pps: Vec<u8>,
+    sets: ParameterSets,
     nominal_duration: u32,
     timescale: u32,
     pending: Vec<Pending>,
@@ -126,12 +125,7 @@ impl Mp4Writer<File> {
 
 impl<S: Sink> Mp4Writer<S> {
     pub fn new(mut sink: S, track: &VideoTrackConfig) -> Result<Self, MuxError> {
-        let (sps, pps) = parse_avcc(&track.avcc)?;
-        let info = h264::parse_sps(&sps)?;
-        let size = PhysicalSize::new(info.width, info.height);
-        if size.is_empty() || info.width % 2 != 0 || info.height % 2 != 0 {
-            return Err(MuxError::InvalidTrack("coded size must be non-empty and even"));
-        }
+        let (sets, size) = ParameterSets::of(&track.avcc)?;
         let mut init = Vec::with_capacity(1024);
         write_init(&mut init, track, size)?;
         sink.write_all(&init)?;
@@ -144,8 +138,7 @@ impl<S: Sink> Mp4Writer<S> {
         Ok(Self {
             sink,
             size,
-            sps,
-            pps,
+            sets,
             nominal_duration,
             timescale: track.timescale,
             pending: Vec::new(),
@@ -195,7 +188,7 @@ impl<S: Sink> Mp4Writer<S> {
             ticks = last + 1;
             self.stats.tick_adjustments += 1;
         }
-        let data = self.to_length_prefixed(sample.annex_b)?;
+        let data = self.sets.length_prefixed(sample.annex_b)?;
 
         if sample.keyframe && !self.pending.is_empty() {
             self.write_fragment(Some(ticks))?;
@@ -223,30 +216,6 @@ impl<S: Sink> Mp4Writer<S> {
         self.sink.flush()?;
         self.sink.sync()?;
         Ok((self.sink, self.stats))
-    }
-
-    /// Annex B to 4-byte length-prefixed NAL units, without access unit
-    /// delimiters and with parameter sets checked against `avcC` and dropped
-    /// (the `avc1` sample entry carries them).
-    fn to_length_prefixed(&self, annex_b: &[u8]) -> Result<Vec<u8>, MuxError> {
-        let mut out = Vec::with_capacity(annex_b.len() + 16);
-        for unit in h264::nal_units(annex_b) {
-            match h264::nal_type(unit) {
-                Some(nal::AUD) => {}
-                Some(nal::SPS) if unit == self.sps.as_slice() => {}
-                Some(nal::PPS) if unit == self.pps.as_slice() => {}
-                Some(nal::SPS | nal::PPS) => return Err(MuxError::ParameterSetsChanged),
-                _ => {
-                    let len = u32::try_from(unit.len()).map_err(|_| MuxError::BoxTooLarge(*b"mdat"))?;
-                    out.extend_from_slice(&len.to_be_bytes());
-                    out.extend_from_slice(unit);
-                }
-            }
-        }
-        if out.is_empty() {
-            return Err(MuxError::EmptySample);
-        }
-        Ok(out)
     }
 
     /// `next_ticks` is the time of the sample that follows the fragment, if
@@ -295,6 +264,50 @@ impl<S: Sink> Mp4Writer<S> {
     }
 }
 
+/// The parameter sets of a track, which its `avcC` holds.
+#[derive(Debug)]
+pub(crate) struct ParameterSets {
+    sps: Vec<u8>,
+    pps: Vec<u8>,
+}
+
+impl ParameterSets {
+    /// Those of an `avcC` record, and the coded size they give.
+    pub(crate) fn of(avcc: &[u8]) -> Result<(Self, PhysicalSize), MuxError> {
+        let (sps, pps) = parse_avcc(avcc)?;
+        let info = h264::parse_sps(&sps)?;
+        let size = PhysicalSize::new(info.width, info.height);
+        if size.is_empty() || info.width % 2 != 0 || info.height % 2 != 0 {
+            return Err(MuxError::InvalidTrack("coded size must be non-empty and even"));
+        }
+        Ok((Self { sps, pps }, size))
+    }
+
+    /// Annex B to 4-byte length-prefixed NAL units, without access unit
+    /// delimiters and with parameter sets checked against `avcC` and dropped
+    /// (the `avc1` sample entry carries them).
+    pub(crate) fn length_prefixed(&self, annex_b: &[u8]) -> Result<Vec<u8>, MuxError> {
+        let mut out = Vec::with_capacity(annex_b.len() + 16);
+        for unit in h264::nal_units(annex_b) {
+            match h264::nal_type(unit) {
+                Some(nal::AUD) => {}
+                Some(nal::SPS) if unit == self.sps.as_slice() => {}
+                Some(nal::PPS) if unit == self.pps.as_slice() => {}
+                Some(nal::SPS | nal::PPS) => return Err(MuxError::ParameterSetsChanged),
+                _ => {
+                    let len = u32::try_from(unit.len()).map_err(|_| MuxError::BoxTooLarge(*b"mdat"))?;
+                    out.extend_from_slice(&len.to_be_bytes());
+                    out.extend_from_slice(unit);
+                }
+            }
+        }
+        if out.is_empty() {
+            return Err(MuxError::EmptySample);
+        }
+        Ok(out)
+    }
+}
+
 /// Splits an `avcC` record into its (single) SPS and PPS.
 fn parse_avcc(avcc: &[u8]) -> Result<(Vec<u8>, Vec<u8>), MuxError> {
     let bad = MuxError::InvalidTrack("malformed avcC");
@@ -330,6 +343,29 @@ fn write_init(out: &mut Vec<u8>, track: &VideoTrackConfig, size: PhysicalSize) -
         }
         Ok(())
     })?;
+    write_moov(out, track, size, 0, &Tables::Fragments)
+}
+
+/// Where a file's samples are described.
+pub(crate) enum Tables<'a> {
+    /// In fragments: the index is empty.
+    Fragments,
+    /// In the index; writes the sample tables after `stsd`.
+    Samples(&'a dyn Fn(&mut Vec<u8>) -> Result<(), MuxError>),
+}
+
+/// `duration` is in units of the track's timescale; 0 when unknown.
+pub(crate) fn write_moov(
+    out: &mut Vec<u8>,
+    track: &VideoTrackConfig,
+    size: PhysicalSize,
+    duration: u64,
+    tables: &Tables<'_>,
+) -> Result<(), MuxError> {
+    let too_long = |_| MuxError::InvalidTrack("the video is too long");
+    let movie_duration =
+        u32::try_from((duration * 1_000).div_ceil(u64::from(track.timescale.max(1)))).map_err(too_long)?;
+    let media_duration = u32::try_from(duration).map_err(too_long)?;
     let (w, h) = (
         u16::try_from(size.width).map_err(|_| MuxError::InvalidTrack("width over 65535"))?,
         u16::try_from(size.height).map_err(|_| MuxError::InvalidTrack("height over 65535"))?,
@@ -339,7 +375,7 @@ fn write_init(out: &mut Vec<u8>, track: &VideoTrackConfig, size: PhysicalSize) -
             u32_be(o, 0); // creation_time
             u32_be(o, 0); // modification_time
             u32_be(o, 1_000); // timescale
-            u32_be(o, 0); // duration: unknown for a fragmented file
+            u32_be(o, movie_duration);
             u32_be(o, 0x0001_0000); // rate 1.0
             u16_be(o, 0x0100); // volume 1.0
             o.extend_from_slice(&[0; 10]);
@@ -354,7 +390,7 @@ fn write_init(out: &mut Vec<u8>, track: &VideoTrackConfig, size: PhysicalSize) -
                 u32_be(o, 0);
                 u32_be(o, 1); // track_ID
                 u32_be(o, 0);
-                u32_be(o, 0); // duration
+                u32_be(o, movie_duration);
                 o.extend_from_slice(&[0; 8]);
                 u16_be(o, 0); // layer
                 u16_be(o, 0); // alternate_group
@@ -370,7 +406,7 @@ fn write_init(out: &mut Vec<u8>, track: &VideoTrackConfig, size: PhysicalSize) -
                     u32_be(o, 0);
                     u32_be(o, 0);
                     u32_be(o, track.timescale);
-                    u32_be(o, 0);
+                    u32_be(o, media_duration);
                     u16_be(o, 0x55C4); // language "und"
                     u16_be(o, 0);
                     Ok(())
@@ -398,7 +434,10 @@ fn write_init(out: &mut Vec<u8>, track: &VideoTrackConfig, size: PhysicalSize) -
                             u32_be(o, 1);
                             write_avc1(o, track, w, h)
                         })?;
-                        // Sample tables are empty: samples live in fragments.
+                        if let Tables::Samples(write) = tables {
+                            return write(o);
+                        }
+                        // Empty: samples live in fragments.
                         for kind in [b"stts", b"stsc", b"stco"] {
                             write_full_box(o, kind, 0, 0, |o| {
                                 u32_be(o, 0);
@@ -414,6 +453,9 @@ fn write_init(out: &mut Vec<u8>, track: &VideoTrackConfig, size: PhysicalSize) -
                 })
             })
         })?;
+        if matches!(tables, Tables::Samples(_)) {
+            return Ok(());
+        }
         write_box(o, b"mvex", |o| {
             write_full_box(o, b"trex", 0, 0, |o| {
                 u32_be(o, 1); // track_ID

@@ -9,12 +9,11 @@ struct Clicks {
     // Centre, radius (middle of the line), line width.
     rings: array<vec4<f32>, 4>,
     opacity: vec4<f32>,
+    // Opacity of the inside, in parts of the ring's.
+    fill: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> clicks: Clicks;
-
-// How much of the ring's opacity its inside gets.
-const FILL: f32 = 0.22;
 
 @fragment
 fn fs_clicks(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
@@ -24,7 +23,7 @@ fn fs_clicks(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let ring = clicks.rings[i];
         let d = distance(p, ring.xy) - ring.z;
         let line = clamp(0.5 - (abs(d) - ring.w * 0.5), 0.0, 1.0);
-        let inside = clamp(0.5 - d, 0.0, 1.0) * FILL;
+        let inside = clamp(0.5 - d, 0.0, 1.0) * clicks.fill[i];
         through *= 1.0 - max(line, inside) * clicks.opacity[i];
     }
     let a = 1.0 - through;

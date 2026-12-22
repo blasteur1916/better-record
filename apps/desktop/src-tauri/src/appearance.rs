@@ -11,12 +11,15 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use br_core::{ErrorCode, PhysicalSize};
-use br_project::schema::{Aspect, Background, ClickEffect, CursorPack, Edit, GradientStop, OutputFormat};
+use br_project::schema::{Aspect, Background, ClickEffect, CursorPack, Edit, Follow, GradientStop, OutputFormat};
 use br_project::tracks::CursorKind;
 use br_project::{Bundle, Color};
 use br_render::cursor_art::VectorCursor;
 
-use crate::dto::{Appearance, CursorPackName, CursorSample, SceneAspect, SceneAssets, SceneBackground, SceneStop};
+use crate::dto::{
+    Appearance, CameraFollow, ClickAnimation, CursorPackName, CursorSample, SceneAspect, SceneAssets, SceneBackground,
+    SceneStop,
+};
 use crate::error::AppError;
 
 /// The renderer's limit (`br-render`), and the schema's minimum.
@@ -74,6 +77,8 @@ macro_rules! same_variants {
 }
 
 same_variants!(Aspect, SceneAspect: Source, Landscape, Square, Portrait);
+same_variants!(ClickEffect, ClickAnimation: None, Ring, Ripple, Pulse, Tilt);
+same_variants!(Follow, CameraFollow: Natural, Centered);
 same_variants!(
     CursorPack, CursorPackName:
     Graphite, Snow, Bubble, Cloud, Iris, Sunset, Ocean, Mint, Candy, Gold, Glass, Neon, System
@@ -161,7 +166,8 @@ impl Appearance {
             cursor_smoothing: percent(edit.cursor.smoothing),
             cursor_auto_hide: edit.cursor.hide_when_idle_ms.is_some(),
             cursor_motion_blur: percent(edit.cursor.motion_blur),
-            click_animation: edit.cursor.click_effect != ClickEffect::None,
+            click_effect: edit.cursor.click_effect.into(),
+            follow: edit.camera.follow.into(),
             tilt: percent(frame.tilt),
             motion_blur: percent(frame.motion_blur),
         }
@@ -232,11 +238,8 @@ impl Appearance {
         edit.canvas.frame.motion_blur = motion_blur;
         edit.cursor.smoothing = smoothing;
         edit.cursor.motion_blur = cursor_blur;
-        edit.cursor.click_effect = match (self.click_animation, edit.cursor.click_effect) {
-            (false, _) => ClickEffect::None,
-            (true, ClickEffect::None) => ClickEffect::Ring,
-            (true, kept) => kept,
-        };
+        edit.cursor.click_effect = self.click_effect.into();
+        edit.camera.follow = self.follow.into();
         edit.cursor.hide_when_idle_ms = self
             .cursor_auto_hide
             .then(|| edit.cursor.hide_when_idle_ms.unwrap_or(HIDE_AFTER_MS));
@@ -393,7 +396,8 @@ mod tests {
                 cursor_smoothing: value.min(100),
                 cursor_auto_hide: value == 0,
                 cursor_motion_blur: value.min(100),
-                click_animation: value == 0,
+                click_effect: ClickAnimation::Tilt,
+                follow: CameraFollow::Centered,
                 tilt: value.min(100),
                 motion_blur: value.min(100),
             };

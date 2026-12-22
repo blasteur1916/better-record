@@ -48,6 +48,12 @@ export const commands = {
 	sceneAssets: (options?: InvokeOptions) => typedError<SceneAssets, AppError>(__TAURI_INVOKE("scene_assets", undefined, options)),
 	/** Frames of the open project for the timeline (cached after the first call). */
 	projectFilmstrip: (options?: InvokeOptions) => typedError<Filmstrip, AppError>(__TAURI_INVOKE("project_filmstrip", undefined, options)),
+	/**
+	 * Asks where to save, then exports the open project as it is now. `false`
+	 * when the dialog was cancelled. Progress and the end come as events.
+	 */
+	startExport: (options: ExportOptions, _options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("start_export", { options }, _options)),
+	cancelExport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_export", undefined, options),
 	playerPlay: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_play", undefined, options),
 	playerPause: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_pause", undefined, options),
 	/** Moves the playhead to `time_ms` (clamped to the video). */
@@ -59,6 +65,8 @@ export const commands = {
 
 /** Events */
 export const events = {
+	exportFinished: makeEvent<ExportFinished_Serialize, ExportFinished_Deserialize>("export-finished"),
+	exportProgress: makeEvent<ExportProgress_Serialize, ExportProgress_Deserialize>("export-progress"),
 	playerState: makeEvent<PlayerState, PlayerState>("player-state"),
 	previewFault: makeEvent<PreviewFault, PreviewFault>("preview-fault"),
 	recordingFinished: makeEvent<RecordingFinished_Serialize, RecordingFinished_Deserialize>("recording-finished"),
@@ -136,13 +144,21 @@ export type Appearance = {
 	cursorAutoHide: boolean,
 	/**  Percent, 0 to 100. */
 	cursorMotionBlur: number,
-	/**  Rings where the user clicks, and a cursor that reacts to it. */
-	clickAnimation: boolean,
+	clickEffect: ClickAnimation,
+	/**  How zooms follow the cursor. */
+	follow: CameraFollow,
 	/**  How much the video tilts while the camera moves. Percent, 0 to 100. */
 	tilt: number,
 	/**  Of the video while the camera moves. Percent, 0 to 100. */
 	motionBlur: number,
 };
+
+export type CameraFollow = "natural" | "centered";
+
+/**  What a click looks like. */
+export type ClickAnimation = "none" | "ring" | "ripple" | "pulse" | 
+/**  The cursor tips over in 3D. */
+"tilt";
 
 /**  `CursorPack` of `project.json`. */
 export type CursorPackName = "graphite" | "snow" | "bubble" | "cloud" | "iris" | "sunset" | "ocean" | "mint" | "candy" | "gold" | "glass" | "neon" | "system";
@@ -177,6 +193,53 @@ export type DisplaySource_Serialize = {
 	refreshHz: number | null,
 	primary: boolean,
 };
+
+/**  Sent once when an export ends, in any way. */
+export type ExportFinished = ExportFinished_Serialize | ExportFinished_Deserialize;
+
+/**  Sent once when an export ends, in any way. */
+export type ExportFinished_Deserialize = {
+	path: string,
+	cancelled: boolean,
+	error?: AppError | null,
+};
+
+/**  Sent once when an export ends, in any way. */
+export type ExportFinished_Serialize = {
+	path: string,
+	cancelled: boolean,
+	error: AppError | null,
+};
+
+export type ExportFrameRate = "fps30" | "fps60";
+
+export type ExportOptions = {
+	resolution: ExportResolution,
+	frameRate: ExportFrameRate,
+};
+
+/**  Sent several times a second during an export. */
+export type ExportProgress = ExportProgress_Serialize | ExportProgress_Deserialize;
+
+/**  Sent several times a second during an export. */
+export type ExportProgress_Deserialize = {
+	percent: number,
+	/**  Estimated; not known at first. */
+	remainingMs?: number | null,
+};
+
+/**  Sent several times a second during an export. */
+export type ExportProgress_Serialize = {
+	percent: number,
+	/**  Estimated; not known at first. */
+	remainingMs: number | null,
+};
+
+export type ExportResolution = 
+/**  1080 lines (columns for a portrait video). */
+"hd" | 
+/**  2160 lines. */
+"uhd";
 
 /**  Frames of a recording side by side in one image, evenly spaced in time. */
 export type Filmstrip = {

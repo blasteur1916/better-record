@@ -559,7 +559,17 @@ fn a_moving_cursor_is_blurred_and_a_ring_is_drawn_under_it() {
         snap: false,
         ..still.clone()
     };
+    // Turned towards the viewer, the point stays and the shape changes.
+    let turned = CursorDraw {
+        tilt: [0.7; 2],
+        snap: false,
+        ..still.clone()
+    };
+    let turned = draw(Some(turned), &[]);
     let (sharp, blurred) = (draw(Some(still), &[]), draw(Some(moving), &[]));
+    assert_ne!(turned, sharp);
+    let (a, b) = (centroid(&sharp, size), centroid(&turned, size));
+    assert!((a.0 - b.0).abs() < 4.0 && (a.1 - b.1).abs() < 4.0, "{a:?} {b:?}");
     let lit = |rgba: &[u8]| {
         (0..size.width)
             .filter(|&x| (0..size.height).any(|y| pixel(rgba, size, x, y)[0] > 20))
@@ -576,6 +586,7 @@ fn a_moving_cursor_is_blurred_and_a_ring_is_drawn_under_it() {
         radius: 30.0,
         width: 4.0,
         opacity: 1.0,
+        fill: 0.22,
     };
     let rgba = draw(None, &[ring]);
     let blue = |x, y| pixel(&rgba, size, x, y)[2];
@@ -746,6 +757,7 @@ fn edges_have_no_dark_halo() {
                 opacity: 1.0,
                 snap: true,
                 motion: [0.0; 2],
+                tilt: [0.0; 2],
             }),
         };
         let rgba = render(&gpu, &mut compositor, &scene);

@@ -25,14 +25,16 @@ use std::sync::Arc;
 use serde::Serialize;
 use windows::Win32::Foundation::{CloseHandle, GENERIC_ALL, HANDLE};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE,
-    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Device, ID3D11Device5, ID3D11DeviceContext, ID3D11DeviceContext4,
-    ID3D11Fence, ID3D11Texture2D,
+    D3D11_BIND_FLAG, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_RESOURCE_MISC_SHARED,
+    D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Device, ID3D11Device5,
+    ID3D11DeviceContext, ID3D11DeviceContext4, ID3D11Fence, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_FENCE_FLAG_SHARED, ID3D12Device, ID3D12Device5, ID3D12Fence, ID3D12Resource,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, DXGI_ERROR_DRIVER_INTERNAL_ERROR,
     DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIDevice, IDXGIResource1,
@@ -121,7 +123,7 @@ fn close(handle: HANDLE) {
 struct Slot {
     d3d11: ID3D11Texture2D,
     texture: wgpu::Texture,
-    /// `free` fence value reached once D3D12 has read this slot; 0 if never used.
+    /// `free` fence value reached once this slot has been read; 0 if never used.
     free_after: u64,
 }
 
@@ -197,7 +199,7 @@ impl Nv12Importer {
                 let ready = SharedFence::new(d3d12, &d3d11)?;
                 let free = SharedFence::new(d3d12, &d3d11)?;
                 let slots = (0..slots.max(1))
-                    .map(|_| create_slot(&gpu, d3d12, &d3d11, width, height))
+                    .map(|_| create_slot(&gpu, d3d12, &d3d11, width, height, SlotKind::Nv12In))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok((ready, free, slots))
             })
@@ -245,8 +247,6 @@ impl Nv12Importer {
     /// Converts subresource `subresource` of `source` (an NV12 texture of the
     /// D3D11 device, at least the importer's size) into `target`, a view of a
     /// texture of the importer's size and target format, and submits the work.
-    /// Call it from the thread that submits to the wgpu queue: the fence wait
-    /// and signal are staged for the next submission on that queue.
     pub fn import(
         &mut self,
         source: &ID3D11Texture2D,
@@ -297,18 +297,187 @@ impl Nv12Importer {
             .convert(device, queue, &mut encoder, &slot.texture, target, conversion);
         let commands = encoder.finish();
         let free_value = self.free_value + 1;
-        self.gpu
-            .with_d3d12(|_, queue| {
-                queue.add_wait_fence(self.ready.d3d12.clone(), self.ready_value);
-                queue.add_signal_fence(self.free.d3d12.clone(), free_value);
-            })
-            .ok_or(GpuError::Unsupported("the shared GPU device is not D3D12"))?;
-        queue.submit([commands]);
+        self.gpu.submit_fenced(
+            commands,
+            Some((self.ready.d3d12.clone(), self.ready_value)),
+            (self.free.d3d12.clone(), free_value),
+        )?;
         self.free_value = free_value;
         self.slots[index].free_after = free_value;
         self.stats.frames += 1;
         // A removal during the submission is reported now rather than at the next frame.
         self.check()
+    }
+}
+
+/// Which way the frames of a slot go.
+#[derive(Clone, Copy)]
+enum SlotKind {
+    /// NV12, written by D3D11 and sampled by D3D12.
+    Nv12In,
+    /// BGRA, copied to by D3D12 and read by D3D11.
+    BgraOut,
+}
+
+struct SlotDescription {
+    dxgi: DXGI_FORMAT,
+    bind: D3D11_BIND_FLAG,
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+    /// Between uses: both are compatible with the shared (common) state.
+    state: wgpu::TextureUses,
+    label: &'static str,
+}
+
+impl SlotKind {
+    fn description(self) -> SlotDescription {
+        match self {
+            Self::Nv12In => SlotDescription {
+                dxgi: DXGI_FORMAT_NV12,
+                bind: D3D11_BIND_SHADER_RESOURCE,
+                format: wgpu::TextureFormat::NV12,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                state: wgpu::TextureUses::RESOURCE,
+                label: "br-gpu: shared nv12",
+            },
+            Self::BgraOut => SlotDescription {
+                dxgi: DXGI_FORMAT_B8G8R8A8_UNORM,
+                bind: D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET,
+                format: wgpu::TextureFormat::Bgra8Unorm,
+                usage: wgpu::TextureUsages::COPY_DST,
+                state: wgpu::TextureUses::PRESENT,
+                label: "br-gpu: shared bgra",
+            },
+        }
+    }
+}
+
+/// Brings frames drawn with wgpu to a D3D11 device (the video encoder): the
+/// way back of [`Nv12Importer`], with the same two fences and no CPU copy.
+pub struct BgraExporter {
+    gpu: Arc<GpuContext>,
+    d3d11: ID3D11Device5,
+    context: ID3D11DeviceContext4,
+    width: u32,
+    height: u32,
+    slots: Vec<Slot>,
+    current: usize,
+    /// D3D12 signals once a slot is drawn.
+    ready: SharedFence,
+    /// D3D11 signals once it has read a slot.
+    free: SharedFence,
+    ready_value: u64,
+    free_value: u64,
+}
+
+impl std::fmt::Debug for BgraExporter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BgraExporter")
+            .field("size", &(self.width, self.height))
+            .finish_non_exhaustive()
+    }
+}
+
+impl BgraExporter {
+    /// The format of the textures to send; an sRGB view may draw into them.
+    pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
+
+    pub fn new(
+        gpu: Arc<GpuContext>,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        width: u32,
+        height: u32,
+        slots: usize,
+    ) -> Result<Self, GpuError> {
+        let luid = d3d11_luid(device)?;
+        if gpu.info().luid != Some(luid) {
+            return Err(GpuError::AdapterMismatch {
+                d3d11: luid,
+                gpu: gpu.info().luid,
+            });
+        }
+        let d3d11: ID3D11Device5 = device.cast().map_err(win32("ID3D11Device5"))?;
+        let context: ID3D11DeviceContext4 = context.cast().map_err(win32("ID3D11DeviceContext4"))?;
+        let (ready, free, slots) = gpu
+            .with_d3d12(|d3d12, _| -> Result<_, GpuError> {
+                let ready = SharedFence::new(d3d12, &d3d11)?;
+                let free = SharedFence::new(d3d12, &d3d11)?;
+                let slots = (0..slots.max(1))
+                    .map(|_| create_slot(&gpu, d3d12, &d3d11, width, height, SlotKind::BgraOut))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok((ready, free, slots))
+            })
+            .ok_or(GpuError::Unsupported("the shared GPU device is not D3D12"))??;
+        Ok(Self {
+            gpu,
+            d3d11,
+            context,
+            width,
+            height,
+            slots,
+            current: 0,
+            ready,
+            free,
+            ready_value: 0,
+            free_value: 0,
+        })
+    }
+
+    /// `Err(DeviceLost)` if either device is gone.
+    fn check(&self) -> Result<(), GpuError> {
+        self.gpu.check()?;
+        // SAFETY: plain getter.
+        unsafe { self.d3d11.GetDeviceRemovedReason() }.map_err(win32("D3D11 device removed"))
+    }
+
+    /// Sends `source` (of [`FORMAT`](Self::FORMAT) and the exporter's size,
+    /// with `COPY_SRC`; drawing into it is already submitted). `read` queues
+    /// the D3D11 work that reads the texture it is given, on the context this
+    /// was made with; the texture is reused after that work.
+    pub fn send<R>(&mut self, source: &wgpu::Texture, read: impl FnOnce(&ID3D11Texture2D) -> R) -> Result<R, GpuError> {
+        self.check()?;
+        self.current = (self.current + 1) % self.slots.len();
+        let slot = &self.slots[self.current];
+        let mut encoder = self
+            .gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("br-gpu: export bgra"),
+            });
+        encoder.copy_texture_to_texture(
+            source.as_image_copy(),
+            slot.texture.as_image_copy(),
+            slot.texture.size(),
+        );
+        // Another API may only use it in the common state.
+        encoder.transition_resources(
+            std::iter::empty(),
+            std::iter::once(wgpu::TextureTransition {
+                texture: &slot.texture,
+                selector: None,
+                state: wgpu::TextureUses::PRESENT,
+            }),
+        );
+        let wait = (slot.free_after > 0).then(|| (self.free.d3d12.clone(), slot.free_after));
+        let ready = self.ready_value + 1;
+        self.gpu
+            .submit_fenced(encoder.finish(), wait, (self.ready.d3d12.clone(), ready))?;
+        self.ready_value = ready;
+        // SAFETY: GPU-side wait on a live shared fence.
+        unsafe { self.context.Wait(&self.ready.d3d11, ready) }.map_err(win32("ID3D11DeviceContext4::Wait"))?;
+
+        let result = read(&slot.d3d11);
+
+        self.free_value += 1;
+        // SAFETY: GPU-side signal on a live shared fence.
+        unsafe { self.context.Signal(&self.free.d3d11, self.free_value) }
+            .map_err(win32("ID3D11DeviceContext4::Signal"))?;
+        // SAFETY: plain call on the immediate context.
+        unsafe { self.context.Flush() };
+        self.slots[self.current].free_after = self.free_value;
+        self.check()?;
+        Ok(result)
     }
 }
 
@@ -318,22 +487,24 @@ fn create_slot(
     d3d11: &ID3D11Device5,
     width: u32,
     height: u32,
+    kind: SlotKind,
 ) -> Result<Slot, GpuError> {
+    let k = kind.description();
     let desc = D3D11_TEXTURE2D_DESC {
         Width: width,
         Height: height,
         MipLevels: 1,
         ArraySize: 1,
-        Format: DXGI_FORMAT_NV12,
+        Format: k.dxgi,
         SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
         Usage: D3D11_USAGE_DEFAULT,
-        BindFlags: D3D11_BIND_SHADER_RESOURCE.0.cast_unsigned(),
+        BindFlags: k.bind.0.cast_unsigned(),
         CPUAccessFlags: 0,
         MiscFlags: (D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0 | D3D11_RESOURCE_MISC_SHARED.0).cast_unsigned(),
     };
     let mut texture: Option<ID3D11Texture2D> = None;
     // SAFETY: valid description, no initial data.
-    unsafe { d3d11.CreateTexture2D(&desc, None, Some(&mut texture)) }.map_err(win32("CreateTexture2D(shared NV12)"))?;
+    unsafe { d3d11.CreateTexture2D(&desc, None, Some(&mut texture)) }.map_err(win32("CreateTexture2D(shared)"))?;
     let texture = texture.ok_or(GpuError::Unsupported("CreateTexture2D returned no texture"))?;
     let resource: IDXGIResource1 = texture.cast().map_err(win32("IDXGIResource1"))?;
     // SAFETY: the texture was created shareable with an NT handle; closed below.
@@ -352,35 +523,27 @@ fn create_slot(
         height,
         depth_or_array_layers: 1,
     };
-    // SAFETY: `opened` is a single-mip, single-sample 2D NV12 texture of `size`.
+    // SAFETY: `opened` is a single-mip, single-sample 2D texture of `size`.
     let hal = unsafe {
-        wgpu::hal::dx12::Device::texture_from_raw(
-            opened,
-            wgpu::TextureFormat::NV12,
-            wgpu::TextureDimension::D2,
-            size,
-            1,
-            1,
-            None,
-        )
+        wgpu::hal::dx12::Device::texture_from_raw(opened, k.format, wgpu::TextureDimension::D2, size, 1, 1, None)
     };
-    // SAFETY: the description matches the resource. It is only ever read here
-    // (shader resource), and its content is defined by D3D11 before every read.
+    // SAFETY: the description matches the resource, whose content is defined by
+    // one device before the other reads it, in the order the fences give.
     let texture_wgpu = unsafe {
         gpu.device().create_texture_from_hal::<wgpu::hal::api::Dx12>(
             hal,
             &wgpu::TextureDescriptor {
-                label: Some("br-gpu: shared nv12"),
+                label: Some(k.label),
                 size,
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::NV12,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                format: k.format,
+                usage: k.usage,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             },
-            wgpu::TextureUses::RESOURCE,
+            k.state,
             true,
         )
     };

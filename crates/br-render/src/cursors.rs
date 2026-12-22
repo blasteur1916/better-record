@@ -166,6 +166,7 @@ pub fn cursor_at(
         scale: scale * closer,
         opacity,
         motion: [0.0; 2],
+        tilt: [0.0; 2],
         snap: still && layout.zoom <= 1.0,
     })
 }

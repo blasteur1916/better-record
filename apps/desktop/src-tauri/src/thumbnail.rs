@@ -164,7 +164,7 @@ fn read_back(gpu: &GpuContext, texture: &wgpu::Texture) -> Result<Vec<u8>, AppEr
         },
         texture.size(),
     );
-    gpu.queue().submit([encoder.finish()]);
+    gpu.submit(encoder.finish());
     let (tx, rx) = std::sync::mpsc::channel();
     buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
         let _ = tx.send(r);
