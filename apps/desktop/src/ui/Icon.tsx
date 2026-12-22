@@ -33,12 +33,10 @@ const lens = (
 
 /** Drawn for this app on a 24 px grid: heavy, solid, rounded. */
 const glyphs = {
-  // A roof that floats over a body with an arched door.
-  home: (
-    <>
-      {line("M3.2 10.4l7.1-6.1a2.6 2.6 0 0 1 3.4 0l7.1 6.1", 3.6)}
-      {solid("M5.4 13.6L12 7.9l6.6 5.7v4.7a3.5 3.5 0 0 1-3.5 3.5H8.9a3.5 3.5 0 0 1-3.5-3.5zM9.7 21.8h4.6v-3.9a2.3 2.3 0 0 0-4.6 0z")}
-    </>
+  // One soft silhouette, with an arched door.
+  home: solid(
+    "M9.5 2.9a4 4 0 0 1 5 0l5.5 4.4a4.8 4.8 0 0 1 1.8 3.7v6a4.8 4.8 0 0 1-4.8 4.8H7A4.8 4.8 0 0 1 2.2 17v-6A4.8 4.8 0 0 1 4 7.3z",
+    "M9.3 21.8v-4.2a2.7 2.7 0 0 1 5.4 0v4.2z",
   ),
   settings: (
     <>
