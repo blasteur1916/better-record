@@ -47,7 +47,7 @@ pub struct GpuContext {
     device: wgpu::Device,
     queue: wgpu::Queue,
     adapter: wgpu::Adapter,
-    _instance: wgpu::Instance,
+    instance: wgpu::Instance,
     info: GpuInfo,
     lost: Arc<LostState>,
 }
@@ -102,6 +102,10 @@ impl GpuContext {
         } else {
             wgpu::Backends::PRIMARY
         };
+        // Preview swapchains are DirectComposition visuals: shown 1:1 and
+        // clipped by their child window, which allows over-allocating them
+        // (ADR 0002). Off-screen work does not depend on it.
+        desc.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
         let instance = wgpu::Instance::new(desc);
         let adapter = match request {
             AdapterRequest::Any => pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -169,7 +173,7 @@ impl GpuContext {
             device,
             queue,
             adapter,
-            _instance: instance,
+            instance,
             info,
             lost,
         })
@@ -185,6 +189,11 @@ impl GpuContext {
 
     pub fn adapter(&self) -> &wgpu::Adapter {
         &self.adapter
+    }
+
+    /// For creating surfaces (swapchains) on this device's adapter.
+    pub fn instance(&self) -> &wgpu::Instance {
+        &self.instance
     }
 
     pub fn info(&self) -> &GpuInfo {

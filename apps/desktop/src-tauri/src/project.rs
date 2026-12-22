@@ -1,0 +1,93 @@
+//! Opening a `.brec` bundle for the editor.
+
+use std::path::{Path, PathBuf};
+
+use br_core::{ErrorCode, MediaTime};
+use br_engine::lock::BundleLock;
+use br_project::input_log::{InputEvent, InputLog};
+use br_project::schema::{CaptureGeometry, Edit, RecordingStatus};
+use br_project::tracks::{CursorIndex, GeometryTrack};
+use br_project::{Bundle, BundlePath};
+use serde::de::DeserializeOwned;
+
+use crate::error::AppError;
+
+/// Everything the preview needs from a bundle, read on a worker thread and
+/// handed to the render thread. Holds the bundle's lock while it is open, so
+/// that no recording can write into it meanwhile.
+pub struct LoadedProject {
+    pub root: PathBuf,
+    pub title: String,
+    pub edit: Edit,
+    pub video: PathBuf,
+    /// The segment's duration (0 when unknown: the video's end is used).
+    pub duration: MediaTime,
+    pub initial_geometry: CaptureGeometry,
+    pub geometry: GeometryTrack,
+    pub events: Vec<InputEvent>,
+    pub cursors: CursorIndex,
+    pub recovered: bool,
+    /// Released when the project is closed (dropped).
+    pub _lock: BundleLock,
+}
+
+impl std::fmt::Debug for LoadedProject {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoadedProject")
+            .field("root", &self.root)
+            .finish_non_exhaustive()
+    }
+}
+
+pub fn load(path: &Path) -> Result<LoadedProject, AppError> {
+    let root =
+        std::path::absolute(path).map_err(|e| AppError::new(ErrorCode::Io, format!("{}: {e}", path.display())))?;
+    // A bundle left recording by a crash is repaired first (idempotent).
+    let (_, project) = Bundle::open(&root)?;
+    let recovered = project.status == RecordingStatus::Recording;
+    if recovered {
+        let report = br_engine::recover(&root)?;
+        tracing::warn!("{} was left recording; recovered: {report:?}", root.display());
+    }
+    let (lock, _) = BundleLock::acquire(&root)?;
+    let (bundle, project) = Bundle::open(&root)?;
+    let segment = project
+        .segments
+        .first()
+        .ok_or_else(|| AppError::new(ErrorCode::InvalidData, "the recording holds no video"))?;
+    let events = match InputLog::open(&bundle.resolve(&segment.input.events)) {
+        Ok(log) => log.events,
+        Err(e) => {
+            tracing::warn!("no usable input log ({e}): the cursor will not be shown");
+            Vec::new()
+        }
+    };
+    Ok(LoadedProject {
+        title: root
+            .file_stem()
+            .map_or_else(|| root.display().to_string(), |s| s.to_string_lossy().into_owned()),
+        video: bundle.resolve(&segment.screen.path),
+        duration: segment.duration.unwrap_or(MediaTime::ZERO),
+        initial_geometry: segment.initial_geometry,
+        geometry: read_json(&bundle, &segment.input.geometry),
+        cursors: read_json(&bundle, &segment.input.cursors),
+        events,
+        edit: project.edit.clone(),
+        recovered,
+        root,
+        _lock: lock,
+    })
+}
+
+/// A side file of the segment; missing or unreadable means empty (a short
+/// recording may never have written it).
+fn read_json<T: DeserializeOwned + Default>(bundle: &Bundle, path: &BundlePath) -> T {
+    let file = bundle.resolve(path);
+    match std::fs::read(&file) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+            tracing::warn!("{}: {e}", file.display());
+            T::default()
+        }),
+        Err(_) => T::default(),
+    }
+}

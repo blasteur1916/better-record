@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Every colour, size and radius used by the UI comes from
+ * here (Tailwind generates `bg-panel`, `text-fg-muted`, `border-line`...).
+ * Monochrome, with one accent reserved for the recording state.
+ */
+@theme {
+  /* Reset Tailwind's palette: only these colours exist. */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Surfaces, darkest first. `bg` is also the preview's surround (#0A0A0A). */
+  --color-panel: #09090b;
+  --color-bg: #0a0a0a;
+  --color-raised: #111113;
+  --color-hover: #18181b;
+  --color-active: #1f1f23;
+
+  /* Hairlines. */
+  --color-line: #1c1c1f;
+  --color-line-strong: #2a2a2e;
+
+  /* Text. */
+  --color-fg: #ededef;
+  --color-fg-muted: #a1a1aa;
+  --color-fg-subtle: #71717a;
+  --color-fg-faint: #52525b;
+  --color-inverse: #09090b;
+
+  /* The only accent: recording. */
+  --color-record: #e5484d;
+  --color-record-hover: #ec5d62;
+  --color-record-soft: rgb(229 72 77 / 0.12);
+
+  /* Problems that are not recording (errors, warnings). */
+  --color-danger: #f2555a;
+  --color-warning: #e2a336;
+
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --spacing-topbar: 44px;
+  --spacing-sidebar: 288px;
+  --spacing-transport: 56px;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
+  }
+
+  :focus-visible {
+    outline: 1px solid var(--color-fg-muted);
+    outline-offset: 1px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    border-radius: 4px;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}

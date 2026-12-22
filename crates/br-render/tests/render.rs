@@ -23,6 +23,7 @@ use br_project::color::Color;
 use br_project::input_log::{Buttons, InputEvent, InputKind, Modifiers};
 use br_project::schema::{Background, CaptureGeometry, Frame, GradientStop, Shadow};
 use br_project::tracks::{CursorIndex, CursorKind, CursorShape, GeometryChange, GeometryTrack};
+use br_render::compositor::Region;
 use br_render::cursor::CursorTrack;
 use br_render::cursors::{CursorArt, CursorSet, cursor_at};
 use br_render::layout::Layout;
@@ -89,7 +90,19 @@ fn solid_video(gpu: &GpuContext, size: PhysicalSize, rgb: [u8; 3]) -> wgpu::Text
 
 /// Renders `scene` and reads the sRGB target back as RGBA bytes.
 fn render(gpu: &GpuContext, compositor: &mut Compositor, scene: &Scene<'_>) -> Vec<u8> {
-    let canvas = scene.layout.canvas;
+    render_target(gpu, compositor, scene, scene.layout.canvas, None)
+}
+
+/// Renders into a target of `size`, the canvas at `region` (whole target if
+/// `None`, cleared to dark grey around it), and reads it back.
+fn render_target(
+    gpu: &GpuContext,
+    compositor: &mut Compositor,
+    scene: &Scene<'_>,
+    size: PhysicalSize,
+    region: Option<Region>,
+) -> Vec<u8> {
+    let canvas = size;
     let target = gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("test target"),
         size: wgpu::Extent3d {
@@ -105,9 +118,20 @@ fn render(gpu: &GpuContext, compositor: &mut Compositor, scene: &Scene<'_>) -> V
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    compositor
-        .render(gpu, &target.create_view(&wgpu::TextureViewDescriptor::default()), scene)
-        .unwrap();
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    match region {
+        None => compositor.render(gpu, &view, scene).unwrap(),
+        Some(region) => {
+            // sRGB 64 is about 0.0513 in linear light.
+            let clear = wgpu::Color {
+                r: 0.0513,
+                g: 0.0513,
+                b: 0.0513,
+                a: 1.0,
+            };
+            compositor.render_into(gpu, &view, region, clear, scene).unwrap();
+        }
+    }
     let padded = (canvas.width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let buffer = gpu.device().create_buffer(&wgpu::BufferDescriptor {
         label: Some("test read-back"),
@@ -598,4 +622,45 @@ fn gradient_and_shadow() {
     assert!(further > below, "the shadow does not fade: {below} then {further}");
     assert_eq!(pixel(&rgba, canvas, 2, 2), [255, 255, 255]);
     assert_eq!(pixel(&rgba, canvas, mid, bottom - 3), [255, 255, 255]);
+}
+
+#[test]
+fn a_canvas_drawn_into_part_of_a_larger_target() {
+    let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(gpu) = gpu() else { return };
+    let mut compositor = Compositor::new(gpu.device(), TARGET).unwrap();
+    // A preview swapchain: 512 x 256 allocated, the 200 x 100 canvas at (50, 40).
+    let target = PhysicalSize::new(512, 256);
+    let region = Region {
+        x: 50,
+        y: 40,
+        width: 200,
+        height: 100,
+    };
+    let canvas = PhysicalSize::new(region.width, region.height);
+    let mut px = [0u8, 0, 0, 255].repeat(200 * 100);
+    // One red pixel at (10, 20) of the video.
+    px[(20 * 200 + 10) * 4] = 255;
+    let video = video(&gpu, canvas, &px);
+    let scene = Scene {
+        layout: Layout::new(canvas, canvas, &plain_frame()),
+        background: &black(),
+        video: &video,
+        cursor: None,
+    };
+    let rgba = render_target(&gpu, &mut compositor, &scene, target, Some(region));
+    assert_eq!(
+        pixel(&rgba, target, 10, 10),
+        [64, 64, 64],
+        "outside the region: the clear colour"
+    );
+    assert_eq!(pixel(&rgba, target, 300, 200), [64, 64, 64]);
+    assert_eq!(
+        pixel(&rgba, target, 50 + 10, 40 + 20),
+        [255, 0, 0],
+        "the video, offset by the region"
+    );
+    assert_eq!(pixel(&rgba, target, 50 + 11, 40 + 20), [0, 0, 0]);
+    assert_eq!(pixel(&rgba, target, 50 + 199, 40 + 99), [0, 0, 0]);
+    assert_eq!(pixel(&rgba, target, 50 + 200, 40 + 99), [64, 64, 64]);
 }

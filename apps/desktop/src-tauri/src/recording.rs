@@ -1,0 +1,173 @@
+//! One recording at a time, driven from the UI.
+//!
+//! A monitor thread reports progress about four times a second and stops the
+//! recording on its own when the source goes away or the pipeline fails.
+//! Either way the end is reported once, with a `RecordingFinished` event.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use br_codec::EncoderPreference;
+use br_core::ErrorCode;
+use br_engine::session::{RecordingConfig, RecordingSession, SessionSummary};
+use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
+
+use crate::dto::{RecordingFinished, RecordingProgress, RecordingStarted, SourceRef};
+use crate::error::AppError;
+
+const PROGRESS_PERIOD: Duration = Duration::from_millis(250);
+const FPS: u32 = 60;
+
+struct Active {
+    session: RecordingSession,
+    bundle: PathBuf,
+}
+
+#[derive(Default)]
+pub struct Recorder {
+    active: Arc<Mutex<Option<Active>>>,
+    monitor: Mutex<Option<(Arc<AtomicBool>, JoinHandle<()>)>>,
+}
+
+impl Recorder {
+    pub fn is_recording(&self) -> bool {
+        lock(&self.active).is_some()
+    }
+
+    pub fn start(&self, app: &AppHandle, source: &SourceRef) -> Result<RecordingStarted, AppError> {
+        let mut active = lock(&self.active);
+        if active.is_some() {
+            return Err(AppError::new(ErrorCode::Internal, "a recording is already running"));
+        }
+        let bundle = new_bundle_path(app)?;
+        let session = RecordingSession::start(&RecordingConfig {
+            bundle: bundle.clone(),
+            target: crate::sources::target(source)?,
+            fps: FPS,
+            encoder: EncoderPreference::HardwareFirst,
+            app_version: env!("CARGO_PKG_VERSION").to_owned(),
+        })?;
+        tracing::info!("recording to {}", bundle.display());
+        *active = Some(Active {
+            session,
+            bundle: bundle.clone(),
+        });
+        drop(active);
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread = std::thread::Builder::new()
+            .name("recording-monitor".into())
+            .spawn({
+                let (active, stop, app) = (Arc::clone(&self.active), Arc::clone(&stop), app.clone());
+                move || monitor(&active, &stop, &app)
+            })
+            .map_err(|e| AppError::internal(e.to_string()))?;
+        *lock(&self.monitor) = Some((stop, thread));
+        Ok(RecordingStarted {
+            bundle: bundle.display().to_string(),
+        })
+    }
+
+    /// Stops the recording (bounded: see `RecordingSession::stop`) and
+    /// reports how it ended.
+    pub fn stop(&self, app: &AppHandle) -> Result<RecordingFinished, AppError> {
+        if let Some((stop, thread)) = lock(&self.monitor).take() {
+            stop.store(true, Ordering::Release);
+            if thread.join().is_err() {
+                tracing::error!("the recording monitor panicked");
+            }
+        }
+        let active = lock(&self.active)
+            .take()
+            .ok_or_else(|| AppError::new(ErrorCode::Internal, "no recording is running"))?;
+        Ok(finish(active, app))
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn monitor(active: &Mutex<Option<Active>>, stop: &AtomicBool, app: &AppHandle) {
+    while !stop.load(Ordering::Acquire) {
+        std::thread::sleep(PROGRESS_PERIOD);
+        let ended = {
+            let guard = lock(active);
+            let Some(a) = guard.as_ref() else { return };
+            let p = a.session.progress();
+            let event = RecordingProgress {
+                elapsed_ms: crate::dto::ms(a.session.elapsed()),
+                frames: u32::try_from(p.frames).unwrap_or(u32::MAX),
+                source_lost: p.source_lost,
+            };
+            if let Err(e) = event.emit(app) {
+                tracing::warn!("could not send recording progress: {e}");
+            }
+            p.source_lost || p.failed
+        };
+        if ended && !stop.load(Ordering::Acquire) {
+            tracing::warn!("the recording ended on its own (source lost or pipeline error)");
+            if let Some(a) = lock(active).take() {
+                finish(a, app);
+            }
+            return;
+        }
+    }
+}
+
+/// Stops `active`, emits `RecordingFinished` and returns it.
+fn finish(active: Active, app: &AppHandle) -> RecordingFinished {
+    let bundle = active.bundle.display().to_string();
+    let event = match active.session.stop() {
+        Ok(summary) => finished(bundle, &summary),
+        Err(e) => {
+            tracing::error!("recording ended with an error: {e}");
+            RecordingFinished {
+                bundle,
+                duration_ms: 0,
+                dropped_frames: 0,
+                error: Some(e.into()),
+            }
+        }
+    };
+    if let Err(e) = event.emit(app) {
+        tracing::warn!("could not send the end of the recording: {e}");
+    }
+    event
+}
+
+fn finished(bundle: String, s: &SessionSummary) -> RecordingFinished {
+    let dropped = s.capture.dropped_backpressure + s.encoder.dropped_no_slot;
+    RecordingFinished {
+        bundle,
+        duration_ms: crate::dto::ms(s.duration),
+        dropped_frames: u32::try_from(dropped).unwrap_or(u32::MAX),
+        error: None,
+    }
+}
+
+/// `Videos\Better Record\Recording 2026-12-22 at 14.03.11.brec`, numbered
+/// if it already exists.
+fn new_bundle_path(app: &AppHandle) -> Result<PathBuf, AppError> {
+    let dir = app.path().video_dir()?.join("Better Record");
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::new(ErrorCode::Io, format!("{}: {e}", dir.display())))?;
+    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    let format = time::macros::format_description!("[year]-[month]-[day] at [hour].[minute].[second]");
+    let stamp = now.format(&format).map_err(|e| AppError::internal(e.to_string()))?;
+    Ok(unique(&dir, &format!("Recording {stamp}")))
+}
+
+fn unique(dir: &Path, stem: &str) -> PathBuf {
+    let first = dir.join(format!("{stem}.brec"));
+    if !first.exists() {
+        return first;
+    }
+    (2..)
+        .map(|n| dir.join(format!("{stem} ({n}).brec")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
+}

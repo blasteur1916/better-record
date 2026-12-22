@@ -28,6 +28,15 @@ pub struct CursorDraw {
     pub opacity: f32,
 }
 
+/// Where the canvas goes in the render target, in target pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Region {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// One frame to draw.
 #[derive(Debug)]
 pub struct Scene<'a> {
@@ -41,7 +50,7 @@ pub struct Scene<'a> {
 
 const BACKGROUND_SIZE: u64 = 192;
 const FRAME_SIZE: u64 = 48;
-const SPRITE_SIZE: u64 = 32;
+const SPRITE_SIZE: u64 = 48;
 const MAX_STOPS: usize = 8;
 
 struct Uniform {
@@ -254,15 +263,37 @@ impl Compositor {
         target: &wgpu::TextureView,
         scene: &Scene<'_>,
     ) -> Result<(), RenderError> {
+        let region = Region {
+            x: 0,
+            y: 0,
+            width: scene.layout.canvas.width,
+            height: scene.layout.canvas.height,
+        };
+        self.render_into(gpu, target, region, wgpu::Color::BLACK, scene)
+    }
+
+    /// Draws `scene` into `region` of `target`, the rest of the target being
+    /// cleared to `clear` (linear light). `region` is the canvas: the size of
+    /// `scene.layout.canvas`, inside the target (for example a preview
+    /// swapchain, larger than the canvas and over-allocated).
+    pub fn render_into(
+        &mut self,
+        gpu: &GpuContext,
+        target: &wgpu::TextureView,
+        region: Region,
+        clear: wgpu::Color,
+        scene: &Scene<'_>,
+    ) -> Result<(), RenderError> {
         let device = gpu.device();
         let queue = gpu.queue();
         let layout = &scene.layout;
         let canvas = [layout.canvas.width as f32, layout.canvas.height as f32];
+        let origin = [region.x as f32, region.y as f32];
 
         queue.write_buffer(
             &self.background_params.buffer,
             0,
-            &background_bytes(scene.background, canvas),
+            &background_bytes(scene.background, canvas, origin),
         );
         let c = &layout.content;
         queue.write_buffer(
@@ -279,8 +310,8 @@ impl Compositor {
                 layout.shadow_sigma as f32,
                 layout.shadow_opacity as f32,
                 layout.shadow_offset_y as f32,
-                0.0,
-                0.0,
+                origin[0],
+                origin[1],
             ]),
         );
         let video_group = self.image_group(device, scene.video);
@@ -312,6 +343,10 @@ impl Compositor {
                         canvas[1],
                         cursor.opacity,
                         0.0,
+                        origin[0],
+                        origin[1],
+                        0.0,
+                        0.0,
                     ]),
                 );
                 let view = self.cursor_view(gpu, image);
@@ -331,7 +366,7 @@ impl Compositor {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: wgpu::LoadOp::Clear(clear),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -340,6 +375,14 @@ impl Compositor {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            let (x, y, w, h) = (
+                region.x as f32,
+                region.y as f32,
+                region.width as f32,
+                region.height as f32,
+            );
+            pass.set_viewport(x, y, w, h, 0.0, 1.0);
+            pass.set_scissor_rect(region.x, region.y, region.width, region.height);
             pass.set_pipeline(&self.background);
             pass.set_bind_group(0, &self.background_params.group, &[]);
             pass.draw(0..3, 0..1);
@@ -438,7 +481,7 @@ fn floats(values: &[f32]) -> Vec<u8> {
 }
 
 /// The `Background` uniform of `background.wgsl`.
-fn background_bytes(background: &Background, canvas: [f32; 2]) -> Vec<u8> {
+fn background_bytes(background: &Background, canvas: [f32; 2], origin: [f32; 2]) -> Vec<u8> {
     let (stops, angle): (Vec<(br_project::color::Color, f64)>, f64) = match background {
         Background::Solid { color } => (vec![(*color, 0.0)], 0.0),
         Background::LinearGradient { stops, angle_deg } => {
@@ -454,8 +497,15 @@ fn background_bytes(background: &Background, canvas: [f32; 2]) -> Vec<u8> {
     };
     let count = stops.len().min(MAX_STOPS);
     let radians = angle.to_radians();
-    let mut bytes = floats(&[canvas[0], canvas[1], radians.sin() as f32, -radians.cos() as f32]);
-    for v in [u32::try_from(count).unwrap_or(1), 0, 0, 0] {
+    let mut bytes = floats(&[
+        canvas[0],
+        canvas[1],
+        radians.sin() as f32,
+        -radians.cos() as f32,
+        origin[0],
+        origin[1],
+    ]);
+    for v in [u32::try_from(count).unwrap_or(1), 0] {
         bytes.extend_from_slice(&v.to_le_bytes());
     }
     for i in 0..MAX_STOPS {
@@ -521,9 +571,9 @@ mod tests {
         let bg = Background::Solid {
             color: br_project::color::Color::rgb(255, 0, 0),
         };
-        let bytes = background_bytes(&bg, [640.0, 360.0]);
+        let bytes = background_bytes(&bg, [640.0, 360.0], [0.0, 0.0]);
         assert_eq!(bytes.len() as u64, BACKGROUND_SIZE);
-        assert_eq!(&bytes[16..20], &1u32.to_le_bytes());
+        assert_eq!(&bytes[24..28], &1u32.to_le_bytes());
         assert_eq!(&bytes[32..36], &1.0f32.to_le_bytes());
     }
 }

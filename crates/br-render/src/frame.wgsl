@@ -12,7 +12,8 @@ struct FrameParams {
     sigma: f32,
     opacity: f32,
     offset_y: f32,
-    _pad: vec2<f32>,
+    // Top-left of the canvas in the render target (framebuffer pixels).
+    origin: vec2<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: FrameParams;
@@ -64,10 +65,11 @@ fn rounded_box_shadow(centre: vec2<f32>, half: vec2<f32>, p: vec2<f32>, sigma: f
 }
 
 @fragment
-fn fs_shadow(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+fn fs_shadow(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = frag.xy - frame.origin;
     let half = frame.rect.zw * 0.5;
     let centre = frame.rect.xy + half + vec2<f32>(0.0, frame.offset_y);
-    let a = frame.opacity * clamp(rounded_box_shadow(centre, half, p.xy, max(frame.sigma, 0.5), frame.radius), 0.0, 1.0);
+    let a = frame.opacity * clamp(rounded_box_shadow(centre, half, p, max(frame.sigma, 0.5), frame.radius), 0.0, 1.0);
     // Black, premultiplied.
     return vec4<f32>(0.0, 0.0, 0.0, a);
 }
@@ -78,11 +80,12 @@ fn vs_video(@builtin(vertex_index) i: u32) -> QuadOut {
 }
 
 @fragment
-fn fs_video(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+fn fs_video(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = frag.xy - frame.origin;
     let half = frame.rect.zw * 0.5;
-    let d = sd_rounded_box(p.xy - frame.rect.xy - half, half, frame.radius);
+    let d = sd_rounded_box(p - frame.rect.xy - half, half, frame.radius);
     let coverage = clamp(0.5 - d, 0.0, 1.0);
-    let uv = (p.xy - frame.rect.xy) / frame.rect.zw;
+    let uv = (p - frame.rect.xy) / frame.rect.zw;
     // The view decodes sRGB: the sample is linear light.
     let color = textureSampleLevel(image, image_sampler, uv, 0.0).rgb;
     return vec4<f32>(color * coverage, coverage);

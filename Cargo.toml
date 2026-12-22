@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "apps/desktop/src-tauri"]
 # Spikes are throwaway experiments with their own lockfiles.
 exclude = ["spikes"]
 
@@ -40,6 +40,14 @@ libc = "0.2.192"
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
 tempfile = "3.27.0"
 png = "0.18.1"
+
+# App shell (ADR 0001). tauri-specta and specta are pre-releases: exact pins.
+tauri = { version = "2.13.1", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
+tauri-plugin-dialog = "2.9.0"
+tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
+specta = { version = "=2.0.0-rc.29", features = ["derive"] }
+specta-typescript = "0.0.16"
 
 # GPU
 wgpu = "31.0.1"

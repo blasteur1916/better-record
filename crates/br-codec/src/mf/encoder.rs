@@ -49,6 +49,8 @@ use crate::{
 const SURFACES: usize = 6;
 /// How long `finish` waits for the encoder to drain.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long `finish` waits for Media Foundation to return the last surfaces.
+const SURFACE_RETURN_GRACE: Duration = Duration::from_millis(250);
 /// 100 ns units, the Media Foundation time base.
 const HNS_PER_SECOND: i64 = 10_000_000;
 
@@ -303,7 +305,15 @@ impl MfH264Encoder {
         let packets: Vec<EncodedPacket> = self.packets.try_iter().collect();
         outcome?;
         let mut stats = self.stats();
-        stats.surfaces_leaked = self.pool.as_ref().map_or(0, |p| p.in_use() as u64);
+        // Surfaces come back through the tracked samples' allocator callback,
+        // which Media Foundation invokes on one of its work queue threads after
+        // the last release: give the last ones a moment before calling them leaked.
+        let deadline = std::time::Instant::now() + SURFACE_RETURN_GRACE;
+        let in_use = || self.pool.as_ref().map_or(0, |p| p.in_use());
+        while in_use() > 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        stats.surfaces_leaked = in_use() as u64;
         Ok((packets, stats))
     }
 

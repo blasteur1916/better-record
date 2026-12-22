@@ -9,6 +9,8 @@ struct Sprite {
     canvas: vec2<f32>,
     opacity: f32,
     _pad: f32,
+    // Top-left of the canvas in the render target (framebuffer pixels).
+    origin: vec2<f32>,
 }
 
 @group(0) @binding(0) var<uniform> sprite: Sprite;
@@ -19,8 +21,8 @@ fn vs_sprite(@builtin(vertex_index) i: u32) -> QuadOut {
 }
 
 @fragment
-fn fs_sprite(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
-    let uv = (p.xy - sprite.rect.xy) / sprite.rect.zw;
+fn fs_sprite(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let uv = (frag.xy - sprite.origin - sprite.rect.xy) / sprite.rect.zw;
     // Premultiplied linear texels: filtering cannot darken the edges.
     return textureSampleLevel(image, image_sampler, uv, 0.0) * sprite.opacity;
 }

@@ -70,7 +70,7 @@ included.
   that drives the window's monitor by default, and this will be re-evaluated
   when decoding and compositing load are measured (Phase 1, steps 9 to 10).
 - The deferred trim causes one isolated hitch of about 60 ms on Optimus.
-  Phase 1 will use a less eager policy: trim only on a monitor change or when
+  Done in ADR 0010: the app trims only on a monitor change or when
   the over-allocation exceeds 2x the visible area.
 - The editor layout must keep the preview slot anchored by fixed-size panels so
   that insets stay constant across window resizes. A panel animation drives the
