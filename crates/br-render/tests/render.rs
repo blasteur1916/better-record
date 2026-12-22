@@ -417,6 +417,58 @@ fn the_cursor_hotspot_lands_within_one_physical_pixel() {
 }
 
 #[test]
+fn a_zoomed_video_and_its_cursor_stay_together() {
+    let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(gpu) = gpu() else { return };
+    let mut compositor = Compositor::new(gpu.device(), TARGET).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    // A white 8x8 square in the video, centred on (204, 104).
+    let size = PhysicalSize::new(320, 200);
+    let mut px = Vec::new();
+    for y in 0..size.height {
+        for x in 0..size.width {
+            let lit = (200..208).contains(&x) && (100..108).contains(&y);
+            px.extend_from_slice(if lit { &[255; 4] } else { &[0, 0, 0, 255] });
+        }
+    }
+    let video = video(&gpu, size, &px);
+    let canvas = PhysicalSize::new(640, 480);
+    let mapping = CaptureMapping::new(
+        CaptureGeometry {
+            rect: PhysicalRect::new(0, 0, size.width, size.height),
+            scale: ScaleFactor::new(1.0).unwrap(),
+        },
+        &GeometryTrack::default(),
+        size,
+    );
+    let track = CursorTrack::new(&pointer(MediaTime::ZERO, 203.5, 103.5));
+    let mut set = dot_cursor(tmp.path(), 7, 1.0, CursorKind::Custom);
+    for (scale, pan) in [(1.0, [0.0, 0.0]), (1.37, [0.4, -0.2]), (2.0, [0.5, 0.1])] {
+        let frame = Frame {
+            padding: 0.05,
+            ..plain_frame()
+        };
+        let layout = Layout::new(canvas, size, &frame).with_view(&br_render::camera::View { scale, pan });
+        let cursor = cursor_at(ms(1), &track, &mapping, &layout, &mut set, &natural(CursorPack::System)).unwrap();
+        let mut centre = |cursor| {
+            let scene = Scene {
+                layout,
+                background: &black(),
+                video: &video,
+                cursor,
+            };
+            centroid(&render(&gpu, &mut compositor, &scene), canvas)
+        };
+        let (square, both) = (centre(None), centre(Some(cursor)));
+        let expected = layout.video_to_canvas(204.0, 104.0);
+        for (got, what) in [(square, "square"), (both, "with the cursor")] {
+            let error = (got.0 - expected.0).abs().max((got.1 - expected.1).abs());
+            assert!(error < 0.6, "{what} at {scale}: {got:?}, expected {expected:?}");
+        }
+    }
+}
+
+#[test]
 fn vector_cursors_replace_standard_shapes_at_their_hotspot() {
     let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(gpu) = gpu() else { return };
@@ -570,6 +622,7 @@ fn edges_have_no_dark_halo() {
                 y,
                 scale: 3.37,
                 opacity: 1.0,
+                snap: true,
             }),
         };
         let rgba = render(&gpu, &mut compositor, &scene);

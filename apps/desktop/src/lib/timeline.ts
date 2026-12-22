@@ -13,34 +13,6 @@ export function stripTiles(width: number, tileWidth: number, frames: number): nu
 
 type Timed = { timeMs: number };
 
-export type Moment<T> = { startMs: number; endMs: number; events: T[] };
-
-// A block starts a little before its first event and ends after its last.
-const LEAD_MS = 300;
-const TAIL_MS = 700;
-/** Events closer than this belong to the same moment. */
-const JOIN_MS = 1200;
-
-/**
- * Groups events (in time order) into separate moments, each at least `minMs`
- * long and inside the recording.
- */
-export function moments<T extends Timed>(events: readonly T[], durationMs: number, minMs: number): Moment<T>[] {
-  const found: Moment<T>[] = [];
-  for (const e of events) {
-    const startMs = Math.max(0, Math.min(e.timeMs - LEAD_MS, durationMs - minMs));
-    const endMs = Math.min(durationMs, Math.max(e.timeMs + TAIL_MS, startMs + minMs));
-    const last = found.at(-1);
-    if (last && startMs <= last.endMs + JOIN_MS) {
-      last.endMs = Math.max(last.endMs, endMs);
-      last.events.push(e);
-    } else {
-      found.push({ startMs, endMs, events: [e] });
-    }
-  }
-  return found;
-}
-
 // Seeking lands on whole milliseconds: an event this close is the current one.
 const HERE_MS = 1;
 

@@ -20,6 +20,7 @@ pub mod recording;
 pub mod sources;
 pub mod thumbnail;
 pub mod viewport;
+pub mod zooms;
 
 /// Scene changes are written once they pause for this long.
 const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(400);

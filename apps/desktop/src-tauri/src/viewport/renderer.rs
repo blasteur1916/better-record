@@ -23,7 +23,9 @@ use br_core::{ErrorCode, MediaTime, PhysicalSize};
 use br_engine::lock::BundleLock;
 use br_engine::playback::{OUTPUT_FORMAT, VideoPlayback};
 use br_gpu::{AdapterRequest, GpuContext, wgpu};
-use br_project::schema::Edit;
+use br_project::SegmentId;
+use br_project::schema::{Edit, Zoom};
+use br_render::camera::Camera;
 use br_render::compositor::Region;
 use br_render::cursor::CursorTrack;
 use br_render::cursors::{CursorSet, cursor_at};
@@ -34,9 +36,10 @@ use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, Wi
 use tauri::AppHandle;
 use tauri_specta::Event;
 
-use crate::dto::{Appearance, PlayerState, PreviewFault, ProjectInfo, ms};
+use crate::dto::{Appearance, PlayerState, PreviewFault, ProjectInfo, ZoomBlock, ms};
 use crate::error::AppError;
 use crate::project::LoadedProject;
+use crate::zooms;
 
 /// Swapchain sizes are multiples of this, so a live resize reuses buffers.
 const ALLOC_GRANULARITY: u32 = 256;
@@ -86,6 +89,7 @@ struct Document {
     root: PathBuf,
     edit: Arc<Edit>,
     video: PhysicalSize,
+    zooms: zooms::Track,
 }
 
 struct State {
@@ -234,10 +238,35 @@ impl Shared {
 
     /// Changes the open project's scene; returns what to save.
     pub fn set_appearance(&self, appearance: &Appearance) -> Result<(PathBuf, Edit), AppError> {
+        self.change(|document, edit| appearance.apply(edit, document.video))
+    }
+
+    /// Changes the open project's zooms; returns what to save.
+    pub fn set_zooms(&self, zooms: &[ZoomBlock]) -> Result<(PathBuf, Edit), AppError> {
+        self.change(|document, edit| document.zooms.apply(zooms, edit))
+    }
+
+    /// Makes zooms from the clicks; returns what to save and all the zooms.
+    pub fn suggest_zooms(&self) -> Result<(PathBuf, Edit, Vec<ZoomBlock>), AppError> {
+        let mut zooms = Vec::new();
+        let (root, edit) = self.change(|document, edit| {
+            document.zooms.suggest(edit);
+            zooms = document.zooms.blocks(edit);
+            Ok(())
+        })?;
+        Ok((root, edit, zooms))
+    }
+
+    /// Applies `f` to a copy of the open project's edit, which replaces it
+    /// (and is drawn) if `f` succeeds.
+    fn change(
+        &self,
+        f: impl FnOnce(&Document, &mut Edit) -> Result<(), AppError>,
+    ) -> Result<(PathBuf, Edit), AppError> {
         self.update(|s| {
             let document = s.document.as_mut().ok_or_else(no_project)?;
             let mut changed = Edit::clone(&document.edit);
-            appearance.apply(&mut changed, document.video)?;
+            f(document, &mut changed)?;
             document.edit = Arc::new(changed.clone());
             let root = document.root.clone();
             s.changed();
@@ -404,12 +433,16 @@ struct Preview {
     track: CursorTrack,
     mapping: CaptureMapping,
     cursors: CursorSet,
+    segment: SegmentId,
+    /// The zooms `camera` was made from.
+    zooms: Vec<Zoom>,
+    camera: Camera,
     /// Keeps other processes out of the bundle while it is open.
     _lock: BundleLock,
 }
 
 impl Preview {
-    fn open(project: LoadedProject) -> Result<(Self, ProjectInfo, MediaTime), AppError> {
+    fn open(project: LoadedProject) -> Result<(Self, ProjectInfo, MediaTime, zooms::Track), AppError> {
         let playback = VideoPlayback::open(&project.video, AdapterRequest::Any)?;
         let size = playback
             .size()
@@ -417,6 +450,13 @@ impl Preview {
         let last_frame = playback.frame_times().last().copied().unwrap_or(MediaTime::ZERO);
         let duration = project.duration.max(last_frame);
         let mapping = CaptureMapping::new(project.initial_geometry, &project.geometry, size);
+        // The project file's duration is the limit of what it may contain.
+        let editable = if project.duration > MediaTime::ZERO {
+            project.duration
+        } else {
+            duration
+        };
+        let zooms = zooms::Track::new(project.segment, editable, &project.events, &mapping);
         let info = ProjectInfo {
             path: project.root.display().to_string(),
             title: project.title.clone(),
@@ -432,16 +472,28 @@ impl Preview {
             events: crate::events::timeline(&project.events, |e| {
                 mapping.to_video(e.time, f64::from(e.x), f64::from(e.y)).inside
             }),
+            zooms: zooms.blocks(&project.edit),
             appearance: Appearance::of(&project.edit),
         };
         let preview = Self {
             track: CursorTrack::new(&project.events),
             mapping,
             cursors: CursorSet::load(&project.cursors, &project.root),
+            segment: project.segment,
+            zooms: Vec::new(),
+            camera: Camera::default(),
             playback,
             _lock: project.lock,
         };
-        Ok((preview, info, duration))
+        Ok((preview, info, duration, zooms))
+    }
+
+    /// Simulates the camera again if the zooms changed.
+    fn follow(&mut self, zooms: &[Zoom]) {
+        if self.zooms != zooms {
+            self.camera = Camera::new(zooms, self.segment, &self.track, &self.mapping);
+            self.zooms = zooms.to_vec();
+        }
     }
 }
 
@@ -705,11 +757,12 @@ impl RenderThread {
         // The previous project goes first: its lock, its decoder.
         self.close(shared);
         let (root, edit) = (project.root.clone(), Arc::new(project.edit.clone()));
-        let (preview, info, duration) = Preview::open(project)?;
+        let (preview, info, duration, zooms) = Preview::open(project)?;
         let document = Document {
             root,
             edit,
             video: PhysicalSize::new(info.width, info.height),
+            zooms,
         };
         self.preview = Some(preview);
         self.drawn = (u64::MAX, u64::MAX);
@@ -817,7 +870,8 @@ impl RenderThread {
             aspect.unwrap_or((video_size.width.max(1), video_size.height.max(1))),
         );
         let canvas = PhysicalSize::new(region.width, region.height);
-        let layout = Layout::new(canvas, video_size, &edit.canvas.frame);
+        preview.follow(&edit.zooms);
+        let layout = Layout::new(canvas, video_size, &edit.canvas.frame).with_view(&preview.camera.view(time));
         let cursor = cursor_at(
             time,
             &preview.track,

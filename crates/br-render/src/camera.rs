@@ -1,0 +1,405 @@
+//! The camera: how the video is enlarged and moved over time, from the
+//! edit's zooms (ADR 0012).
+//!
+//! The view is simulated by three springs (scale, horizontal and vertical
+//! pan) in fixed steps from the start of each zoom, once, when the zooms
+//! change. A frame only samples the result: seeking, playing and exporting
+//! show the same picture at the same time.
+//!
+//! The pan is stored as a fraction of the room the enlargement gives
+//! (-1 to 1), not as a position: whatever the springs do, the video's edges
+//! never come further in than where they are without a zoom.
+
+use br_core::MediaTime;
+use br_project::ids::SegmentId;
+use br_project::schema::{SpringParams, Zoom, ZoomTarget};
+
+use crate::cursor::CursorTrack;
+use crate::mapping::CaptureMapping;
+
+const STEP: i64 = 1_000_000_000 / 120;
+const STEP_S: f64 = 1.0 / 120.0;
+/// How long a zoom takes to arrive: it opens on where the pointer is then,
+/// and follows it only from there.
+pub const ENTRY: MediaTime = MediaTime::from_nanos(800_000_000);
+/// The pointer moves freely in this part of the view before the camera
+/// follows it.
+const FREE_ZONE: f64 = 0.5;
+/// Enlargements below this cannot be seen: the camera is at rest.
+const REST: f64 = 1e-4;
+/// A camera that has not come to rest this long after its last zoom is cut.
+const MAX_TAIL: i64 = 20_000_000_000;
+
+/// How the video is shown at one time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    /// 1.0 is the whole video, as laid out.
+    pub scale: f64,
+    /// Which part is shown: -1 (left, top) to 1 (right, bottom).
+    pub pan: [f64; 2],
+}
+
+impl View {
+    pub const WHOLE: Self = Self {
+        scale: 1.0,
+        pan: [0.0, 0.0],
+    };
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Spring {
+    value: f64,
+    velocity: f64,
+}
+
+impl Spring {
+    fn at(value: f64) -> Self {
+        Self { value, velocity: 0.0 }
+    }
+
+    /// One step towards a constant `target`: the exact solution of the
+    /// damped oscillator (natural frequency `omega`), so any stiffness is
+    /// stable.
+    fn step(&mut self, target: f64, omega: f64, damping_ratio: f64) {
+        let (x, v, t) = (self.value - target, self.velocity, STEP_S);
+        let decay = damping_ratio * omega;
+        let (x, v) = if (damping_ratio - 1.0).abs() < 1e-4 {
+            let e = (-omega * t).exp();
+            let c = v + omega * x;
+            ((x + c * t) * e, (v - omega * c * t) * e)
+        } else if damping_ratio < 1.0 {
+            let w = omega * (1.0 - damping_ratio * damping_ratio).sqrt();
+            let e = (-decay * t).exp();
+            let b = (v + decay * x) / w;
+            let (sin, cos) = (w * t).sin_cos();
+            (
+                e * (x * cos + b * sin),
+                e * ((b * w - decay * x) * cos - (x * w + decay * b) * sin),
+            )
+        } else {
+            let s = omega * (damping_ratio * damping_ratio - 1.0).sqrt();
+            let (r1, r2) = (s - decay, -s - decay);
+            let c2 = (v - r1 * x) / (r2 - r1);
+            let c1 = x - c2;
+            let (e1, e2) = ((r1 * t).exp(), (r2 * t).exp());
+            (c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
+        };
+        self.value = target + x;
+        self.velocity = v;
+    }
+}
+
+/// Consecutive views, `STEP` apart, from `start` until the camera is at rest.
+#[derive(Debug, Clone)]
+struct Span {
+    start: i64,
+    views: Vec<View>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Camera {
+    spans: Vec<Span>,
+}
+
+impl Camera {
+    /// The camera of `segment`, whose pointer is `track` seen through
+    /// `mapping`.
+    pub fn new(zooms: &[Zoom], segment: SegmentId, track: &CursorTrack, mapping: &CaptureMapping) -> Self {
+        let mut zooms: Vec<Zoom> = zooms
+            .iter()
+            .filter(|z| z.segment == segment && z.start < z.end && z.scale > 1.0)
+            .copied()
+            .collect();
+        zooms.sort_by_key(|z| z.start);
+        let pointer = |time| pointer_in_video(track, mapping, time);
+        let mut spans: Vec<Span> = Vec::new();
+        let mut rest_from = i64::MIN;
+        for (i, zoom) in zooms.iter().enumerate() {
+            // Otherwise the previous span went on into this zoom.
+            if zoom.start.as_nanos() >= rest_from {
+                let span = simulate(&zooms[i..], &pointer);
+                rest_from = span.start + STEP * i64::try_from(span.views.len()).unwrap_or(i64::MAX / STEP);
+                spans.push(span);
+            }
+        }
+        Self { spans }
+    }
+
+    pub fn view(&self, time: MediaTime) -> View {
+        let t = time.as_nanos();
+        let i = self.spans.partition_point(|s| s.start <= t);
+        let Some(span) = i.checked_sub(1).map(|i| &self.spans[i]) else {
+            return View::WHOLE;
+        };
+        let since = t - span.start;
+        let Ok(step) = usize::try_from(since / STEP) else {
+            return View::WHOLE;
+        };
+        let Some(a) = span.views.get(step) else {
+            return View::WHOLE;
+        };
+        let b = span.views.get(step + 1).unwrap_or(&View::WHOLE);
+        #[expect(clippy::cast_precision_loss, reason = "below one step")]
+        let w = (since % STEP) as f64 / STEP as f64;
+        let mix = |a: f64, b: f64| a + (b - a) * w;
+        View {
+            scale: mix(a.scale, b.scale),
+            pan: [mix(a.pan[0], b.pan[0]), mix(a.pan[1], b.pan[1])],
+        }
+    }
+}
+
+/// The pointer in fractions of the video, or `None` outside of it.
+fn pointer_in_video(track: &CursorTrack, mapping: &CaptureMapping, time: MediaTime) -> Option<[f64; 2]> {
+    let p = track.at(time)?;
+    let v = mapping.to_video(time, p.x, p.y);
+    let size = mapping.encoded_size();
+    v.inside
+        .then(|| [v.x / f64::from(size.width.max(1)), v.y / f64::from(size.height.max(1))])
+}
+
+/// The focus closest to `focus` for which an enlarged view stays in the video.
+fn inside(focus: f64, scale: f64) -> f64 {
+    let half = 0.5 / scale;
+    focus.clamp(half, 1.0 - half)
+}
+
+fn frequencies(motion: &SpringParams) -> (f64, f64) {
+    let zoom = motion.stiffness.max(0.0).sqrt();
+    (zoom, zoom * motion.pan_stiffness_ratio.max(0.0).sqrt())
+}
+
+/// Runs the springs from the start of `zooms[0]` through every zoom that
+/// begins before they are at rest.
+fn simulate(zooms: &[Zoom], pointer: &impl Fn(MediaTime) -> Option<[f64; 2]>) -> Span {
+    let start = zooms[0].start.as_nanos();
+    let mut views = Vec::new();
+    let mut scale = Spring::at(1.0);
+    let mut pan = [Spring::default(); 2];
+    let mut current = 0;
+    let mut focus = opening_focus(&zooms[0], pointer);
+    let mut pan_target = [0.0; 2];
+    let mut t = start;
+    loop {
+        while zooms.get(current + 1).is_some_and(|z| z.start.as_nanos() <= t) {
+            current += 1;
+            focus = opening_focus(&zooms[current], pointer);
+        }
+        let zoom = &zooms[current];
+        let active = t < zoom.end.as_nanos();
+        let (scale_frequency, pan_frequency) = frequencies(&zoom.motion);
+        if active {
+            if matches!(zoom.target, ZoomTarget::FollowCursor) {
+                // The springs trail a moving target by about 2 / frequency:
+                // aim at where the pointer will be by then.
+                #[expect(clippy::cast_possible_truncation, reason = "at most 0.4 s")]
+                let lead = ((2.0 / pan_frequency).min(0.4) * 1e9) as i64;
+                let ahead = t + lead;
+                if ahead >= zoom.start.as_nanos() + ENTRY.as_nanos()
+                    && let Some(p) = pointer(MediaTime::from_nanos(ahead))
+                {
+                    let free = FREE_ZONE * 0.5 / zoom.scale;
+                    for axis in 0..2 {
+                        let followed = focus[axis].clamp(p[axis] - free, p[axis] + free);
+                        focus[axis] = inside(followed, zoom.scale);
+                    }
+                }
+            }
+            pan_target = focus.map(|f| (zoom.scale * (2.0 * f - 1.0) / (zoom.scale - 1.0)).clamp(-1.0, 1.0));
+            if scale.value - 1.0 < REST {
+                // Nothing is enlarged yet: aim straight at the place.
+                pan = pan_target.map(Spring::at);
+            }
+        } else {
+            let at_rest = (scale.value - 1.0).abs() < REST && scale.velocity.abs() < 1e-3;
+            if at_rest || t - zoom.end.as_nanos() > MAX_TAIL {
+                break;
+            }
+        }
+        views.push(View {
+            scale: scale.value.max(1.0),
+            pan: pan.map(|p| p.value.clamp(-1.0, 1.0)),
+        });
+        scale.step(
+            if active { zoom.scale } else { 1.0 },
+            scale_frequency,
+            zoom.motion.damping_ratio,
+        );
+        for (p, target) in pan.iter_mut().zip(pan_target) {
+            p.step(target, pan_frequency, zoom.motion.damping_ratio);
+        }
+        t += STEP;
+    }
+    Span { start, views }
+}
+
+fn opening_focus(zoom: &Zoom, pointer: &impl Fn(MediaTime) -> Option<[f64; 2]>) -> [f64; 2] {
+    let focus = match zoom.target {
+        ZoomTarget::Fixed { center } => center,
+        ZoomTarget::FollowCursor => {
+            let arrival = zoom.start.as_nanos() + ENTRY.as_nanos();
+            pointer(MediaTime::from_nanos(arrival.min(zoom.end.as_nanos()))).unwrap_or([0.5, 0.5])
+        }
+    };
+    focus.map(|f| inside(f, zoom.scale))
+}
+
+#[cfg(test)]
+mod tests {
+    use br_core::{PhysicalRect, PhysicalSize, ScaleFactor};
+    use br_project::ids::ItemId;
+    use br_project::input_log::{Buttons, InputEvent, InputKind, Modifiers};
+    use br_project::schema::{CaptureGeometry, Frame, ZoomOrigin};
+    use br_project::tracks::GeometryTrack;
+
+    use super::*;
+    use crate::layout::Layout;
+
+    const VIDEO: PhysicalSize = PhysicalSize::new(1000, 500);
+
+    fn ms(v: i64) -> MediaTime {
+        MediaTime::from_nanos(v * 1_000_000)
+    }
+
+    fn zoom(start: i64, end: i64, scale: f64, target: ZoomTarget) -> Zoom {
+        Zoom {
+            id: ItemId::new(),
+            segment: SegmentId::from_index(0),
+            start: ms(start),
+            end: ms(end),
+            scale,
+            target,
+            motion: SpringParams::default(),
+            origin: ZoomOrigin::Manual,
+        }
+    }
+
+    fn track(path: impl Iterator<Item = (i64, f32, f32)>) -> CursorTrack {
+        let events: Vec<_> = path
+            .map(|(t, x, y)| InputEvent {
+                time: ms(t),
+                kind: InputKind::Move,
+                buttons: Buttons::default(),
+                modifiers: Modifiers::default(),
+                cursor_id: 0,
+                x,
+                y,
+                data: 0,
+            })
+            .collect();
+        CursorTrack::new(&events)
+    }
+
+    fn camera(zooms: &[Zoom], track: &CursorTrack) -> Camera {
+        let mapping = CaptureMapping::new(
+            CaptureGeometry {
+                rect: PhysicalRect::new(0, 0, VIDEO.width, VIDEO.height),
+                scale: ScaleFactor::new(1.0).unwrap(),
+            },
+            &GeometryTrack::default(),
+            VIDEO,
+        );
+        Camera::new(zooms, SegmentId::from_index(0), track, &mapping)
+    }
+
+    fn layout() -> Layout {
+        let frame = Frame {
+            padding: 0.1,
+            ..Frame::default()
+        };
+        Layout::new(PhysicalSize::new(1200, 600), VIDEO, &frame)
+    }
+
+    #[test]
+    fn whole_without_zooms_and_away_from_them() {
+        let t = track([(0, 10.0, 10.0)].into_iter());
+        assert_eq!(camera(&[], &t).view(ms(500)), View::WHOLE);
+        let c = camera(&[zoom(2000, 4000, 2.0, ZoomTarget::FollowCursor)], &t);
+        assert_eq!(c.view(ms(1999)), View::WHOLE);
+        assert_eq!(c.view(ms(2000)).scale, 1.0);
+        assert_eq!(c.view(ms(9000)), View::WHOLE);
+        assert_eq!(c.view(ms(-5)), View::WHOLE);
+    }
+
+    #[test]
+    fn a_zoom_arrives_on_time_without_overshoot_or_jumps() {
+        let t = track([(0, 700.0, 200.0)].into_iter());
+        let c = camera(&[zoom(1000, 4000, 2.0, ZoomTarget::FollowCursor)], &t);
+        let arrived = c.view(ms(1800));
+        assert!(arrived.scale > 1.98, "{arrived:?}");
+        // The pointer is in the middle of the picture.
+        let l = layout();
+        let (x, y) = l.with_view(&c.view(ms(3500))).video_to_canvas(700.0, 200.0);
+        assert!((x - 600.0).abs() < 2.0 && (y - 300.0).abs() < 2.0, "({x}, {y})");
+        let mut last = c.view(ms(900));
+        for t in 900..7000 {
+            let v = c.view(ms(t));
+            assert!((1.0..=2.0 + 1e-9).contains(&v.scale), "{t} ms: {v:?}");
+            assert!((v.scale - last.scale).abs() < 0.01, "{t} ms: {last:?} -> {v:?}");
+            last = v;
+        }
+        assert_eq!(last, View::WHOLE);
+    }
+
+    #[test]
+    fn the_video_never_leaves_its_frame() {
+        // The pointer runs around, into the corners; two zooms follow each
+        // other before the first has ended its way back.
+        let path = (0..1000).map(|i| {
+            let a = f64::from(i) * 0.02;
+            #[expect(clippy::cast_possible_truncation, reason = "test path")]
+            let at = |v: f64, size: f64| ((0.5 + v * 0.6).clamp(0.0, 0.999) * size) as f32;
+            (i64::from(i) * 8, at(a.cos(), 1000.0), at((a * 1.7).sin(), 500.0))
+        });
+        let t = track(path);
+        let c = camera(
+            &[
+                zoom(500, 3000, 3.0, ZoomTarget::FollowCursor),
+                zoom(3200, 6000, 1.5, ZoomTarget::Fixed { center: [0.0, 1.0] }),
+            ],
+            &t,
+        );
+        let l = layout();
+        for t in 0..9000 {
+            let z = l.with_view(&c.view(ms(t)));
+            let (a, b) = (l.content, z.content);
+            assert!(b.x <= a.x + 1e-6 && b.y <= a.y + 1e-6, "{t} ms: {b:?}");
+            assert!(b.x + b.width >= a.x + a.width - 1e-6, "{t} ms: {b:?}");
+            assert!(b.y + b.height >= a.y + a.height - 1e-6, "{t} ms: {b:?}");
+        }
+    }
+
+    #[test]
+    fn the_pointer_stays_in_view_and_small_moves_do_not_move_the_camera() {
+        // Still at the left until 2.5 s, a small move, then across in 0.8 s.
+        let at = |t: i64| match t {
+            ..2500 => 300.0,
+            2500..3000 => 300.0 + (t - 2500) as f32 * 0.1,
+            3000..3800 => 350.0 + (t - 3000) as f32 * 0.6,
+            _ => 830.0,
+        };
+        let t = track((0..600).map(|i| (i * 8, at(i * 8), 250.0)));
+        let c = camera(&[zoom(500, 6000, 2.0, ZoomTarget::FollowCursor)], &t);
+        let settled = c.view(ms(2400));
+        assert!((c.view(ms(2600)).pan[0] - settled.pan[0]).abs() < 1e-3);
+        let l = layout();
+        for t in 1400..6000 {
+            let (x, _) = l.with_view(&c.view(ms(t))).video_to_canvas(f64::from(at(t)), 250.0);
+            assert!((60.0..1140.0).contains(&x), "{t} ms: pointer at {x}");
+        }
+    }
+
+    #[test]
+    fn every_damping_settles_on_the_target() {
+        for damping in [0.05, 0.5, 1.0, 1.0001, 2.0, 4.0] {
+            for stiffness in [30.0, 180.0, 10_000.0] {
+                let mut s = Spring::at(1.0);
+                for _ in 0..120 * 60 {
+                    s.step(3.0, f64::sqrt(stiffness), damping);
+                    assert!(s.value.is_finite() && s.value < 5.0);
+                }
+                assert!((s.value - 3.0).abs() < 1e-3, "{damping} {stiffness}: {s:?}");
+            }
+        }
+    }
+}

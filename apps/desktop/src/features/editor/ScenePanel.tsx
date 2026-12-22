@@ -13,7 +13,7 @@ const kinds = [
 ] as const;
 
 /** The defaults of a new recording (`Edit::default` in br-project). */
-const defaults: Omit<Appearance, "aspect" | "cursorPack" | "cursorSize"> = {
+const defaults: Pick<Appearance, "background" | "padding" | "cornerRadius" | "shadowOpacity" | "shadowBlur"> = {
   background: { kind: "wallpaper", name: "dusk" },
   padding: 80,
   cornerRadius: 12,

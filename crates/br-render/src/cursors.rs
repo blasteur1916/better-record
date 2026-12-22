@@ -18,6 +18,9 @@ use crate::mapping::CaptureMapping;
 /// Vector cursors are drawn at most this large (canvas pixels).
 const MAX_RASTER: u32 = 512;
 
+/// About a frame: a pointer that does not move within it is still.
+const FRAME_NS: i64 = 16_000_000;
+
 /// Rasters kept before starting over (dragging the size slider makes many).
 const MAX_RASTERS: usize = 64;
 
@@ -77,8 +80,16 @@ impl CursorSet {
 
     /// The image for shape `id` in the style of `pack`, shown at
     /// `physical_to_canvas` canvas pixels per physical pixel, and its canvas
-    /// pixels per image pixel. Vector art is drawn at the size it is shown at.
-    pub fn image(&mut self, id: u16, pack: CursorPack, physical_to_canvas: f64) -> Option<(Arc<CursorImage>, f64)> {
+    /// pixels per image pixel. Vector art is drawn at the size it is shown at,
+    /// or up to a fifth larger while a camera `zoom` (included in
+    /// `physical_to_canvas`) changes it, so that one drawing serves many frames.
+    pub fn image(
+        &mut self,
+        id: u16,
+        pack: CursorPack,
+        physical_to_canvas: f64,
+        zoom: f64,
+    ) -> Option<(Arc<CursorImage>, f64)> {
         let shape = self.shapes.get(&id)?;
         let art = VectorCursor::standard(shape.kind, pack);
         if let Some(bitmap) = &shape.bitmap
@@ -92,7 +103,9 @@ impl CursorSet {
             clippy::cast_sign_loss,
             reason = "clamped to 1..=512"
         )]
-        let size = wanted.round().clamp(1.0, f64::from(MAX_RASTER)) as u32;
+        let size = (wanted / zoom * zoom_step(zoom))
+            .round()
+            .clamp(1.0, f64::from(MAX_RASTER)) as u32;
         let art = art?;
         if self.rasters.len() >= MAX_RASTERS {
             self.rasters.clear();
@@ -105,10 +118,15 @@ impl CursorSet {
     }
 }
 
+/// `zoom` rounded up to a quarter of an octave; 1.0 stays 1.0.
+fn zoom_step(zoom: f64) -> f64 {
+    ((zoom.max(1.0).log2() * 4.0 - 1e-6).ceil() / 4.0).exp2()
+}
+
 /// The cursor layer at `time`: the pointer from `track`, mapped into the
 /// video by `mapping`, placed on the canvas by `layout`, drawn in the pack of
-/// `style` and enlarged by its scale about the hotspot. `None` while hidden, outside the
-/// captured area, or of an unknown shape.
+/// `style`, smoothed and enlarged as it says. `None` while hidden or unused,
+/// outside the captured area, or of an unknown shape.
 pub fn cursor_at(
     time: MediaTime,
     track: &CursorTrack,
@@ -117,19 +135,36 @@ pub fn cursor_at(
     set: &mut CursorSet,
     style: &CursorStyle,
 ) -> Option<CursorDraw> {
-    let pointer = track.at(time)?;
+    let opacity = style.hide_when_idle_ms.map_or(1.0, |ms| {
+        track.visibility(time, MediaTime::from_nanos(i64::from(ms) * 1_000_000))
+    });
+    if opacity <= 0.0 {
+        return None;
+    }
+    let pointer = track.smoothed(time, style.smoothing)?;
     let shape = pointer.shape?;
     let video = mapping.to_video(time, pointer.x, pointer.y);
     if !video.inside {
         return None;
     }
-    let (image, scale) = set.image(shape, style.pack, video.scale * layout.scale() * style.scale)?;
+    let (image, scale) = set.image(
+        shape,
+        style.pack,
+        video.scale * layout.scale() * style.scale,
+        layout.zoom,
+    )?;
     let (x, y) = layout.video_to_canvas(video.x, video.y);
+    let still = [-FRAME_NS, FRAME_NS].into_iter().all(|d| {
+        track
+            .smoothed(MediaTime::from_nanos(time.as_nanos() + d), style.smoothing)
+            .is_some_and(|p| (p.x - pointer.x).abs() < 1e-3 && (p.y - pointer.y).abs() < 1e-3)
+    });
     Some(CursorDraw {
         image,
         x,
         y,
         scale,
-        opacity: 1.0,
+        opacity,
+        snap: still && layout.zoom <= 1.0,
     })
 }

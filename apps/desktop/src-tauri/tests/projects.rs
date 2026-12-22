@@ -17,7 +17,7 @@ use br_codec::{EncoderConfig, Submitted};
 use br_core::{DisplayId, ErrorCode, MediaTime, MonoTime, PhysicalRect, PhysicalSize, ScaleFactor};
 use br_desktop::appearance::Saver;
 use br_desktop::dto::{Appearance, ProjectStatus, SceneBackground};
-use br_desktop::{library, project, thumbnail};
+use br_desktop::{library, project, thumbnail, zooms};
 use br_engine::lock::BundleLock;
 use br_mux::{Mp4Writer, VideoSample, VideoTrackConfig};
 use br_project::input_log::{Buttons, ClockKind, Header, InputEvent, InputKind, InputLogWriter, Modifiers};
@@ -281,12 +281,30 @@ fn opening_repairs_an_interrupted_recording_and_holds_the_bundle() {
     );
     assert_eq!(loaded.events.len(), 1);
     assert_eq!(loaded.source, "Test display");
+    // It never ended normally: it gets its zooms now, and keeps them.
+    assert_eq!(loaded.edit.zooms.len(), 1);
+    assert_eq!(Bundle::open(&root).unwrap().1.edit.zooms, loaded.edit.zooms);
     project::load(&root).unwrap_err();
     drop(loaded);
 
     // Now an ordinary project, in the library too.
     assert!(!project::load(&root).unwrap().recovered);
     assert_eq!(library::list(dir.path()).unwrap()[0].status, ProjectStatus::Recovered);
+}
+
+#[test]
+fn a_finished_recording_gets_zooms_from_its_clicks_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = bundle(dir.path(), "a", RecordingStatus::Complete, 0);
+    zooms::generate(&root).unwrap();
+    let mut edit = Bundle::open(&root).unwrap().1.edit;
+    assert_eq!(edit.zooms.len(), 1);
+    assert!(edit.zooms[0].start < edit.zooms[0].end);
+
+    // Zooms the user deleted do not come back on opening.
+    edit.zooms.clear();
+    br_desktop::appearance::save_edit(&root, edit).unwrap();
+    assert!(project::load(&root).unwrap().edit.zooms.is_empty());
 }
 
 #[test]

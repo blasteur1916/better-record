@@ -4,10 +4,12 @@
 //! v0 (ADR 0009):
 //! - [`mapping`]: desktop positions (input log) to video pixels, through the
 //!   capture geometry over time and the encoder's placement.
-//! - [`cursor`]: the pointer's interpolated position and shape over time.
+//! - [`cursor`]: the pointer's position (raw or smoothed) and shape over time.
 //! - [`cursor_art`] and [`cursors`]: vector re-drawings of standard cursors,
 //!   captured bitmaps for the others, premultiplied in linear light.
 //! - [`layout`]: the video on the canvas (padding, corner radius, shadow).
+//! - [`camera`] and [`autozoom`]: zooms simulated by springs, and where to
+//!   put them (ADR 0012).
 //! - [`wallpapers`]: the pictures that come with the app.
 //! - [`compositor`]: background, analytic shadow, rounded video and
 //!   cursor, on any sRGB target (off-screen texture or swapchain).
@@ -17,6 +19,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod autozoom;
+pub mod camera;
 pub mod compositor;
 pub mod cursor;
 pub mod cursor_art;

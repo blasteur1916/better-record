@@ -131,7 +131,13 @@ fn monitor(active: &Mutex<Option<Active>>, stop: &AtomicBool, app: &AppHandle) {
 fn finish(active: Active, app: &AppHandle) -> RecordingFinished {
     let bundle = active.bundle.display().to_string();
     let event = match active.session.stop() {
-        Ok(summary) => finished(bundle, &summary),
+        Ok(summary) => {
+            // The recording itself is complete: without zooms it still opens.
+            if let Err(e) = crate::zooms::generate(&active.bundle) {
+                tracing::warn!("no automatic zooms: {e}");
+            }
+            finished(bundle, &summary)
+        }
         Err(e) => {
             tracing::error!("recording ended with an error: {e}");
             RecordingFinished {

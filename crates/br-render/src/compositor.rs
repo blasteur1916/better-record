@@ -26,6 +26,9 @@ pub struct CursorDraw {
     /// Canvas pixels per image pixel.
     pub scale: f64,
     pub opacity: f32,
+    /// Drawn 1:1, put it on whole pixels: sharper, but a moving cursor would
+    /// advance in steps.
+    pub snap: bool,
 }
 
 /// Where the canvas goes in the render target, in target pixels.
@@ -347,9 +350,8 @@ impl Compositor {
                     cursor.x - image.hotspot[0] * cursor.scale,
                     cursor.y - image.hotspot[1] * cursor.scale,
                 );
-                if (cursor.scale - 1.0).abs() < 1e-9 {
-                    // Drawn 1:1: on whole pixels, so the bitmap stays sharp
-                    // (the hotspot moves by at most half a pixel).
+                if cursor.snap && (cursor.scale - 1.0).abs() < 1e-9 {
+                    // The hotspot moves by at most half a pixel.
                     (x, y) = (x.round(), y.round());
                 }
                 queue.write_buffer(

@@ -68,6 +68,10 @@ same_variants!(
     Graphite, Snow, Bubble, Cloud, Iris, Sunset, Ocean, Mint, Candy, Gold, Glass, Neon, System
 );
 
+/// How long the pointer must be unused before it is hidden, when a project
+/// does not say.
+const HIDE_AFTER_MS: u32 = 2000;
+
 /// Side of the design box of the sample cursors, in pixels.
 const SAMPLE_SIZE: u32 = 64;
 
@@ -143,6 +147,8 @@ impl Appearance {
                 reason = "clamped to the schema's range"
             )]
             cursor_size: (edit.cursor.scale * 100.0).round().clamp(25.0, 800.0) as u32,
+            cursor_smoothing: per_mille(edit.cursor.smoothing).div_ceil(10),
+            cursor_auto_hide: edit.cursor.hide_when_idle_ms.is_some(),
         }
     }
 
@@ -185,6 +191,9 @@ impl Appearance {
         if !(25..=800).contains(&self.cursor_size) {
             return Err(invalid("the cursor size is out of range"));
         }
+        if self.cursor_smoothing > 100 {
+            return Err(invalid("the cursor smoothing is out of range"));
+        }
 
         let aspect = Aspect::from(self.aspect);
         if aspect != edit.canvas.aspect {
@@ -203,6 +212,10 @@ impl Appearance {
         edit.canvas.frame.shadow.sigma = sigma;
         edit.cursor.pack = self.cursor_pack.into();
         edit.cursor.scale = f64::from(self.cursor_size) / 100.0;
+        edit.cursor.smoothing = f64::from(self.cursor_smoothing) / 100.0;
+        edit.cursor.hide_when_idle_ms = self
+            .cursor_auto_hide
+            .then(|| edit.cursor.hide_when_idle_ms.unwrap_or(HIDE_AFTER_MS));
         Ok(())
     }
 }
@@ -353,6 +366,8 @@ mod tests {
                 shadow_blur: value.min(500),
                 cursor_pack: CursorPackName::Neon,
                 cursor_size: size,
+                cursor_smoothing: value.min(100),
+                cursor_auto_hide: value == 0,
             };
             appearance.apply(&mut project.edit, VIDEO).unwrap();
             project.validate().unwrap();

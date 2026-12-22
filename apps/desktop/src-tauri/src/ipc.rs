@@ -26,6 +26,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::open_project,
             commands::close_project,
             commands::set_appearance,
+            commands::set_zooms,
+            commands::suggest_zooms,
             commands::scene_assets,
             commands::project_filmstrip,
             commands::player_play,

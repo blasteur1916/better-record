@@ -11,7 +11,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::appearance::Saver;
 use crate::dto::{
     Appearance, Filmstrip, Library, PlayerState, ProjectInfo, RecordingFinished, RecordingStarted, SceneAssets,
-    SourceRef, Sources, ViewportLayout,
+    SourceRef, Sources, ViewportLayout, ZoomBlock,
 };
 use crate::error::AppError;
 use crate::recording::Recorder;
@@ -123,6 +123,22 @@ pub fn close_project(app: AppHandle) {
 pub fn set_appearance(app: AppHandle, appearance: Appearance) -> Result<(), AppError> {
     let (root, edit) = app.state::<Viewport>().shared().set_appearance(&appearance)?;
     app.state::<Saver>().save(root, edit)
+}
+
+/// Replaces the zooms of the open project (in time order); saved like the
+/// scene.
+#[tauri::command]
+pub fn set_zooms(app: AppHandle, zooms: Vec<ZoomBlock>) -> Result<(), AppError> {
+    let (root, edit) = app.state::<Viewport>().shared().set_zooms(&zooms)?;
+    app.state::<Saver>().save(root, edit)
+}
+
+/// Makes zooms from the clicks again, keeping the user's own.
+#[tauri::command]
+pub fn suggest_zooms(app: AppHandle) -> Result<Vec<ZoomBlock>, AppError> {
+    let (root, edit, zooms) = app.state::<Viewport>().shared().suggest_zooms()?;
+    app.state::<Saver>().save(root, edit)?;
+    Ok(zooms)
 }
 
 /// The wallpapers and cursors to choose from.

@@ -37,6 +37,13 @@ export const commands = {
 	 * shortly after the last change.
 	 */
 	setAppearance: (appearance: Appearance, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_appearance", { appearance }, options)),
+	/**
+	 * Replaces the zooms of the open project (in time order); saved like the
+	 * scene.
+	 */
+	setZooms: (zooms: ZoomBlock[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_zooms", { zooms }, options)),
+	/** Makes zooms from the clicks again, keeping the user's own. */
+	suggestZooms: (options?: InvokeOptions) => typedError<ZoomBlock[], AppError>(__TAURI_INVOKE("suggest_zooms", undefined, options)),
 	/** The wallpapers and cursors to choose from. */
 	sceneAssets: (options?: InvokeOptions) => typedError<SceneAssets, AppError>(__TAURI_INVOKE("scene_assets", undefined, options)),
 	/** Frames of the open project for the timeline (cached after the first call). */
@@ -123,6 +130,10 @@ export type Appearance = {
 	cursorPack: CursorPackName,
 	/**  Percent of the system cursor's size, 25 to 800. */
 	cursorSize: number,
+	/**  Percent, 0 (the recorded path) to 100. */
+	cursorSmoothing: number,
+	/**  Hide the cursor while it is not used. */
+	cursorAutoHide: boolean,
 };
 
 /**  `CursorPack` of `project.json`. */
@@ -206,6 +217,7 @@ export type ProjectInfo = {
 	recovered: boolean,
 	hardwareDecoding: boolean,
 	events: TimelineEvent[],
+	zooms: ZoomBlock[],
 	appearance: Appearance,
 };
 
@@ -379,6 +391,26 @@ export type WindowSource_Serialize = {
 	width: number,
 	height: number,
 };
+
+/**  A zoom on the timeline. */
+export type ZoomBlock = {
+	/**  A UUID; the page makes one for a new zoom. */
+	id: string,
+	startMs: number,
+	endMs: number,
+	/**  Percent, 110 to 500. */
+	scale: number,
+	focus: ZoomFocus,
+	/**  Made from the clicks, and replaced when they are used again. */
+	auto: boolean,
+};
+
+/**  Where a zoom looks. */
+export type ZoomFocus = 
+/**  It follows the pointer. */
+{ kind: "cursor" } | 
+/**  Thousandths of the picture, from its top left. */
+{ kind: "point"; x: number; y: number };
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

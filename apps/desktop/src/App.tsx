@@ -98,6 +98,8 @@ export function App() {
             },
           ]}
           onAppearance={project.setAppearance}
+          onZooms={project.setZooms}
+          onSuggestZooms={project.suggestZooms}
           onBack={back}
           onNewRecording={() => {
             back();

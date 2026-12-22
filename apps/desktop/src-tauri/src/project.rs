@@ -2,12 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use br_core::{ErrorCode, MediaTime};
+use br_core::{ErrorCode, MediaTime, PhysicalSize};
 use br_engine::lock::BundleLock;
 use br_project::input_log::{InputEvent, InputLog};
 use br_project::schema::{CaptureGeometry, CaptureSource, Edit, RecordingStatus};
 use br_project::tracks::{CursorIndex, GeometryTrack};
-use br_project::{Bundle, BundlePath};
+use br_project::{Bundle, BundlePath, SegmentId};
 use serde::de::DeserializeOwned;
 
 use crate::dto::SourceKind;
@@ -20,7 +20,10 @@ pub struct LoadedProject {
     pub root: PathBuf,
     pub title: String,
     pub edit: Edit,
+    pub segment: SegmentId,
     pub video: PathBuf,
+    /// As the project file gives it.
+    pub video_size: PhysicalSize,
     /// The segment's duration (0 when unknown: the video's end is used).
     pub duration: MediaTime,
     pub initial_geometry: CaptureGeometry,
@@ -77,7 +80,7 @@ pub fn load(path: &Path) -> Result<LoadedProject, AppError> {
             SourceKind::Window,
         ),
     };
-    Ok(LoadedProject {
+    let mut loaded = LoadedProject {
         title: crate::library::title_of(&root),
         created_at: project
             .created_at
@@ -86,7 +89,9 @@ pub fn load(path: &Path) -> Result<LoadedProject, AppError> {
         source,
         source_kind,
         fps: segment.screen.nominal_fps,
+        segment: segment.id,
         video: bundle.resolve(&segment.screen.path),
+        video_size: crate::zooms::video_size(&segment.screen),
         duration: segment.duration.unwrap_or(MediaTime::ZERO),
         initial_geometry: segment.initial_geometry,
         geometry: read_json(&bundle, &segment.input.geometry),
@@ -96,7 +101,13 @@ pub fn load(path: &Path) -> Result<LoadedProject, AppError> {
         recovered,
         root,
         lock,
-    })
+    };
+    // A recording that ended normally got its zooms then.
+    if recovered && loaded.edit.zooms.is_empty() {
+        crate::zooms::first_zooms(&mut loaded);
+        crate::appearance::save_edit(&loaded.root, loaded.edit.clone())?;
+    }
+    Ok(loaded)
 }
 
 /// A side file of the segment; missing or unreadable means empty (a short

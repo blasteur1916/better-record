@@ -79,6 +79,12 @@ const glyphs = {
   square: solid(box(3.6, 3.6, 16.8, 16.8, 4.6)),
   tall: solid(box(6, 1.8, 12, 20.4, 4)),
   search: lens,
+  zoomIn: (
+    <>
+      {lens}
+      {line("M8.3 10.5h4.4M10.5 8.3v4.4", 2.2)}
+    </>
+  ),
   zoomOut: (
     <>
       {lens}

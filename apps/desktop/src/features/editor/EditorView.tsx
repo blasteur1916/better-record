@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { call, commands, describe, type Appearance, type ProjectInfo } from "../../ipc";
+import { call, commands, describe, type Appearance, type ProjectInfo, type ZoomBlock } from "../../ipc";
 import { Button, Callout, Icon, IconButton, Logo, ToolRail } from "../../ui";
+import { addZoom, ARRIVAL_MS } from "../../lib/zooms";
 import { Titlebar } from "../shell/Titlebar";
 import { CanvasBar } from "./CanvasBar";
 import { CursorPanel } from "./CursorPanel";
@@ -12,12 +13,15 @@ import { ScenePanel } from "./ScenePanel";
 import { Timeline } from "./Timeline";
 import { Transport } from "./Transport";
 import type { Player } from "./usePlayer";
+import { useFilmstrip } from "./useFilmstrip";
 import { useSceneAssets } from "./useSceneAssets";
+import { ZoomPanel } from "./ZoomPanel";
 
-type Tool = "scene" | "cursor" | "events" | "details";
+type Tool = "scene" | "zoom" | "cursor" | "events" | "details";
 
 const tools = [
   { value: "scene", label: "Scene", icon: "scene" },
+  { value: "zoom", label: "Zoom", icon: "zoomIn" },
   { value: "cursor", label: "Cursor", icon: "click" },
   { value: "events", label: "Events", icon: "events" },
   { value: "details", label: "Details", icon: "info" },
@@ -30,6 +34,8 @@ type Props = {
   player: Player;
   notices: { error: string | null; onDismiss: () => void }[];
   onAppearance: (appearance: Appearance) => void;
+  onZooms: (zooms: ZoomBlock[]) => void;
+  onSuggestZooms: () => void;
   onBack: () => void;
   onNewRecording: () => void;
   onError: (message: string) => void;
@@ -40,10 +46,24 @@ type Props = {
  * transport under it, the timeline along the bottom. Nothing of the page is
  * ever drawn over the preview.
  */
-export function EditorView({ project, opening, title, player, notices, onAppearance, onBack, onNewRecording, onError }: Props) {
+export function EditorView({
+  project,
+  opening,
+  title,
+  player,
+  notices,
+  onAppearance,
+  onZooms,
+  onSuggestZooms,
+  onBack,
+  onNewRecording,
+  onError,
+}: Props) {
   const [tool, setTool] = useState<Tool>("scene");
   const [zoom, setZoom] = useState(1);
+  const [selected, setSelected] = useState<string | null>(null);
   const assets = useSceneAssets(onError);
+  const strip = useFilmstrip(project?.path ?? null);
   const ready = project !== null && !opening;
   const reveal = () => {
     if (project) call(commands.revealInFolder(project.path)).catch((e: unknown) => {
@@ -51,8 +71,50 @@ export function EditorView({ project, opening, title, player, notices, onAppeara
     });
   };
 
+  const { toggle, seek } = player;
+  const { timeMs, playing } = player.state;
+  // Selecting a zoom opens its settings, and shows it.
+  const select = (id: string | null) => {
+    setSelected(id);
+    const zoom = project?.zooms.find((z) => z.id === id);
+    if (!zoom) return;
+    setTool("zoom");
+    if (!playing && (timeMs < zoom.startMs || timeMs >= zoom.endMs)) seek(Math.min(zoom.startMs + ARRIVAL_MS, zoom.endMs - 1));
+  };
+  const removeZoom = (id: string) => {
+    setSelected(null);
+    if (project) onZooms(project.zooms.filter((z) => z.id !== id));
+  };
+  const added = project && ready ? addZoom(project.zooms, "", timeMs, project.durationMs) : null;
+  const add =
+    added &&
+    (() => {
+      const id = crypto.randomUUID();
+      onZooms(added.map((z) => (z.id === "" ? { ...z, id } : z)));
+      setSelected(id);
+    });
+
+  // Delete removes the selected zoom, outside text fields.
+  const remove = useRef(removeZoom);
+  useEffect(() => {
+    remove.current = removeZoom;
+  });
+  useEffect(() => {
+    if (selected === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input:not([type=range]), textarea, [contenteditable=true]")) return;
+      e.preventDefault();
+      remove.current(selected);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [selected]);
+
   // Space plays and pauses, outside text fields and controls.
-  const { toggle } = player;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Space" || e.repeat || !ready) return;
@@ -114,6 +176,17 @@ export function EditorView({ project, opening, title, player, notices, onAppeara
           {project &&
             (tool === "scene" ? (
               <ScenePanel appearance={project.appearance} wallpapers={assets?.wallpapers ?? []} onChange={onAppearance} />
+            ) : tool === "zoom" ? (
+              <ZoomPanel
+                project={project}
+                strip={strip}
+                selected={selected}
+                onSelect={select}
+                onChange={onZooms}
+                onAdd={add}
+                onRemove={removeZoom}
+                onSuggest={onSuggestZooms}
+              />
             ) : tool === "cursor" ? (
               <CursorPanel appearance={project.appearance} cursors={assets?.cursors ?? []} onChange={onAppearance} />
             ) : tool === "details" ? (
@@ -137,7 +210,18 @@ export function EditorView({ project, opening, title, player, notices, onAppeara
         </div>
       </div>
 
-      {project && <Timeline project={project} player={player} enabled={ready} zoom={zoom} />}
+      {project && (
+        <Timeline
+          project={project}
+          strip={strip}
+          player={player}
+          enabled={ready}
+          zoom={zoom}
+          selected={selected}
+          onSelect={select}
+          onZooms={onZooms}
+        />
+      )}
     </div>
   );
 }

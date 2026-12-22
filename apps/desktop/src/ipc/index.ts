@@ -27,6 +27,7 @@ export type {
   Sources,
   TimelineEvent,
   WindowSource,
+  ZoomBlock,
 } from "./bindings";
 
 type CommandResult<T> = { status: "ok"; data: T } | { status: "error"; error: AppError };

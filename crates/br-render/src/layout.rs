@@ -3,6 +3,8 @@
 use br_core::PhysicalSize;
 use br_project::schema::Frame;
 
+use crate::camera::View;
+
 /// A rectangle in canvas pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
@@ -23,6 +25,8 @@ pub struct Layout {
     pub shadow_sigma: f64,
     pub shadow_offset_y: f64,
     pub shadow_opacity: f64,
+    /// How much a camera enlarged the video (1.0: as laid out).
+    pub zoom: f64,
 }
 
 impl Layout {
@@ -49,6 +53,31 @@ impl Layout {
             shadow_sigma: frame.shadow.sigma.max(0.0) * short,
             shadow_offset_y: frame.shadow.offset_y * short,
             shadow_opacity: frame.shadow.opacity.clamp(0.0, 1.0),
+            zoom: 1.0,
+        }
+    }
+
+    /// The same layout seen through a camera: the video, its corners and its
+    /// shadow are enlarged and moved, the background stays.
+    #[must_use]
+    pub fn with_view(&self, view: &View) -> Self {
+        let zoom = view.scale;
+        let c = &self.content;
+        let (width, height) = (c.width * zoom, c.height * zoom);
+        // From the left edges aligned (pan -1) to the right ones (pan 1).
+        let along = |start: f64, grown: f64, pan: f64| start - grown * (pan + 1.0) / 2.0;
+        Self {
+            content: Rect {
+                x: along(c.x, width - c.width, view.pan[0]),
+                y: along(c.y, height - c.height, view.pan[1]),
+                width,
+                height,
+            },
+            corner_radius: self.corner_radius * zoom,
+            shadow_sigma: self.shadow_sigma * zoom,
+            shadow_offset_y: self.shadow_offset_y * zoom,
+            zoom: self.zoom * zoom,
+            ..*self
         }
     }
 

@@ -31,7 +31,7 @@ source was not opened, and no code, asset, preset or text comes from it.
 
 2. **Only real controls.** The Scene panel changes what the project schema
    already describes and the renderer already draws: canvas shape, background,
-   padding, corners, shadow, cursor size and pack. Cursor smoothing, motion blur, zooms and
+   padding, corners, shadow, cursor size and pack. Motion blur, click effects and
    tilt exist in the schema but are not rendered yet, so they have no
    control.
 

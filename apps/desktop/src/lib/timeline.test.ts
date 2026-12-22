@@ -1,31 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { moments, nextEvent, previousEvent, stripTiles } from "./timeline";
-
-describe("moments", () => {
-  const at = (...times: number[]) => times.map((timeMs) => ({ timeMs }));
-  const spans = (times: number[], duration: number, min: number) =>
-    moments(at(...times), duration, min).map((m) => [m.startMs, m.endMs, m.events.length]);
-
-  it("joins events close together and separates the others", () => {
-    expect(spans([1000, 1500, 6000], 10_000, 0)).toEqual([
-      [700, 2200, 2],
-      [5700, 6700, 1],
-    ]);
-    expect(spans([], 10_000, 500)).toEqual([]);
-  });
-  it("keeps blocks inside the recording, wide enough and apart", () => {
-    expect(spans([0, 9900], 10_000, 2000)).toEqual([
-      [0, 2000, 1],
-      [8000, 10_000, 1],
-    ]);
-    expect(spans([100, 400], 500, 2000)).toEqual([[0, 500, 2]]);
-    const many = moments(at(...Array.from({ length: 50 }, (_, i) => i * 1700)), 90_000, 3000);
-    many.slice(1).forEach((m, i) => {
-      expect(m.startMs).toBeGreaterThan(many[i]?.endMs ?? Infinity);
-    });
-  });
-});
+import { nextEvent, previousEvent, stripTiles } from "./timeline";
 
 describe("stripTiles", () => {
   it("picks the frame nearest to each tile's middle", () => {

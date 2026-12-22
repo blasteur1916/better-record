@@ -1,5 +1,5 @@
 import type { Appearance, SceneAssets } from "../../ipc";
-import { Button, cn, Icon, Panel, Slider } from "../../ui";
+import { Button, cn, Icon, Panel, Slider, Toggle } from "../../ui";
 
 type Props = {
   appearance: Appearance;
@@ -8,11 +8,11 @@ type Props = {
 };
 
 /** The defaults of a new recording (`CursorStyle::default` in br-project). */
-const defaults = { cursorPack: "graphite", cursorSize: 140 } as const;
+const defaults = { cursorPack: "graphite", cursorSize: 140, cursorSmoothing: 65, cursorAutoHide: true } as const;
 
-/** How the recorded pointer is drawn: its style and its size. */
+/** How the recorded pointer is drawn: its movement and its style. */
 export function CursorPanel({ appearance, cursors, onChange }: Props) {
-  const { cursorPack, cursorSize } = appearance;
+  const { cursorPack, cursorSize, cursorSmoothing, cursorAutoHide } = appearance;
   const choose = (pack: Appearance["cursorPack"]) => {
     onChange({ ...appearance, cursorPack: pack });
   };
@@ -24,7 +24,12 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
         <Button
           variant="ghost"
           size="sm"
-          disabled={cursorPack === defaults.cursorPack && cursorSize === defaults.cursorSize}
+          disabled={
+            cursorPack === defaults.cursorPack &&
+            cursorSize === defaults.cursorSize &&
+            cursorSmoothing === defaults.cursorSmoothing &&
+            cursorAutoHide === defaults.cursorAutoHide
+          }
           onClick={() => {
             onChange({ ...appearance, ...defaults });
           }}
@@ -45,6 +50,26 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
             onChange({ ...appearance, cursorSize: size });
           }}
         />
+        <Slider
+          label="Smoothing"
+          value={cursorSmoothing}
+          max={100}
+          step={5}
+          display={cursorSmoothing === 0 ? "Off" : `${cursorSmoothing.toString()}%`}
+          onChange={(smoothing) => {
+            onChange({ ...appearance, cursorSmoothing: smoothing });
+          }}
+        />
+        <div className="flex items-center justify-between text-xs font-medium text-fg">
+          Hide when not used
+          <Toggle
+            label="Hide when not used"
+            checked={cursorAutoHide}
+            onChange={(hide) => {
+              onChange({ ...appearance, cursorAutoHide: hide });
+            }}
+          />
+        </div>
         <div role="radiogroup" aria-label="Cursor style" className="grid grid-cols-2 gap-2.5">
           {cursors.map((c) => (
             <Tile

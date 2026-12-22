@@ -160,7 +160,33 @@ pub struct ProjectInfo {
     pub recovered: bool,
     pub hardware_decoding: bool,
     pub events: Vec<TimelineEvent>,
+    pub zooms: Vec<ZoomBlock>,
     pub appearance: Appearance,
+}
+
+/// A zoom on the timeline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ZoomBlock {
+    /// A UUID; the page makes one for a new zoom.
+    pub id: String,
+    pub start_ms: u32,
+    pub end_ms: u32,
+    /// Percent, 110 to 500.
+    pub scale: u32,
+    pub focus: ZoomFocus,
+    /// Made from the clicks, and replaced when they are used again.
+    pub auto: bool,
+}
+
+/// Where a zoom looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ZoomFocus {
+    /// It follows the pointer.
+    Cursor,
+    /// Thousandths of the picture, from its top left.
+    Point { x: u32, y: u32 },
 }
 
 /// The scene around the recording. Lengths are thousandths of the canvas's
@@ -181,6 +207,10 @@ pub struct Appearance {
     pub cursor_pack: CursorPackName,
     /// Percent of the system cursor's size, 25 to 800.
     pub cursor_size: u32,
+    /// Percent, 0 (the recorded path) to 100.
+    pub cursor_smoothing: u32,
+    /// Hide the cursor while it is not used.
+    pub cursor_auto_hide: bool,
 }
 
 /// The canvas's shape.

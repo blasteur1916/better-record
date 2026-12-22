@@ -325,7 +325,8 @@ pub struct SpringParams {
 impl Default for SpringParams {
     fn default() -> Self {
         Self {
-            stiffness: 180.0,
+            // Settled after about 0.75 s: calm, and there before the click.
+            stiffness: 80.0,
             damping_ratio: 1.0,
             pan_stiffness_ratio: 0.78,
         }
