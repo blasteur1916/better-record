@@ -62,6 +62,7 @@ fn segment(id: SegmentId) -> Segment {
             cursors: path(&format!("{id}/cursors/index.json")),
             geometry: path(&format!("{id}/geometry.json")),
         },
+        webcam: None,
         audio: AudioTracks::default(),
     }
 }

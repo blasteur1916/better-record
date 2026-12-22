@@ -52,6 +52,9 @@ pub struct Segment {
     /// window moved or resized) are in the input track's geometry file.
     pub initial_geometry: CaptureGeometry,
     pub screen: VideoTrack,
+    /// On the same clock as the screen, which it may start after or end before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub webcam: Option<VideoTrack>,
     pub input: InputTrack,
     /// Empty for a recording made without sound.
     #[serde(default, skip_serializing_if = "AudioTracks::is_empty")]
@@ -190,10 +193,72 @@ pub struct Edit {
     #[serde(default)]
     pub shortcuts: ShortcutStyle,
     #[serde(default)]
+    pub webcam: WebcamStyle,
+    #[serde(default)]
     pub camera: CameraStyle,
     pub cursor: CursorStyle,
     #[serde(default)]
     pub audio: AudioStyle,
+}
+
+/// Where the webcam is. In a corner, except during `layouts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WebcamStyle {
+    pub show: bool,
+    pub corner: Corner,
+    /// Side of the picture in the corner, in parts of the canvas's shorter side.
+    pub size: f64,
+    /// Its corners: 0.0 (square) to 1.0 (a circle).
+    pub roundness: f64,
+    /// Like in a mirror, as people are used to see themselves.
+    pub mirror: bool,
+    /// They follow each other without overlapping.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<WebcamSpan>,
+}
+
+impl Default for WebcamStyle {
+    fn default() -> Self {
+        Self {
+            show: true,
+            corner: Corner::BottomRight,
+            size: 0.28,
+            roundness: 0.5,
+            mirror: true,
+            layouts: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Corner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// A time during which the webcam is elsewhere than in its corner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WebcamSpan {
+    pub id: ItemId,
+    pub segment: SegmentId,
+    #[serde(rename = "start_ns")]
+    pub start: MediaTime,
+    #[serde(rename = "end_ns")]
+    pub end: MediaTime,
+    pub layout: WebcamLayout,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebcamLayout {
+    /// It fills the canvas.
+    Full,
+    /// Beside the screen (under it on a tall canvas).
+    Split,
+    Hidden,
 }
 
 /// How the recorded sounds are mixed.
@@ -802,6 +867,15 @@ impl Project {
                 "the area is outside the recording",
             );
             v.range(blur.strength, 0.0, 1.0, &format!("{at}.strength"));
+        }
+
+        let w = &self.edit.webcam;
+        v.range(w.size, 0.05, 0.9, "edit.webcam.size");
+        v.range(w.roundness, 0.0, 1.0, "edit.webcam.roundness");
+        for (i, span) in w.layouts.iter().enumerate() {
+            let at = format!("edit.webcam.layouts[{i}]");
+            v.check(ids.insert(span.id), &at, "duplicate id");
+            self.check_span(v, &at, span.segment, span.start, span.end);
         }
 
         let c = &self.edit.cursor;

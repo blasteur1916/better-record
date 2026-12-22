@@ -52,6 +52,7 @@ fn sample_project() -> Project {
             cursors: path("seg_000/cursors/index.json"),
             geometry: path("seg_000/geometry.json"),
         },
+        webcam: None,
         audio: AudioTracks {
             system: Some(AudioTrack {
                 path: path("seg_000/system.wav"),

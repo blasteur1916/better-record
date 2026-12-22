@@ -171,6 +171,102 @@ impl Layout {
         }
     }
 
+    /// A video that fills `rect`, cut around its middle. `mirror` swaps its
+    /// left and right: its crop then has a negative width.
+    pub fn filled(canvas: PhysicalSize, video: PhysicalSize, rect: Rect, corner_radius: f64, mirror: bool) -> Self {
+        let short = f64::from(canvas.width.min(canvas.height));
+        let shape = rect.width.max(1e-6) / rect.height.max(1e-6);
+        let own = f64::from(video.width.max(1)) / f64::from(video.height.max(1));
+        let (w, h) = ((shape / own).min(1.0), (own / shape).min(1.0));
+        let (x, width) = if mirror {
+            ((1.0 + w) / 2.0, -w)
+        } else {
+            ((1.0 - w) / 2.0, w)
+        };
+        Self {
+            canvas,
+            video,
+            corner_radius: corner_radius.min(rect.width.min(rect.height) / 2.0),
+            content: rect,
+            crop: Rect {
+                x,
+                y: (1.0 - h) / 2.0,
+                width,
+                height: h,
+            },
+            shadow_sigma: 0.018 * short,
+            shadow_offset_y: 0.008 * short,
+            shadow_opacity: 0.35,
+            zoom: 1.0,
+            tilt: [0.0; 2],
+            max_tilt: 0.0,
+        }
+    }
+
+    /// The same view in `area` instead of the canvas: what the camera shows
+    /// is cut to it, instead of going over the rest. `fill` cuts the video to
+    /// the area's shape; otherwise all of its height and width fit.
+    #[must_use]
+    pub fn in_area(&self, area: Rect, view: &View, fill: bool, frame: &Frame) -> Self {
+        let (vw, vh) = (f64::from(self.video.width.max(1)), f64::from(self.video.height.max(1)));
+        let part = [area.width / vw, area.height / vh];
+        let scale = if fill {
+            part[0].max(part[1])
+        } else {
+            part[0].min(part[1])
+        };
+        let (width, height) = ((vw * scale).min(area.width), (vh * scale).min(area.height));
+        let zoom = view.scale.max(1.0);
+        // What is seen in the middle of `self`, then through the camera.
+        let along = |start: f64, length: f64, pan: f64, seen: f64| {
+            let middle = start + length * (0.5 + pan * (1.0 - 1.0 / zoom) / 2.0);
+            (middle - seen / 2.0).clamp(0.0, 1.0 - seen)
+        };
+        let seen = [width / (vw * scale) / zoom, height / (vh * scale) / zoom];
+        let short = f64::from(self.canvas.width.min(self.canvas.height));
+        Self {
+            content: Rect {
+                x: area.x + (area.width - width) / 2.0,
+                y: area.y + (area.height - height) / 2.0,
+                width,
+                height,
+            },
+            crop: Rect {
+                x: along(self.crop.x, self.crop.width, view.pan[0], seen[0]),
+                y: along(self.crop.y, self.crop.height, view.pan[1], seen[1]),
+                width: seen[0],
+                height: seen[1],
+            },
+            corner_radius: (frame.corner_radius.max(0.0) * short).min(width.min(height) / 2.0),
+            zoom,
+            tilt: [0.0; 2],
+            ..*self
+        }
+    }
+
+    /// On the way from this layout (`share` 0) to `other` (1).
+    #[must_use]
+    pub fn towards(&self, other: &Self, share: f64) -> Self {
+        let mix = |a: f64, b: f64| a + (b - a) * share;
+        let rect = |a: &Rect, b: &Rect| Rect {
+            x: mix(a.x, b.x),
+            y: mix(a.y, b.y),
+            width: mix(a.width, b.width),
+            height: mix(a.height, b.height),
+        };
+        Self {
+            content: rect(&self.content, &other.content),
+            crop: rect(&self.crop, &other.crop),
+            corner_radius: mix(self.corner_radius, other.corner_radius),
+            shadow_sigma: mix(self.shadow_sigma, other.shadow_sigma),
+            shadow_offset_y: mix(self.shadow_offset_y, other.shadow_offset_y),
+            shadow_opacity: mix(self.shadow_opacity, other.shadow_opacity),
+            zoom: mix(self.zoom, other.zoom),
+            tilt: std::array::from_fn(|i| mix(self.tilt[i], other.tilt[i])),
+            ..*self
+        }
+    }
+
     /// The width and height [`cover`](Self::cover) shows, in fractions of the
     /// video.
     pub fn cover_part(canvas: PhysicalSize, video: PhysicalSize, frame: &Frame) -> [f64; 2] {
@@ -229,7 +325,7 @@ impl Layout {
 
     /// Canvas pixels per video pixel.
     pub fn scale(&self) -> f64 {
-        self.content.width / (f64::from(self.video.width.max(1)) * self.crop.width)
+        self.content.width / (f64::from(self.video.width.max(1)) * self.crop.width.abs())
     }
 
     /// A video position (encoded pixels, continuous) on the canvas.

@@ -111,6 +111,7 @@ export function App() {
           onClips={project.setClips}
           onSound={project.setSound}
           onBlurs={project.setBlurs}
+          onWebcam={project.setWebcam}
           onUndo={project.undo}
           onRedo={project.redo}
           onBack={back}

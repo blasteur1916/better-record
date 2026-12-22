@@ -51,6 +51,7 @@ impl Recorder {
         app: &AppHandle,
         source: &SourceRef,
         sound: &SoundSources,
+        webcam: Option<String>,
     ) -> Result<RecordingStarted, AppError> {
         let mut active = lock(&self.active);
         if active.is_some() {
@@ -62,6 +63,7 @@ impl Recorder {
             target: crate::sources::target(source)?,
             fps: FPS,
             encoder: EncoderPreference::HardwareFirst,
+            webcam,
             sound: SoundConfig {
                 system: sound.system,
                 microphone: match &sound.microphone {
@@ -125,6 +127,7 @@ fn monitor(active: &Mutex<Option<Active>>, stop: &AtomicBool, app: &AppHandle) {
                 frames: u32::try_from(p.frames).unwrap_or(u32::MAX),
                 source_lost: p.source_lost,
                 microphone_lost: p.microphone_lost,
+                webcam_lost: p.webcam_lost,
             };
             if let Err(e) = event.emit(app) {
                 tracing::warn!("could not send recording progress: {e}");

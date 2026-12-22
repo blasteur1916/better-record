@@ -129,6 +129,32 @@ impl VideoPlayback {
             .ok_or_else(|| EngineError::Internal("no video pipeline after rendering".into()))
     }
 
+    /// [`frame_at`](Self::frame_at) as linear light, for the compositor; `None`
+    /// while this playback is on another device than `gpu` (one of them was
+    /// lost: it is rebuilt by the next call).
+    pub fn linear_view_at(
+        &mut self,
+        time: MediaTime,
+        gpu: &Arc<GpuContext>,
+    ) -> Result<Option<wgpu::TextureView>, EngineError> {
+        let view = self.frame_at(time)?.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(OUTPUT_FORMAT.add_srgb_suffix()),
+            ..Default::default()
+        });
+        let same = self.gpu().is_some_and(|g| Arc::ptr_eq(g, gpu));
+        if !same {
+            self.retire_pipeline();
+        }
+        Ok(same.then_some(view))
+    }
+
+    /// Lets go of a lost device, so that another can be made.
+    pub fn release_lost(&mut self) {
+        if self.gpu().is_some_and(|g| g.is_lost()) {
+            self.retire_pipeline();
+        }
+    }
+
     fn retire_pipeline(&mut self) {
         if let Some(p) = self.pipeline.take() {
             let reader = p.reader.stats();

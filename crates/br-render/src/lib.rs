@@ -39,6 +39,7 @@ pub mod recording;
 pub mod reframe;
 pub mod typing;
 pub mod wallpapers;
+pub mod webcam;
 
 use br_core::ErrorCode;
 

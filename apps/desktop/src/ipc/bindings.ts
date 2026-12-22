@@ -11,11 +11,13 @@ export const commands = {
 	listSources: (options?: InvokeOptions) => typedError<Sources_Serialize, AppError>(__TAURI_INVOKE("list_sources", undefined, options)),
 	/** The microphones plugged in, the default one first. */
 	listMicrophones: (options?: InvokeOptions) => typedError<MicrophoneSource[], AppError>(__TAURI_INVOKE("list_microphones", undefined, options)),
+	/** The webcams plugged in. Does not turn them on. */
+	listWebcams: (options?: InvokeOptions) => typedError<WebcamSource[], AppError>(__TAURI_INVOKE("list_webcams", undefined, options)),
 	/**
 	 * Starts recording `source` into a new bundle in the user's Videos folder,
 	 * after a countdown if asked. `None` when that was cancelled.
 	 */
-	startRecording: (source: SourceRef, sound: SoundSources, countdown: boolean, options?: InvokeOptions) => typedError<RecordingStarted | null, AppError>(__TAURI_INVOKE("start_recording", { source, sound, countdown }, options)),
+	startRecording: (source: SourceRef, sound: SoundSources, webcam: string | null, countdown: boolean, options?: InvokeOptions) => typedError<RecordingStarted | null, AppError>(__TAURI_INVOKE("start_recording", { source, sound, webcam, countdown }, options)),
 	cancelCountdown: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_countdown", undefined, options),
 	/** Stops the recording. `RecordingFinished` is also emitted. */
 	stopRecording: (options?: InvokeOptions) => typedError<RecordingFinished_Serialize, AppError>(__TAURI_INVOKE("stop_recording", undefined, options)),
@@ -57,6 +59,8 @@ export const commands = {
 	setBlurs: (blurs: BlurBlock[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_blurs", { blurs }, options)),
 	/** Changes how the sounds of the open project are mixed. */
 	setSound: (sound: SoundSettings, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_sound", { sound }, options)),
+	/** Changes where the webcam of the open project is. */
+	setWebcam: (webcam: WebcamSettings, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_webcam", { webcam }, options)),
 	/**
 	 * Asks for a picture and copies it into the open project, to be used as a
 	 * background. Its path in the project; `None` when cancelled.
@@ -369,6 +373,8 @@ export type ProjectInfo = {
 	hasSystemSound: boolean,
 	hasMicrophone: boolean,
 	sound: SoundSettings,
+	hasWebcam: boolean,
+	webcam: WebcamSettings,
 };
 
 export type ProjectStatus = "complete" | 
@@ -439,6 +445,8 @@ export type RecordingProgress = {
 	sourceLost: boolean,
 	/**  Unplugged: silence is recorded until it is back. */
 	microphoneLost: boolean,
+	/**  The webcam stopped: the rest is recorded without it. */
+	webcamLost: boolean,
 };
 
 export type RecordingStarted = {
@@ -544,6 +552,41 @@ export type ViewportLayout = {
 	right: number | null,
 	bottom: number | null,
 	visible: boolean,
+};
+
+/**  A time during which the webcam is elsewhere than in its corner. */
+export type WebcamBlock = {
+	/**  A UUID; the page makes one for a new block. */
+	id: string,
+	startMs: number,
+	endMs: number,
+	layout: WebcamPlace,
+};
+
+export type WebcamCorner = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
+
+export type WebcamPlace = 
+/**  It fills the video. */
+"full" | 
+/**  Beside the screen. */
+"split" | "hidden";
+
+/**  Where the webcam is. In its corner, except during `layouts`. */
+export type WebcamSettings = {
+	show: boolean,
+	corner: WebcamCorner,
+	/**  Percent of the canvas's shorter side, 10 to 70. */
+	size: number,
+	/**  Percent, 0 (square) to 100 (a circle). */
+	roundness: number,
+	mirror: boolean,
+	/**  In time order, without overlap. */
+	layouts: WebcamBlock[],
+};
+
+export type WebcamSource = {
+	id: string,
+	name: string,
 };
 
 export type WindowSource = WindowSource_Serialize | WindowSource_Deserialize;

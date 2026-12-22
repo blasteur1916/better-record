@@ -24,6 +24,8 @@ pub struct LoadedProject {
     pub edit: Edit,
     pub segment: SegmentId,
     pub video: PathBuf,
+    /// The webcam's video, if it is there.
+    pub webcam: Option<PathBuf>,
     /// As the project file gives it.
     pub video_size: PhysicalSize,
     /// The segment's duration (0 when unknown: the video's end is used).
@@ -95,6 +97,11 @@ pub fn load(path: &Path) -> Result<LoadedProject, AppError> {
         fps: segment.screen.nominal_fps,
         segment: segment.id,
         video: bundle.resolve(&segment.screen.path),
+        webcam: segment
+            .webcam
+            .as_ref()
+            .map(|t| bundle.resolve(&t.path))
+            .filter(|p| p.is_file()),
         video_size: crate::zooms::video_size(&segment.screen),
         duration: segment.duration.unwrap_or(MediaTime::ZERO),
         initial_geometry: segment.initial_geometry,

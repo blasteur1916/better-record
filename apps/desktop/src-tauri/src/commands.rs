@@ -13,7 +13,7 @@ use crate::countdown::Countdown;
 use crate::dto::{
     Appearance, BlurBlock, ClipBlock, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip, Library,
     MicrophoneSource, PlayerState, ProjectInfo, RecordingFinished, RecordingStarted, SceneAssets, SoundSettings,
-    SoundSources, SourceRef, Sources, ViewportLayout, ZoomBlock,
+    SoundSources, SourceRef, Sources, ViewportLayout, WebcamSettings, WebcamSource, ZoomBlock,
 };
 use crate::error::AppError;
 use crate::export::{ExportJob, Exporter};
@@ -38,6 +38,12 @@ pub async fn list_microphones() -> Result<Vec<MicrophoneSource>, AppError> {
     blocking(crate::sources::microphones).await
 }
 
+/// The webcams plugged in. Does not turn them on.
+#[tauri::command]
+pub async fn list_webcams() -> Result<Vec<WebcamSource>, AppError> {
+    blocking(crate::sources::webcams).await
+}
+
 /// Starts recording `source` into a new bundle in the user's Videos folder,
 /// after a countdown if asked. `None` when that was cancelled.
 #[tauri::command]
@@ -45,13 +51,14 @@ pub async fn start_recording(
     app: AppHandle,
     source: SourceRef,
     sound: SoundSources,
+    webcam: Option<String>,
     countdown: bool,
 ) -> Result<Option<RecordingStarted>, AppError> {
     blocking(move || {
         if countdown && !app.state::<Countdown>().run(&app, &source)? {
             return Ok(None);
         }
-        app.state::<Recorder>().start(&app, &source, &sound).map(Some)
+        app.state::<Recorder>().start(&app, &source, &sound, webcam).map(Some)
     })
     .await
 }
@@ -207,6 +214,13 @@ pub async fn background_sample(project: String, path: String) -> Result<String, 
 #[tauri::command]
 pub fn set_sound(app: AppHandle, sound: SoundSettings) -> Result<(), AppError> {
     let (root, edit) = app.state::<Viewport>().shared().set_sound(sound)?;
+    app.state::<Saver>().save(root, edit)
+}
+
+/// Changes where the webcam of the open project is.
+#[tauri::command]
+pub fn set_webcam(app: AppHandle, webcam: WebcamSettings) -> Result<(), AppError> {
+    let (root, edit) = app.state::<Viewport>().shared().set_webcam(&webcam)?;
     app.state::<Saver>().save(root, edit)
 }
 

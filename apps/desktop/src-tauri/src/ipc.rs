@@ -17,6 +17,7 @@ pub fn builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::list_sources,
             commands::list_microphones,
+            commands::list_webcams,
             commands::start_recording,
             commands::cancel_countdown,
             commands::stop_recording,
@@ -34,6 +35,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::set_clips,
             commands::set_blurs,
             commands::set_sound,
+            commands::set_webcam,
             commands::pick_background,
             commands::background_sample,
             commands::suggest_zooms,

@@ -285,6 +285,7 @@ dependencies = [
  "br-capture",
  "br-core",
  "br-mux",
+ "br-platform",
  "serde",
  "thiserror 2.0.21",
  "tracing",

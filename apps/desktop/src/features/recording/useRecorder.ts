@@ -11,9 +11,11 @@ export type RecorderState = {
   sourceLost: boolean;
   /** Unplugged: silence is recorded until it is back. */
   microphoneLost: boolean;
+  /** It stopped: the rest is recorded without it. */
+  webcamLost: boolean;
   error: string | null;
   clearError: () => void;
-  start: (source: SourceRef, sound: SoundSources) => void;
+  start: (source: SourceRef, sound: SoundSources, webcam: string | null) => void;
   stop: () => void;
   /** Gives up during the countdown. */
   cancel: () => void;
@@ -28,6 +30,7 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void, c
   const [elapsedMs, setElapsedMs] = useState(0);
   const [sourceLost, setSourceLost] = useState(false);
   const [microphoneLost, setMicrophoneLost] = useState(false);
+  const [webcamLost, setWebcamLost] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // A reload of the page during a recording picks it up again.
@@ -41,6 +44,7 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void, c
     setElapsedMs(p.elapsedMs);
     setSourceLost(p.sourceLost);
     setMicrophoneLost(p.microphoneLost);
+    setWebcamLost(p.webcamLost);
   });
 
   useEvent(events.recordingFinished, (f) => {
@@ -48,14 +52,15 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void, c
     setElapsedMs(0);
     setSourceLost(false);
     setMicrophoneLost(false);
+    setWebcamLost(false);
     if (f.error) setError(`The recording ended early: ${f.error.message}`);
     onFinished(f);
   });
 
-  const start = useCallback((source: SourceRef, sound: SoundSources) => {
+  const start = useCallback((source: SourceRef, sound: SoundSources, webcam: string | null) => {
     setStatus(countdown ? "counting" : "starting");
     setError(null);
-    call(commands.startRecording(source, sound, countdown))
+    call(commands.startRecording(source, sound, webcam, countdown))
       .then((started) => {
         setElapsedMs(0);
         // Nothing started: the countdown was cancelled.
@@ -83,5 +88,5 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void, c
     setError(null);
   }, []);
 
-  return { status, elapsedMs, sourceLost, microphoneLost, error, clearError, start, stop, cancel };
+  return { status, elapsedMs, sourceLost, microphoneLost, webcamLost, error, clearError, start, stop, cancel };
 }

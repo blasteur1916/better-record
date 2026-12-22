@@ -3,7 +3,7 @@
 use br_capture::CaptureTarget;
 use br_core::{DisplayId, ErrorCode, WindowId};
 
-use crate::dto::{DisplaySource, MicrophoneSource, SourceRef, Sources, WindowSource};
+use crate::dto::{DisplaySource, MicrophoneSource, SourceRef, Sources, WebcamSource, WindowSource};
 use crate::error::AppError;
 
 /// Displays (primary first) and capturable windows. Minimized windows are
@@ -70,5 +70,14 @@ pub fn microphones() -> Result<Vec<MicrophoneSource>, AppError> {
             name: m.name,
             default: m.default,
         })
+        .collect())
+}
+
+/// The webcams plugged in; this does not turn them on.
+pub fn webcams() -> Result<Vec<WebcamSource>, AppError> {
+    Ok(br_codec::mf::webcams()
+        .map_err(br_engine::EngineError::from)?
+        .into_iter()
+        .map(|w| WebcamSource { id: w.id, name: w.name })
         .collect())
 }

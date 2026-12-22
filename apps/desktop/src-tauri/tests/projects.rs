@@ -139,6 +139,7 @@ fn bundle(dir: &Path, name: &str, status: RecordingStatus, age_s: i64) -> PathBu
             cursors: path("cursors/index.json"),
             geometry: path("geometry.json"),
         },
+        webcam: None,
         audio: AudioTracks::default(),
     };
     let (video_file, input_file) = (segment.screen.path.clone(), segment.input.events.clone());

@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-import type { BlurBlock, ClipBlock, Filmstrip, ProjectInfo, TimelineEvent, ZoomBlock } from "../../ipc";
+import type { BlurBlock, ClipBlock, Filmstrip, ProjectInfo, TimelineEvent, WebcamBlock, ZoomBlock } from "../../ipc";
 import { editedDuration, formatSpeed, placeClips, trimClip, type PlacedClip } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
 import { stripTiles } from "../../lib/timeline";
@@ -8,6 +8,7 @@ import { cn } from "../../ui";
 import type { Player } from "./usePlayer";
 import { Handle } from "./BlockTrack";
 import { BlurTrack } from "./BlurTrack";
+import { WebcamTrack } from "./WebcamTrack";
 import { ZoomTrack } from "./ZoomTrack";
 
 type Props = {
@@ -24,6 +25,7 @@ type Props = {
   onZooms: (zooms: ZoomBlock[]) => void;
   onClips: (clips: ClipBlock[]) => void;
   onBlurs: (blurs: BlurBlock[]) => void;
+  onWebcamLayouts: (layouts: WebcamBlock[]) => void;
 };
 
 /** A press that moves less than this is a click. */
@@ -58,7 +60,7 @@ function useWidth<T extends HTMLElement>() {
  * also selects the clip), drag the ends of a clip to trim it;
  * arrow keys step by a second (Shift: 10 s).
  */
-export function Timeline({ project, events, strip, player, enabled, zoom, selected, onSelect, onZooms, onClips, onBlurs }: Props) {
+export function Timeline({ project, events, strip, player, enabled, zoom, selected, onSelect, onZooms, onClips, onBlurs, onWebcamLayouts }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [area, width] = useWidth<HTMLDivElement>();
   const [dragging, setDragging] = useState(false);
@@ -169,6 +171,19 @@ export function Timeline({ project, events, strip, player, enabled, zoom, select
             onSelect={onSelect}
             onChange={onZooms}
           />
+          {project.hasWebcam && project.webcam.show && (
+            <WebcamTrack
+              layouts={project.webcam.layouts}
+              clips={project.clips}
+              recordingMs={project.durationMs}
+              duration={duration}
+              width={width}
+              enabled={enabled}
+              selected={selected}
+              onSelect={onSelect}
+              onChange={onWebcamLayouts}
+            />
+          )}
           {project.blurs.length > 0 && (
             <BlurTrack
               blurs={project.blurs}

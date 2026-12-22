@@ -86,11 +86,21 @@ pub struct LabelDraw {
     pub opacity: f32,
 }
 
+/// The webcam's picture, over the screen.
+#[derive(Debug, Clone)]
+pub struct WebcamDraw {
+    pub layout: Layout,
+    pub shutter: Option<[Layout; 2]>,
+    /// Like [`Scene::video`]; nothing is drawn without it.
+    pub view: Option<wgpu::TextureView>,
+}
+
 /// What most frames do not have.
 #[derive(Debug, Clone, Default)]
 pub struct Extras {
     pub blurs: Vec<BlurDraw>,
     pub lens: Option<LensDraw>,
+    pub webcam: Option<WebcamDraw>,
     pub labels: Vec<LabelDraw>,
 }
 
@@ -569,6 +579,13 @@ impl Compositor {
                 origin,
             },
         );
+        let webcam = scene.extras.webcam.as_ref().and_then(|w| {
+            let frame = frame_bytes(&w.layout, w.shutter.as_ref(), None, canvas, origin);
+            Some([
+                self.uniforms.write(gpu, &frame),
+                self.image_group(gpu.device(), w.view.as_ref()?),
+            ])
+        });
         let labels: Vec<_> = scene
             .extras
             .labels
@@ -597,6 +614,10 @@ impl Compositor {
             self.draw(&mut pass, &layers);
             if let Some(groups) = &lens {
                 layer(&mut pass, &self.lens, groups, 3);
+            }
+            if let Some([frame, image]) = &webcam {
+                layer(&mut pass, &self.shadow, [frame], 3);
+                layer(&mut pass, &self.video, [frame, image], 3);
             }
             for groups in &labels {
                 layer(&mut pass, &self.sprite, groups, 6);

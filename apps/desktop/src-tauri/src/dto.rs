@@ -88,6 +88,13 @@ pub struct MicrophoneSource {
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
+pub struct WebcamSource {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct RecordingStarted {
     /// The `.brec` bundle being written.
     pub bundle: String,
@@ -102,6 +109,8 @@ pub struct RecordingProgress {
     pub source_lost: bool,
     /// Unplugged: silence is recorded until it is back.
     pub microphone_lost: bool,
+    /// The webcam stopped: the rest is recorded without it.
+    pub webcam_lost: bool,
 }
 
 /// Sent when a recording ends, whether stopped from the UI or because its
@@ -200,6 +209,8 @@ pub struct ProjectInfo {
     pub has_system_sound: bool,
     pub has_microphone: bool,
     pub sound: SoundSettings,
+    pub has_webcam: bool,
+    pub webcam: WebcamSettings,
 }
 
 /// A part of the recording that is kept. Clips are in the order of the
@@ -229,6 +240,51 @@ pub struct SoundSettings {
     pub ducking: u32,
     /// Evens out and clears up the voice.
     pub enhance_voice: bool,
+}
+
+/// Where the webcam is. In its corner, except during `layouts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WebcamSettings {
+    pub show: bool,
+    pub corner: WebcamCorner,
+    /// Percent of the canvas's shorter side, 10 to 70.
+    pub size: u32,
+    /// Percent, 0 (square) to 100 (a circle).
+    pub roundness: u32,
+    pub mirror: bool,
+    /// In time order, without overlap.
+    pub layouts: Vec<WebcamBlock>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WebcamCorner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// A time during which the webcam is elsewhere than in its corner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WebcamBlock {
+    /// A UUID; the page makes one for a new block.
+    pub id: String,
+    pub start_ms: u32,
+    pub end_ms: u32,
+    pub layout: WebcamPlace,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WebcamPlace {
+    /// It fills the video.
+    Full,
+    /// Beside the screen.
+    Split,
+    Hidden,
 }
 
 /// A blurred rectangle of the recording. Its place is in thousandths of the

@@ -14,7 +14,6 @@
 //! 4. last fragment written and the MP4 synced;
 //! 5. `project.json` rewritten as `complete`, lock released.
 
-use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -31,7 +30,7 @@ use br_codec::{EncodedPacket, EncoderConfig, EncoderInfo, EncoderPreference, Enc
 use br_core::{MediaTime, MonoTime, MonotonicClock};
 use br_input::win::InputRecorder;
 use br_input::{GeometrySource, InputOptions, InputPaths, InputStats};
-use br_mux::{Mp4Writer, MuxStats, VideoSample, VideoTrackConfig};
+use br_mux::MuxStats;
 use br_platform::SystemClock;
 use br_project::schema::{
     AudioTrack, AudioTracks, CaptureGeometry, CaptureSource, Clip, ColorInfo, InputTrack, RecordingStatus, Segment,
@@ -42,6 +41,8 @@ use serde::Serialize;
 
 use crate::EngineError;
 use crate::lock::BundleLock;
+use crate::video_file::{VideoFile, Written};
+use crate::webcam::WebcamRecorder;
 
 /// How often the frame loop checks for a stop request when no frame comes.
 const POLL: Duration = Duration::from_millis(50);
@@ -57,6 +58,8 @@ pub struct RecordingConfig {
     pub fps: u32,
     pub encoder: EncoderPreference,
     pub sound: SoundConfig,
+    /// From `br_codec::mf::webcams`.
+    pub webcam: Option<String>,
     pub app_version: String,
 }
 
@@ -88,6 +91,8 @@ pub struct Progress {
     pub source_lost: bool,
     /// The microphone is unplugged: silence is recorded until it is back.
     pub microphone_lost: bool,
+    /// The webcam stopped: the rest is recorded without it.
+    pub webcam_lost: bool,
     /// The pipeline stopped on an error (returned by `stop`); the session
     /// should be stopped.
     pub failed: bool,
@@ -141,6 +146,7 @@ pub struct RecordingSession {
     origin: MonoTime,
     input: Option<InputRecorder>,
     sounds: Sounds,
+    webcam: Option<WebcamRecorder>,
     pump: Option<JoinHandle<Result<PumpOutcome, EngineError>>>,
     stop: Arc<AtomicBool>,
     progress: Arc<SharedProgress>,
@@ -277,6 +283,12 @@ impl RecordingSession {
 
         let seg = segment_paths(segment_id)?;
         let (sounds, audio) = Sounds::prepare(&config.sound, &bundle, &seg)?;
+        let (webcam, webcam_track) = config
+            .webcam
+            .as_ref()
+            .map(|id| WebcamRecorder::prepare(id, bundle.resolve(&seg.webcam)))
+            .transpose()?
+            .unzip();
         let geometry_source = match &config.target {
             CaptureTarget::Display(id) => GeometrySource::Display(id.clone()),
             CaptureTarget::Window(id) => GeometrySource::Window(*id),
@@ -301,6 +313,15 @@ impl RecordingSession {
                 // Provisional: set from the first frame (and by recovery from the MP4).
                 start_offset: MediaTime::ZERO,
             },
+            webcam: webcam_track.map(|t| VideoTrack {
+                path: seg.webcam.clone(),
+                codec: VideoCodec::H264,
+                width: t.size.width,
+                height: t.size.height,
+                nominal_fps: t.fps,
+                color: ColorInfo::BT709_LIMITED,
+                start_offset: MediaTime::ZERO,
+            }),
             input: InputTrack {
                 events: seg.events.clone(),
                 cursors: seg.cursors.clone(),
@@ -321,18 +342,18 @@ impl RecordingSession {
         })?;
         capture.begin()?;
         sounds.begin(origin);
+        if let Some(webcam) = &webcam {
+            webcam.begin(origin);
+        }
 
         let stop = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(SharedProgress::default());
         let pump = Pump {
             capture,
             encoder,
-            mux: None,
-            video_path: bundle.resolve(&seg.video),
-            fps: config.fps,
+            file: VideoFile::new(bundle.resolve(&seg.video), config.fps),
             stop: Arc::clone(&stop),
             progress: Arc::clone(&progress),
-            packets_before_keyframe: 0,
         };
         let pump = std::thread::Builder::new()
             .name("recording-pump".into())
@@ -360,6 +381,7 @@ impl RecordingSession {
             origin,
             input: Some(input),
             sounds,
+            webcam,
             pump: Some(pump),
             stop,
             progress,
@@ -382,6 +404,7 @@ impl RecordingSession {
                 .then(|| MediaTime::from_nanos(p.first_frame_ns.load(Ordering::Relaxed))),
             source_lost: p.source_lost.load(Ordering::Relaxed),
             microphone_lost: self.sounds.microphone.as_ref().is_some_and(TrackRecorder::is_lost),
+            webcam_lost: self.webcam.as_ref().is_some_and(WebcamRecorder::is_lost),
             failed: p.failed.load(Ordering::Relaxed),
         }
     }
@@ -407,6 +430,10 @@ impl RecordingSession {
             .transpose()
             .map_err(EngineError::from);
         let sound = self.sounds.stop(end);
+        // What it filmed is kept, and the recording is whole without it.
+        if let Some(Err(e)) = self.webcam.take().map(WebcamRecorder::stop) {
+            tracing::warn!("the webcam track ends early: {e}");
+        }
         // 2–4. Capture, encoder drain, MP4 sync, in the pump thread.
         self.stop.store(true, Ordering::Release);
         let outcome = self
@@ -482,12 +509,9 @@ impl Drop for RecordingSession {
 struct Pump {
     capture: WgcCapture,
     encoder: MfH264Encoder,
-    mux: Option<Mp4Writer<File>>,
-    video_path: PathBuf,
-    fps: u32,
+    file: VideoFile,
     stop: Arc<AtomicBool>,
     progress: Arc<SharedProgress>,
-    packets_before_keyframe: u64,
 }
 
 impl Pump {
@@ -510,7 +534,7 @@ impl Pump {
             }
             let packets: Vec<EncodedPacket> = self.encoder.packets().collect();
             for p in &packets {
-                self.write(p)?;
+                write(&mut self.file, p, || self.encoder.avcc(), &self.progress)?;
             }
         }
 
@@ -519,86 +543,44 @@ impl Pump {
         drop(self.capture);
         // 3. Drain: every queued frame is encoded (bounded by the encoder's drain timeout).
         let (rest, encoder) = self.encoder.finish()?;
-        let mut mux = self.mux.take();
         for p in &rest {
-            Self::write_into(
-                &mut mux,
-                &self.video_path,
-                self.fps,
-                None,
-                p,
-                &self.progress,
-                &mut self.packets_before_keyframe,
-            )?;
+            write(&mut self.file, p, || None, &self.progress)?;
         }
+        let packets_before_keyframe = self.file.before_keyframe;
         // 4. Last fragment written and synced.
-        let mux = mux.map(Mp4Writer::finish).transpose()?;
+        let mux = self.file.finish()?;
         Ok(PumpOutcome {
             capture,
             encoder,
             mux,
             end_reason,
-            packets_before_keyframe: self.packets_before_keyframe,
+            packets_before_keyframe,
         })
     }
+}
 
-    fn write(&mut self, packet: &EncodedPacket) -> Result<(), EngineError> {
-        let avcc = if self.mux.is_none() { self.encoder.avcc() } else { None };
-        Self::write_into(
-            &mut self.mux,
-            &self.video_path,
-            self.fps,
-            avcc,
-            packet,
-            &self.progress,
-            &mut self.packets_before_keyframe,
-        )
+/// Appends a packet of the screen, and says so.
+fn write(
+    file: &mut VideoFile,
+    packet: &EncodedPacket,
+    avcc: impl FnOnce() -> Option<Vec<u8>>,
+    progress: &SharedProgress,
+) -> Result<(), EngineError> {
+    let written = file.write(packet, avcc)?;
+    if written == Written::First {
+        progress.first_frame_ns.store(packet.pts.as_nanos(), Ordering::Relaxed);
+        progress.has_first_frame.store(true, Ordering::Release);
     }
-
-    /// Creates the MP4 at the first keyframe (its parameter sets give `avcC`),
-    /// then appends.
-    fn write_into(
-        mux: &mut Option<Mp4Writer<File>>,
-        path: &std::path::Path,
-        fps: u32,
-        avcc: Option<Vec<u8>>,
-        packet: &EncodedPacket,
-        progress: &SharedProgress,
-        before_keyframe: &mut u64,
-    ) -> Result<(), EngineError> {
-        if mux.is_none() {
-            let avcc = avcc.or_else(|| {
-                let (sps, pps) = br_mux::h264::parameter_sets(&packet.data)?;
-                br_mux::h264::avc_decoder_configuration_record(sps, pps).ok()
-            });
-            match (packet.keyframe, avcc) {
-                (true, Some(avcc)) => {
-                    *mux = Some(Mp4Writer::create(path, &VideoTrackConfig::new(avcc, fps))?);
-                    progress.first_frame_ns.store(packet.pts.as_nanos(), Ordering::Relaxed);
-                    progress.has_first_frame.store(true, Ordering::Release);
-                }
-                _ => {
-                    *before_keyframe += 1;
-                    return Ok(());
-                }
-            }
-        }
-        if let Some(m) = mux.as_mut() {
-            m.write(&VideoSample {
-                pts: packet.pts,
-                dts: packet.dts,
-                keyframe: packet.keyframe,
-                annex_b: &packet.data,
-            })?;
-            progress.packets.fetch_add(1, Ordering::Relaxed);
-            progress.bytes.store(m.stats().bytes, Ordering::Relaxed);
-        }
-        Ok(())
+    if written != Written::Skipped {
+        progress.packets.fetch_add(1, Ordering::Relaxed);
+        progress.bytes.store(file.bytes(), Ordering::Relaxed);
     }
+    Ok(())
 }
 
 struct SegmentFiles {
     video: BundlePath,
+    webcam: BundlePath,
     system: BundlePath,
     microphone: BundlePath,
     events: BundlePath,
@@ -610,6 +592,7 @@ fn segment_paths(id: SegmentId) -> Result<SegmentFiles, EngineError> {
     let p = |name: &str| BundlePath::new(format!("{id}/{name}")).map_err(|e| EngineError::Internal(e.to_string()));
     Ok(SegmentFiles {
         video: p("screen.mp4")?,
+        webcam: p("webcam.mp4")?,
         events: p("input.bin")?,
         cursors: p("cursors/index.json")?,
         geometry: p("geometry.json")?,

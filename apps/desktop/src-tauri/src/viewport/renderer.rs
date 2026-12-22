@@ -37,7 +37,8 @@ use tauri::AppHandle;
 use tauri_specta::Event;
 
 use crate::dto::{
-    Appearance, BlurBlock, ClipBlock, PlayerState, PreviewFault, ProjectInfo, SoundSettings, ZoomBlock, ms,
+    Appearance, BlurBlock, ClipBlock, PlayerState, PreviewFault, ProjectInfo, SoundSettings, WebcamSettings, ZoomBlock,
+    ms,
 };
 use crate::editing;
 use crate::error::AppError;
@@ -290,6 +291,11 @@ impl Shared {
         self.change(|_, edit| sound.apply(edit))
     }
 
+    /// Changes where the webcam is; returns what to save.
+    pub fn set_webcam(&self, webcam: &WebcamSettings) -> Result<(PathBuf, Edit), AppError> {
+        self.change(|document, edit| webcam.apply(edit, document.segment(), document.source.duration))
+    }
+
     /// Makes zooms from the clicks; returns what to save and all the zooms.
     pub fn suggest_zooms(&self) -> Result<(PathBuf, Edit, Vec<ZoomBlock>), AppError> {
         let mut zooms = Vec::new();
@@ -514,6 +520,7 @@ struct Opened {
 /// A project as the render thread holds it.
 struct Preview {
     playback: VideoPlayback,
+    webcam: Option<VideoPlayback>,
     recording: Recording,
     root: PathBuf,
     /// Keeps other processes out of the bundle while it is open.
@@ -523,6 +530,12 @@ struct Preview {
 impl Preview {
     fn open(project: LoadedProject) -> Result<(Self, ProjectInfo, Opened), AppError> {
         let playback = VideoPlayback::open(&project.video, AdapterRequest::Any)?;
+        // Without its webcam, the recording still opens.
+        let webcam = project.webcam.as_ref().and_then(|path| {
+            VideoPlayback::open(path, AdapterRequest::Any)
+                .inspect_err(|e| tracing::warn!("the webcam is left out: {e}"))
+                .ok()
+        });
         let size = playback
             .size()
             .ok_or_else(|| AppError::internal("the video has no size"))?;
@@ -561,10 +574,13 @@ impl Preview {
             has_system_sound: project.sounds.system.is_some(),
             has_microphone: project.sounds.microphone.is_some(),
             sound: SoundSettings::of(&project.edit),
+            has_webcam: webcam.is_some(),
+            webcam: WebcamSettings::of(&project.edit, project.segment),
         };
         let source = Arc::new(ExportSource {
             root: project.root.clone(),
             video: project.video.clone(),
+            webcam: project.webcam.clone().filter(|_| webcam.is_some()),
             segment: project.segment,
             duration: editable,
             initial_geometry: project.initial_geometry,
@@ -575,8 +591,10 @@ impl Preview {
         });
         let cursors = CursorSet::load(&project.cursors, &project.root);
         let preview = Self {
-            recording: Recording::new(project.segment, &project.events, mapping, cursors),
+            recording: Recording::new(project.segment, &project.events, mapping, cursors)
+                .with_webcam(webcam.as_ref().and_then(VideoPlayback::size)),
             playback,
+            webcam,
             root: project.root.clone(),
             _lock: project.lock,
         };
@@ -976,6 +994,9 @@ impl RenderThread {
         let Some(preview) = self.preview.as_mut() else {
             return Ok(Drawn::Skipped);
         };
+        if let Some(webcam) = &mut preview.webcam {
+            webcam.release_lost();
+        }
         let video = preview
             .playback
             .frame_at(time)?
@@ -1022,7 +1043,10 @@ impl RenderThread {
             aspect.unwrap_or((video_size.width.max(1), video_size.height.max(1))),
         );
         let canvas = PhysicalSize::new(region.width, region.height);
-        let picture = preview.recording.picture(time, canvas, edit);
+        let mut picture = preview.recording.picture(time, canvas, edit);
+        if let (Some(draw), Some(playback)) = (&mut picture.extras.webcam, &mut preview.webcam) {
+            draw.view = playback.linear_view_at(time, &surface.gpu)?;
+        }
         let scene = Scene {
             layout: picture.layout,
             shutter: picture.shutter,

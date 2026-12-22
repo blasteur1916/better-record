@@ -51,6 +51,7 @@ pub struct ExportSource {
     /// The bundle, for the cursors recorded in it.
     pub root: PathBuf,
     pub video: PathBuf,
+    pub webcam: Option<PathBuf>,
     pub segment: SegmentId,
     pub duration: MediaTime,
     pub initial_geometry: CaptureGeometry,
@@ -166,12 +167,18 @@ pub fn export(
     let total = frame_count(timeline.duration(), fps);
     control.total.store(total, Ordering::Relaxed);
 
+    let mut webcam = source
+        .webcam
+        .as_ref()
+        .map(|path| VideoPlayback::open(path, AdapterRequest::Any))
+        .transpose()?;
     let mut recording = Recording::new(
         source.segment,
         &source.events,
         CaptureMapping::new(source.initial_geometry, &source.geometry, video_size),
         CursorSet::load(&source.cursors, &source.root),
-    );
+    )
+    .with_webcam(webcam.as_ref().and_then(VideoPlayback::size));
     let mut compositor = Compositor::new(gpu.device(), BgraExporter::FORMAT.add_srgb_suffix())?;
     compositor.set_assets(source.root.clone());
     let target = gpu.device().create_texture(&wgpu::TextureDescriptor {
@@ -249,7 +256,10 @@ pub fn export(
             // Everything else here lives on the lost device.
             return Err(GpuError::DeviceLost("the graphics card was reset during the export".into()).into());
         }
-        let picture = recording.picture(source_time, size, edit);
+        let mut picture = recording.picture(source_time, size, edit);
+        if let (Some(draw), Some(playback)) = (&mut picture.extras.webcam, &mut webcam) {
+            draw.view = playback.linear_view_at(source_time, &gpu)?;
+        }
         compositor.render(
             &gpu,
             &target_view,

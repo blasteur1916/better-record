@@ -7,7 +7,7 @@ use br_project::input_log::{InputEvent, InputKind};
 use br_project::schema::{CameraStyle, ClickEffect, CursorStyle, Edit, Fit, Zoom};
 
 use crate::camera::{Camera, watched};
-use crate::compositor::{BlurDraw, ClickDraw, CursorDraw, Extras, LabelDraw, LensDraw, MAX_CLICKS};
+use crate::compositor::{BlurDraw, ClickDraw, CursorDraw, Extras, LabelDraw, LensDraw, MAX_CLICKS, WebcamDraw};
 use crate::cursor::CursorTrack;
 use crate::cursors::{CursorSet, cursor_at};
 use crate::keys::shortcut_keys;
@@ -17,6 +17,7 @@ use crate::lens::{Glass, Lenses};
 use crate::mapping::CaptureMapping;
 use crate::reframe::Reframe;
 use crate::typing::TypingTrack;
+use crate::webcam::{Mix, place, split};
 
 /// How long the shutter is open at full motion blur (ns).
 const SHUTTER: f64 = 1e9 / 30.0;
@@ -66,6 +67,8 @@ pub struct Recording {
     /// The shortcuts used, by the names of their keys.
     shortcuts: Vec<(i64, Vec<String>)>,
     typesetter: Typesetter,
+    /// The size of the webcam's pictures, if there is one.
+    webcam: Option<PhysicalSize>,
     /// What the movements were made from.
     zooms: Vec<Zoom>,
     style: CameraStyle,
@@ -89,6 +92,7 @@ impl Recording {
                 .map(|e| (e.time.as_nanos(), shortcut_keys(e.modifiers, e.data)))
                 .collect(),
             typesetter: Typesetter::default(),
+            webcam: None,
             zooms: Vec::new(),
             style: CameraStyle::default(),
             part: None,
@@ -98,6 +102,13 @@ impl Recording {
         }
     }
 
+    /// With a webcam whose pictures have this size.
+    #[must_use]
+    pub fn with_webcam(mut self, size: Option<PhysicalSize>) -> Self {
+        self.webcam = size;
+        self
+    }
+
     pub fn picture(&mut self, time: MediaTime, canvas: PhysicalSize, edit: &Edit) -> Picture {
         let (video, frame) = (self.mapping.encoded_size(), &edit.canvas.frame);
         let part = (edit.canvas.fit == Fit::Cover)
@@ -105,12 +116,24 @@ impl Recording {
             .filter(|p| p.iter().any(|v| *v < 1.0));
         self.update(edit, part);
         let fitted = Layout::new(canvas, video, frame);
+        let mix_at = |t| {
+            self.webcam
+                .map_or(Mix::NONE, |_| Mix::at(&edit.webcam, self.segment, t))
+        };
+        let [beside, _] = split(canvas, frame);
         let layout_at = |t| {
             let still = match part {
                 Some(_) => Layout::cover(canvas, video, frame, self.reframe.centre(t)),
                 None => fitted,
             };
-            still.with_view(&self.camera.view(t))
+            let view = self.camera.view(t);
+            let seen = still.with_view(&view);
+            let share = mix_at(t).split;
+            if share > 0.0 {
+                seen.towards(&still.in_area(beside, &view, part.is_some(), frame), share)
+            } else {
+                seen
+            }
         };
         let layout = layout_at(time);
         let shutter = around(time, frame.motion_blur)
@@ -148,6 +171,18 @@ impl Recording {
                 strength: b.strength,
             })
             .collect();
+        let webcam = self.webcam.and_then(|size| {
+            let at = |t| place(&mix_at(t), &edit.webcam, canvas, size, frame);
+            let layout = at(time)?;
+            let shutter = around(time, frame.motion_blur)
+                .and_then(|[open, close]| Some([at(open)?, at(close)?]))
+                .filter(|[open, close]| open != close);
+            Some(WebcamDraw {
+                layout,
+                shutter,
+                view: None,
+            })
+        });
         let labels = if edit.shortcuts.show {
             self.shortcut(time, canvas).into_iter().collect()
         } else {
@@ -158,7 +193,12 @@ impl Recording {
             shutter,
             cursor,
             clicks,
-            extras: Extras { blurs, lens, labels },
+            extras: Extras {
+                blurs,
+                lens,
+                webcam,
+                labels,
+            },
         }
     }
 

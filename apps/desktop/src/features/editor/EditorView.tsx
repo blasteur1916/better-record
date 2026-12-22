@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { call, commands, describe, type Appearance, type BlurBlock, type ClipBlock, type ProjectInfo, type SoundSettings, type ZoomBlock } from "../../ipc";
+import { call, commands, describe, type Appearance, type BlurBlock, type ClipBlock, type ProjectInfo, type SoundSettings, type WebcamSettings, type ZoomBlock } from "../../ipc";
 import { Button, Callout, Icon, IconButton, Logo, ToolRail } from "../../ui";
 import { newBlur } from "../../lib/blurs";
 import { removeClip, shownAt, splitClip, toOutput, toSource } from "../../lib/clips";
+import { addLayout, type WebcamPlace } from "../../lib/webcam";
 import { addZoom, ARRIVAL_MS } from "../../lib/zooms";
 import { Titlebar } from "../shell/Titlebar";
 import { BlurPanel } from "./BlurPanel";
@@ -22,14 +23,16 @@ import type { Player } from "./usePlayer";
 import type { Exporting } from "./useExport";
 import { useFilmstrip } from "./useFilmstrip";
 import { useSceneAssets } from "./useSceneAssets";
+import { WebcamPanel } from "./WebcamPanel";
 import { ZoomPanel } from "./ZoomPanel";
 
-type Tool = "blur" | "clips" | "sound" | "scene" | "zoom" | "cursor" | "events" | "details" | "export";
+type Tool = "blur" | "clips" | "sound" | "webcam" | "scene" | "zoom" | "cursor" | "events" | "details" | "export";
 
 const tools = [
   { value: "scene", label: "Scene", icon: "scene" },
   { value: "zoom", label: "Zoom", icon: "zoomIn" },
   { value: "cursor", label: "Cursor", icon: "click" },
+  { value: "webcam", label: "Webcam", icon: "webcam" },
   { value: "blur", label: "Blur", icon: "blur" },
   { value: "clips", label: "Cut", icon: "cut" },
   { value: "sound", label: "Sound", icon: "sound" },
@@ -51,6 +54,7 @@ type Props = {
   onClips: (clips: ClipBlock[]) => void;
   onSound: (sound: SoundSettings) => void;
   onBlurs: (blurs: BlurBlock[]) => void;
+  onWebcam: (webcam: WebcamSettings) => void;
   onUndo: (() => void) | null;
   onRedo: (() => void) | null;
   onBack: () => void;
@@ -76,6 +80,7 @@ export function EditorView({
   onClips,
   onSound,
   onBlurs,
+  onWebcam,
   onUndo,
   onRedo,
   onBack,
@@ -110,13 +115,13 @@ export function EditorView({
       }),
     [recorded, clips],
   );
-  // Selecting a zoom or a blur opens its settings, and shows it.
+  // Selecting a block opens its settings, and shows it.
   const select = (id: string | null) => {
     setSelected(id);
     const zoom = project?.zooms.find((z) => z.id === id);
-    const block = zoom ?? project?.blurs.find((b) => b.id === id);
+    const block = zoom ?? project?.blurs.find((b) => b.id === id) ?? project?.webcam.layouts.find((l) => l.id === id);
     if (!block) return;
-    setTool(zoom ? "zoom" : "blur");
+    setTool(zoom ? "zoom" : project?.blurs.some((b) => b.id === id) ? "blur" : "webcam");
     const [start, end] = [toOutput(clips, block.startMs), toOutput(clips, block.endMs)];
     if (!playing && (timeMs < start || timeMs >= end)) {
       seek(toOutput(clips, Math.min(block.startMs + (zoom ? ARRIVAL_MS : 0), block.endMs - 1)));
@@ -129,6 +134,20 @@ export function EditorView({
   const removeBlur = (id: string) => {
     setSelected(null);
     if (project) onBlurs(project.blurs.filter((b) => b.id !== id));
+  };
+  const layouts = project?.webcam.layouts ?? [];
+  const removeLayout = (id: string) => {
+    setSelected(null);
+    if (project) onWebcam({ ...project.webcam, layouts: layouts.filter((l) => l.id !== id) });
+  };
+  const layoutAt = (id: string, layout: WebcamPlace) =>
+    project && ready ? addLayout(layouts, id, layout, toSource(clips, timeMs), project.durationMs) : null;
+  const addWebcamLayout = (layout: WebcamPlace) => {
+    const id = crypto.randomUUID();
+    const added = layoutAt(id, layout);
+    if (!project || !added) return;
+    onWebcam({ ...project.webcam, layouts: added });
+    setSelected(id);
   };
   const addBlur = () => {
     if (!project) return;
@@ -169,6 +188,8 @@ export function EditorView({
         ? () => { removeZoom(selected); }
         : project?.blurs.some((b) => b.id === selected)
         ? () => { removeBlur(selected); }
+        : layouts.some((l) => l.id === selected)
+        ? () => { removeLayout(selected); }
         : removeClipById && clips.some((c) => c.id === selected)
           ? () => { removeClipById(selected); }
           : null;
@@ -286,6 +307,15 @@ export function EditorView({
                 onRemove={removeZoom}
                 onSuggest={onSuggestZooms}
               />
+            ) : tool === "webcam" ? (
+              <WebcamPanel
+                webcam={project.hasWebcam ? project.webcam : null}
+                selected={selected}
+                onSelect={select}
+                onChange={onWebcam}
+                onAdd={layoutAt("", "full") ? addWebcamLayout : null}
+                onRemove={removeLayout}
+              />
             ) : tool === "blur" ? (
               <BlurPanel
                 project={project}
@@ -373,6 +403,7 @@ export function EditorView({
           onZooms={onZooms}
           onClips={onClips}
           onBlurs={onBlurs}
+          onWebcamLayouts={(l) => { onWebcam({ ...project.webcam, layouts: l }); }}
         />
       )}
     </div>

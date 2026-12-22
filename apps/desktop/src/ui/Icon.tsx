@@ -94,6 +94,25 @@ const glyphs = {
       {line("M8.3 12a3.8 3.8 0 0 1 3.7-3.8", 2.4)}
     </>
   ),
+  webcam: (
+    <>
+      {solid(box(1.6, 4.6, 14.6, 14.8, 4.4))}
+      {soft("M18.6 10.4l2.4-1.7v6.6l-2.4-1.7z", 2.6)}
+    </>
+  ),
+  person: (
+    <>
+      {solid(disc(12, 7.2, 4.8))}
+      {solid("M3 19.6a7.4 7.4 0 0 1 7.4-6h3.2a7.4 7.4 0 0 1 7.4 6 2.2 2.2 0 0 1-2.2 2.6H5.2A2.2 2.2 0 0 1 3 19.6z")}
+    </>
+  ),
+  split: solid(box(1.6, 4, 12.6, 16, 3.6), box(16, 4, 6.4, 16, 2.8)),
+  hidden: (
+    <>
+      <circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" strokeWidth="3.4" />
+      {line("M6.4 6.4l11.2 11.2", 3.4)}
+    </>
+  ),
   // A picture that dissolves into dots.
   blur: solid(
     disc(5.6, 5.6, 3.2),

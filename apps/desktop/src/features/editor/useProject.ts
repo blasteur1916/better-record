@@ -11,15 +11,23 @@ import {
   type ClipBlock,
   type ProjectInfo,
   type SoundSettings,
+  type WebcamSettings,
   type ZoomBlock,
 } from "../../ipc";
 import { emptyHistory, record, redo, undo, type History } from "../../lib/history";
 
 /** What the editor changes, and undo brings back. */
-type Edit = Pick<ProjectInfo, "appearance" | "zooms" | "clips" | "sound" | "blurs">;
+type Edit = Pick<ProjectInfo, "appearance" | "zooms" | "clips" | "sound" | "blurs" | "webcam">;
 type Open = { project: ProjectInfo; history: History<Edit> };
 
-const editOf = ({ appearance, zooms, clips, sound, blurs }: Edit): Edit => ({ appearance, zooms, clips, sound, blurs });
+const editOf = ({ appearance, zooms, clips, sound, blurs, webcam }: Edit): Edit => ({
+  appearance,
+  zooms,
+  clips,
+  sound,
+  blurs,
+  webcam,
+});
 
 /** Two changes of the same kind in a row are one step to undo. */
 function kindOf(change: Partial<Edit>, before: Edit): string {
@@ -30,6 +38,7 @@ function kindOf(change: Partial<Edit>, before: Edit): string {
   return [
     ...(change.appearance ? settings(change.appearance, before.appearance) : []),
     ...(change.sound ? settings(change.sound, before.sound) : []),
+    ...(change.webcam ? settings(change.webcam, before.webcam) : []),
     ...(change.zooms ? [`zooms ${change.zooms.length.toString()}`] : []),
     ...(change.blurs ? [`blurs ${change.blurs.length.toString()}`] : []),
     ...(change.clips ? [`clips ${change.clips.length.toString()}`] : []),
@@ -54,6 +63,7 @@ export type ProjectState = {
   setClips: (clips: ClipBlock[]) => void;
   setSound: (sound: SoundSettings) => void;
   setBlurs: (blurs: BlurBlock[]) => void;
+  setWebcam: (webcam: WebcamSettings) => void;
   /** `null` when there is nothing to undo or redo. */
   undo: (() => void) | null;
   redo: (() => void) | null;
@@ -89,7 +99,7 @@ export function useProject(): ProjectState {
   const send = useCallback(() => {
     cancelAnimationFrame(frame.current);
     frame.current = 0;
-    const { appearance, zooms, clips, sound, blurs } = pending.current;
+    const { appearance, zooms, clips, sound, blurs, webcam } = pending.current;
     pending.current = {};
     const failed = (e: unknown) => {
       setError(describe(e));
@@ -99,6 +109,7 @@ export function useProject(): ProjectState {
     if (clips) call(commands.setClips(clips)).catch(failed);
     if (sound) call(commands.setSound(sound)).catch(failed);
     if (blurs) call(commands.setBlurs(blurs)).catch(failed);
+    if (webcam) call(commands.setWebcam(webcam)).catch(failed);
   }, []);
   const schedule = useCallback(
     (change: Partial<Edit>) => {
@@ -163,6 +174,12 @@ export function useProject(): ProjectState {
     },
     [change],
   );
+  const setWebcam = useCallback(
+    (webcam: WebcamSettings) => {
+      change({ webcam });
+    },
+    [change],
+  );
   const suggestZooms = useCallback(() => {
     send();
     call(commands.suggestZooms())
@@ -204,6 +221,7 @@ export function useProject(): ProjectState {
     setClips,
     setSound,
     setBlurs,
+    setWebcam,
     undo: step(undo),
     redo: step(redo),
   };

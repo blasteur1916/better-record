@@ -13,6 +13,10 @@ pub mod playback;
 pub mod recovery;
 #[cfg(windows)]
 pub mod session;
+#[cfg(windows)]
+mod video_file;
+#[cfg(windows)]
+pub mod webcam;
 
 use std::path::{Path, PathBuf};
 

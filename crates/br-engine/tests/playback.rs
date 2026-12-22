@@ -125,12 +125,8 @@ fn pixels(n: u32) -> Vec<u8> {
     px
 }
 
-/// Encodes the test video with our encoder and muxer (as a recording does).
-fn make_video(path: &Path) {
-    let device = D3D11Device::create(&AdapterSelection::Default).unwrap();
-    let origin = MonoTime::from_nanos(10_000_000_000);
-    let config = EncoderConfig::new(SIZE, 60);
-    let mut encoder = MfH264Encoder::new(Arc::clone(&device), &config, origin).unwrap();
+/// An empty picture of the test video.
+fn texture(device: &D3D11Device) -> ID3D11Texture2D {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: SIZE.width,
         Height: SIZE.height,
@@ -145,7 +141,16 @@ fn make_video(path: &Path) {
     let mut source: Option<ID3D11Texture2D> = None;
     // SAFETY: valid descriptor, no initial data.
     unsafe { device.device().CreateTexture2D(&desc, None, Some(&mut source)) }.unwrap();
-    let source = source.unwrap();
+    source.unwrap()
+}
+
+/// Encodes the test video with our encoder and muxer (as a recording does).
+fn make_video(path: &Path) {
+    let device = D3D11Device::create(&AdapterSelection::Default).unwrap();
+    let origin = MonoTime::from_nanos(10_000_000_000);
+    let config = EncoderConfig::new(SIZE, 60);
+    let mut encoder = MfH264Encoder::new(Arc::clone(&device), &config, origin).unwrap();
+    let source = texture(&device);
 
     let mut packets = Vec::new();
     for n in 0..FRAMES {
@@ -462,6 +467,7 @@ fn source(root: &Path, video: &Path) -> br_engine::export::ExportSource {
     br_engine::export::ExportSource {
         root: root.to_path_buf(),
         video: video.to_path_buf(),
+        webcam: None,
         segment: br_project::SegmentId::from_index(0),
         duration: MediaTime::from_nanos(1_500_000_000),
         initial_geometry: br_project::schema::CaptureGeometry {
@@ -641,6 +647,145 @@ fn an_export_holds_every_frame_and_replaces_only_when_complete() {
         for (g, c) in got.iter().zip(colour) {
             // Encoded twice.
             assert!(g.abs_diff(c) <= 5, "patch {i}: {got:?}, expected {colour:?}");
+        }
+    }
+}
+
+/// A webcam that films the test video, one picture every 20 ms, and is
+/// unplugged after `left` pictures.
+struct FakeWebcam {
+    device: Arc<D3D11Device>,
+    texture: ID3D11Texture2D,
+    left: u32,
+}
+
+impl br_codec::mf::PictureSource for FakeWebcam {
+    fn size(&self) -> PhysicalSize {
+        SIZE
+    }
+
+    fn fps(&self) -> u32 {
+        30
+    }
+
+    fn next_picture(&mut self) -> Result<Option<(&ID3D11Texture2D, MonoTime)>, br_codec::CodecError> {
+        use br_core::MonotonicClock;
+        self.left = self
+            .left
+            .checked_sub(1)
+            .ok_or(br_codec::CodecError::Unsupported("unplugged"))?;
+        std::thread::sleep(Duration::from_millis(20));
+        let px = pixels(7);
+        // SAFETY: `px` holds SIZE BGRA pixels with a row pitch of width * 4.
+        unsafe {
+            self.device.immediate_context().UpdateSubresource(
+                &self.texture,
+                0,
+                None,
+                px.as_ptr().cast(),
+                SIZE.width * 4,
+                0,
+            );
+        }
+        Ok(Some((&self.texture, br_platform::SystemClock.now())))
+    }
+}
+
+#[test]
+fn a_webcam_is_recorded_from_the_origin_until_it_is_unplugged() {
+    use br_core::MonotonicClock;
+    use br_engine::webcam::WebcamRecorder;
+
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let record = |name: &str, left| {
+        let path = tmp.path().join(name);
+        let open = move |device: Arc<D3D11Device>| {
+            Ok(FakeWebcam {
+                texture: texture(&device),
+                device,
+                left,
+            })
+        };
+        let (webcam, track) = WebcamRecorder::prepare_source(open, path.clone()).unwrap();
+        assert_eq!((track.size, track.fps), (SIZE, 30));
+        // Pictures taken before the origin are not kept.
+        std::thread::sleep(Duration::from_millis(200));
+        webcam.begin(br_platform::SystemClock.now());
+        std::thread::sleep(Duration::from_millis(1000));
+        (webcam, path)
+    };
+    let (webcam, path) = record("whole.mp4", u32::MAX);
+    assert!(!webcam.is_lost());
+    webcam.stop().unwrap();
+    let mut playback = VideoPlayback::open(&path, adapter()).unwrap();
+    let times = playback.frame_times();
+    assert!((20..=60).contains(&times.len()), "{} pictures", times.len());
+    assert!(times[0].as_nanos() < 100_000_000, "{:?}", times[0]);
+    assert_eq!(shown(&mut playback, times[10]), 7);
+    drop(playback);
+
+    // Unplugged: what was filmed can be played.
+    let (webcam, path) = record("lost.mp4", 40);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !webcam.is_lost() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(webcam.is_lost());
+    webcam.stop().unwrap_err();
+    let playback = VideoPlayback::open(&path, adapter()).unwrap();
+    assert!(playback.frame_times().len() >= 5);
+}
+
+#[test]
+fn a_webcam_that_does_not_open_says_why() {
+    let tmp = tempfile::tempdir().unwrap();
+    let refused = |_| -> Result<FakeWebcam, _> { Err(br_codec::CodecError::Unsupported("in use").into()) };
+    let e = br_engine::webcam::WebcamRecorder::prepare_source(refused, tmp.path().join("x.mp4")).unwrap_err();
+    assert!(e.to_string().contains("in use"), "{e}");
+}
+
+#[test]
+fn an_export_shows_the_webcam_in_its_corner() {
+    use br_engine::export::{ExportControl, ExportSettings, export};
+
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (tmp, path) = video();
+    let _on_adapter = GpuContext::acquire(adapter()).unwrap();
+    let mut source = source(tmp.path(), &path);
+    source.webcam = Some(path.clone());
+    source.duration = MediaTime::from_nanos(400_000_000);
+    let mut edit = plain_edit();
+    edit.webcam.size = 0.5;
+    edit.webcam.roundness = 0.0;
+    // Half the canvas's height, 4 % from the bottom right: this is 250 pixels
+    // into the webcam's picture (blue), or 390 in a mirror (grey).
+    let at = (501, 216);
+    for (mirror, expected) in [(false, [0, 0, 255]), (true, [128, 128, 128])] {
+        edit.webcam.mirror = mirror;
+        let destination = tmp.path().join("out.mp4");
+        export(
+            &source,
+            &edit,
+            ExportSettings { size: SIZE, fps: 60 },
+            &destination,
+            &ExportControl::default(),
+        )
+        .unwrap()
+        .unwrap();
+        let again = tempfile::tempdir().unwrap();
+        let (mut exported, _) = reopen(&std::fs::read(&destination).unwrap(), again.path());
+        let gpu = Arc::clone(exported.gpu().unwrap());
+        let frame = exported.frame_at(MediaTime::from_nanos(200_000_000)).unwrap().clone();
+        let rgba = read_back(&gpu, &frame);
+        let i = ((at.1 * SIZE.width + at.0) * 4) as usize;
+        for c in 0..3 {
+            assert!(
+                (i32::from(rgba[i + c]) - expected[c]).abs() <= 8,
+                "mirror {mirror}: {:?} instead of {expected:?}",
+                &rgba[i..i + 3]
+            );
         }
     }
 }

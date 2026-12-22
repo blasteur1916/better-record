@@ -10,7 +10,7 @@ use std::path::Path;
 use br_core::MediaTime;
 use br_mux::timing::ticks_to_time;
 use br_project::input_log::InputLog;
-use br_project::schema::{AudioTracks, Clip, RecordingStatus};
+use br_project::schema::{AudioTracks, Clip, RecordingStatus, VideoTrack};
 use br_project::{Bundle, ItemId, Project, SegmentId};
 use serde::Serialize;
 
@@ -85,6 +85,33 @@ fn repair_sounds(bundle: &Bundle, audio: &mut AudioTracks) -> Result<(), EngineE
     Ok(())
 }
 
+/// Repairs a webcam track, and forgets it if it holds nothing: the recording
+/// is whole without it.
+fn repair_webcam(bundle: &Bundle, webcam: &mut Option<VideoTrack>) {
+    let Some(track) = webcam else {
+        return;
+    };
+    let path = bundle.resolve(&track.path);
+    let repaired = if path.is_file() {
+        br_mux::repair(&path)
+            .inspect_err(|e| tracing::warn!("{}: {e}", path.display()))
+            .ok()
+    } else {
+        None
+    };
+    let first = repaired
+        .as_ref()
+        .and_then(|r| Some((&r.info, r.info.samples().next()?.time)));
+    if let Some((info, time)) = first {
+        track.width = info.size.width;
+        track.height = info.size.height;
+        track.start_offset = ticks_to_time(time, info.timescale);
+    } else {
+        tracing::warn!("{} holds no video", path.display());
+        *webcam = None;
+    }
+}
+
 /// Repairs every segment's files and fills in what a finished recording has:
 /// durations, start offsets, and one clip per segment.
 pub(crate) fn repair_segments(bundle: &Bundle, project: &mut Project) -> Result<Vec<SegmentRecovery>, EngineError> {
@@ -139,6 +166,7 @@ pub(crate) fn repair_segments(bundle: &Bundle, project: &mut Project) -> Result<
         }
 
         repair_sounds(bundle, &mut segment.audio)?;
+        repair_webcam(bundle, &mut segment.webcam);
 
         r.removed = r.video_samples == 0;
         r.duration = end;
@@ -153,6 +181,8 @@ pub(crate) fn repair_segments(bundle: &Bundle, project: &mut Project) -> Result<
     project.segments.retain(|s| !removed.contains(&s.id));
     project.edit.clips.retain(|c| !removed.contains(&c.segment));
     project.edit.zooms.retain(|z| !removed.contains(&z.segment));
+    project.edit.blurs.retain(|b| !removed.contains(&b.segment));
+    project.edit.webcam.layouts.retain(|l| !removed.contains(&l.segment));
     if project.edit.clips.is_empty() {
         project.edit.clips = project
             .segments

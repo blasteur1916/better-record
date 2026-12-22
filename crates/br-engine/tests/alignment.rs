@@ -350,6 +350,7 @@ fn the_recorded_pointer_lands_on_what_it_pointed_at() {
         fps: 60,
         encoder: EncoderPreference::HardwareFirst,
         sound: SoundConfig::default(),
+        webcam: None,
         app_version: "test".into(),
     })
     .unwrap();

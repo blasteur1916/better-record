@@ -1,10 +1,10 @@
 //! The clips and the sound of the open recording, as the editor changes them.
 
 use br_core::{ErrorCode, MediaTime};
-use br_project::schema::{AudioStyle, Blur, Clip, Edit};
+use br_project::schema::{AudioStyle, Blur, Clip, Corner, Edit, WebcamLayout, WebcamSpan, WebcamStyle};
 use br_project::{ItemId, SegmentId, Timeline};
 
-use crate::dto::{BlurBlock, ClipBlock, SoundSettings, ms};
+use crate::dto::{BlurBlock, ClipBlock, SoundSettings, WebcamBlock, WebcamCorner, WebcamPlace, WebcamSettings, ms};
 use crate::error::AppError;
 
 /// Percent.
@@ -186,6 +186,99 @@ pub fn set_blurs(
     Ok(())
 }
 
+const WEBCAM_SIZES: std::ops::RangeInclusive<u32> = 10..=70;
+const MAX_LAYOUTS: usize = 500;
+
+impl WebcamSettings {
+    pub fn of(edit: &Edit, segment: SegmentId) -> Self {
+        let w = &edit.webcam;
+        let mut layouts: Vec<&WebcamSpan> = w.layouts.iter().filter(|l| l.segment == segment).collect();
+        layouts.sort_by_key(|l| l.start);
+        Self {
+            show: w.show,
+            corner: match w.corner {
+                Corner::TopLeft => WebcamCorner::TopLeft,
+                Corner::TopRight => WebcamCorner::TopRight,
+                Corner::BottomLeft => WebcamCorner::BottomLeft,
+                Corner::BottomRight => WebcamCorner::BottomRight,
+            },
+            size: percent(w.size, &WEBCAM_SIZES),
+            roundness: percent(w.roundness, &(0..=100)),
+            mirror: w.mirror,
+            layouts: layouts
+                .into_iter()
+                .map(|l| WebcamBlock {
+                    id: l.id.to_string(),
+                    start_ms: ms(l.start),
+                    end_ms: ms(l.end),
+                    layout: match l.layout {
+                        WebcamLayout::Full => WebcamPlace::Full,
+                        WebcamLayout::Split => WebcamPlace::Split,
+                        WebcamLayout::Hidden => WebcamPlace::Hidden,
+                    },
+                })
+                .collect(),
+        }
+    }
+
+    /// `edit` is unchanged on error.
+    pub fn apply(&self, edit: &mut Edit, segment: SegmentId, duration: MediaTime) -> Result<(), AppError> {
+        if !WEBCAM_SIZES.contains(&self.size) || self.roundness > 100 {
+            return Err(invalid("a webcam setting is out of range"));
+        }
+        if self.layouts.len() > MAX_LAYOUTS {
+            return Err(invalid("too many webcam layouts"));
+        }
+        let mut layouts: Vec<WebcamSpan> = Vec::with_capacity(self.layouts.len());
+        for b in &self.layouts {
+            let id: ItemId = b.id.parse().map_err(|_| invalid("a webcam layout has an invalid id"))?;
+            if layouts.iter().any(|l| l.id == id) {
+                return Err(invalid("two webcam layouts have the same id"));
+            }
+            let time = |value: u32| MediaTime::from_nanos(i64::from(value) * 1_000_000).min(duration);
+            let start = time(b.start_ms);
+            let end = if b.end_ms >= ms(duration) {
+                duration
+            } else {
+                time(b.end_ms)
+            };
+            if start >= end {
+                return Err(invalid("a webcam layout must end after it starts"));
+            }
+            if layouts.last().is_some_and(|l| start < l.end) {
+                return Err(invalid("webcam layouts must follow each other"));
+            }
+            layouts.push(WebcamSpan {
+                id,
+                segment,
+                start,
+                end,
+                layout: match b.layout {
+                    WebcamPlace::Full => WebcamLayout::Full,
+                    WebcamPlace::Split => WebcamLayout::Split,
+                    WebcamPlace::Hidden => WebcamLayout::Hidden,
+                },
+            });
+        }
+        let others = edit.webcam.layouts.iter().filter(|l| l.segment != segment).cloned();
+        let layouts = others.chain(layouts).collect();
+        edit.webcam = WebcamStyle {
+            show: self.show,
+            corner: match self.corner {
+                WebcamCorner::TopLeft => Corner::TopLeft,
+                WebcamCorner::TopRight => Corner::TopRight,
+                WebcamCorner::BottomLeft => Corner::BottomLeft,
+                WebcamCorner::BottomRight => Corner::BottomRight,
+            },
+            size: f64::from(self.size) / 100.0,
+            roundness: f64::from(self.roundness) / 100.0,
+            mirror: self.mirror,
+            layouts,
+        };
+        Ok(())
+    }
+}
+
 impl SoundSettings {
     pub fn of(edit: &Edit) -> Self {
         let a = &edit.audio;
@@ -248,6 +341,35 @@ mod tests {
             timeline(&edit, SEGMENT, DURATION).duration(),
             MediaTime::from_nanos(8_000_400_123)
         );
+    }
+
+    #[test]
+    fn webcam_settings_go_there_and_back() {
+        let mut edit = Edit::default();
+        let span = |start_ms, end_ms, layout| WebcamBlock {
+            id: ItemId::new().to_string(),
+            start_ms,
+            end_ms,
+            layout,
+        };
+        let mut settings = WebcamSettings {
+            show: true,
+            corner: WebcamCorner::TopLeft,
+            size: 35,
+            roundness: 100,
+            mirror: false,
+            layouts: vec![span(0, 2000, WebcamPlace::Full), span(2000, 10_000, WebcamPlace::Split)],
+        };
+        settings.apply(&mut edit, SEGMENT, DURATION).unwrap();
+        assert_eq!(WebcamSettings::of(&edit, SEGMENT), settings);
+        assert_eq!(edit.webcam.layouts[1].end, DURATION);
+        let before = edit.clone();
+        settings.layouts[1].start_ms = 1500;
+        settings.apply(&mut edit, SEGMENT, DURATION).unwrap_err();
+        settings.layouts.clear();
+        settings.size = 200;
+        settings.apply(&mut edit, SEGMENT, DURATION).unwrap_err();
+        assert_eq!(edit, before);
     }
 
     #[test]

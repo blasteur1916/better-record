@@ -18,6 +18,7 @@ mod encoder;
 mod pool;
 mod reader;
 mod select;
+mod webcam;
 
 use std::mem::ManuallyDrop;
 use std::sync::OnceLock;
@@ -30,6 +31,7 @@ pub use convert::VideoConverter;
 pub use decoder::{DecodedFrame, DecoderInfo, DecoderStats, MfH264Decoder};
 pub use encoder::MfH264Encoder;
 pub use reader::{Mp4VideoReader, ReaderStats};
+pub use webcam::{PictureSource, Webcam, WebcamInfo, webcams};
 
 use crate::CodecError;
 
