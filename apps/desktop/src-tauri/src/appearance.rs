@@ -11,9 +11,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use br_core::{ErrorCode, PhysicalSize};
-use br_project::schema::{Aspect, Background, ClickEffect, CursorPack, Edit, Follow, GradientStop, OutputFormat};
+use br_project::schema::{Aspect, Background, ClickEffect, CursorPack, Edit, Fit, Follow, GradientStop, OutputFormat};
 use br_project::tracks::CursorKind;
-use br_project::{Bundle, Color};
+use br_project::{Bundle, BundlePath, Color};
 use br_render::cursor_art::VectorCursor;
 
 use crate::dto::{
@@ -77,7 +77,7 @@ macro_rules! same_variants {
 }
 
 same_variants!(Aspect, SceneAspect: Source, Landscape, Square, Portrait);
-same_variants!(ClickEffect, ClickAnimation: None, Ring, Ripple, Pulse, Tilt);
+same_variants!(ClickEffect, ClickAnimation: None, Press, Ring, Ripple, Pulse, Tilt);
 same_variants!(Follow, CameraFollow: Natural, Centered);
 same_variants!(
     CursorPack, CursorPackName:
@@ -131,11 +131,15 @@ impl Appearance {
         let frame = &edit.canvas.frame;
         Self {
             aspect: edit.canvas.aspect.into(),
+            cover: edit.canvas.fit == Fit::Cover,
             background: match &edit.canvas.background {
                 Background::Solid { color } => SceneBackground::Solid {
                     color: color.to_string(),
                 },
                 Background::Wallpaper { name } => SceneBackground::Wallpaper { name: name.clone() },
+                Background::Image { path } => SceneBackground::Image {
+                    path: path.as_str().to_owned(),
+                },
                 Background::LinearGradient { stops, angle_deg } => SceneBackground::Gradient {
                     stops: stops
                         .iter()
@@ -167,6 +171,9 @@ impl Appearance {
             cursor_auto_hide: edit.cursor.hide_when_idle_ms.is_some(),
             cursor_motion_blur: percent(edit.cursor.motion_blur),
             click_effect: edit.cursor.click_effect.into(),
+            cursor_lean: percent(edit.cursor.lean),
+            close_text: edit.camera.close_text,
+            show_shortcuts: edit.shortcuts.show,
             follow: edit.camera.follow.into(),
             tilt: percent(frame.tilt),
             motion_blur: percent(frame.motion_blur),
@@ -184,6 +191,10 @@ impl Appearance {
                 }
                 Background::Wallpaper { name: name.clone() }
             }
+            SceneBackground::Image { path } => Background::Image {
+                path: BundlePath::new(path.as_str())
+                    .map_err(|_| invalid("the picture is not a file of the project"))?,
+            },
             SceneBackground::Gradient { stops, angle } => {
                 if !STOPS.contains(&stops.len()) {
                     return Err(invalid("a gradient has 2 to 8 colours"));
@@ -216,6 +227,7 @@ impl Appearance {
         let cursor_blur = from_percent("the cursor's motion blur", self.cursor_motion_blur)?;
         let tilt = from_percent("the tilt", self.tilt)?;
         let motion_blur = from_percent("the motion blur", self.motion_blur)?;
+        let lean = from_percent("the cursor's lean", self.cursor_lean)?;
 
         let aspect = Aspect::from(self.aspect);
         if aspect != edit.canvas.aspect {
@@ -228,6 +240,7 @@ impl Appearance {
             };
         }
         edit.canvas.background = background;
+        edit.canvas.fit = if self.cover { Fit::Cover } else { Fit::Contain };
         edit.canvas.frame.padding = padding;
         edit.canvas.frame.corner_radius = corner_radius;
         edit.canvas.frame.shadow.opacity = opacity;
@@ -239,7 +252,10 @@ impl Appearance {
         edit.cursor.smoothing = smoothing;
         edit.cursor.motion_blur = cursor_blur;
         edit.cursor.click_effect = self.click_effect.into();
+        edit.cursor.lean = lean;
         edit.camera.follow = self.follow.into();
+        edit.camera.close_text = self.close_text;
+        edit.shortcuts.show = self.show_shortcuts;
         edit.cursor.hide_when_idle_ms = self
             .cursor_auto_hide
             .then(|| edit.cursor.hide_when_idle_ms.unwrap_or(HIDE_AFTER_MS));
@@ -400,6 +416,10 @@ mod tests {
                 follow: CameraFollow::Centered,
                 tilt: value.min(100),
                 motion_blur: value.min(100),
+                close_text: value == 0,
+                cover: value == 0,
+                cursor_lean: value.min(100),
+                show_shortcuts: value == 0,
             };
             appearance.apply(&mut project.edit, VIDEO).unwrap();
             project.validate().unwrap();

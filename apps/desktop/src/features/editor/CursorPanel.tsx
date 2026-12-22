@@ -14,10 +14,12 @@ const defaults = {
   cursorSmoothing: 65,
   cursorMotionBlur: 50,
   cursorAutoHide: true,
+  cursorLean: 60,
   clickEffect: "ring",
 } as const;
 
 const clickEffects = [
+  { value: "press", label: "Simple" },
   { value: "tilt", label: "3D tilt" },
   { value: "ring", label: "Ring" },
   { value: "ripple", label: "Ripple" },
@@ -27,7 +29,7 @@ const clickEffects = [
 
 /** How the recorded pointer is drawn: its movement and its style. */
 export function CursorPanel({ appearance, cursors, onChange }: Props) {
-  const { cursorPack, cursorSize, cursorSmoothing, cursorMotionBlur, cursorAutoHide, clickEffect } = appearance;
+  const { cursorPack, cursorSize, cursorSmoothing, cursorMotionBlur, cursorAutoHide, cursorLean, clickEffect } = appearance;
   const choose = (pack: Appearance["cursorPack"]) => {
     onChange({ ...appearance, cursorPack: pack });
   };
@@ -45,6 +47,7 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
             cursorSmoothing === defaults.cursorSmoothing &&
             cursorMotionBlur === defaults.cursorMotionBlur &&
             cursorAutoHide === defaults.cursorAutoHide &&
+            cursorLean === defaults.cursorLean &&
             clickEffect === defaults.clickEffect
           }
           onClick={() => {
@@ -85,6 +88,16 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
           display={cursorMotionBlur === 0 ? "Off" : `${cursorMotionBlur.toString()}%`}
           onChange={(blur) => {
             onChange({ ...appearance, cursorMotionBlur: blur });
+          }}
+        />
+        <Slider
+          label="Lean on big moves"
+          value={cursorLean}
+          max={100}
+          step={5}
+          display={cursorLean === 0 ? "Off" : `${cursorLean.toString()}%`}
+          onChange={(lean) => {
+            onChange({ ...appearance, cursorLean: lean });
           }}
         />
         <section aria-label="Click animation" className="flex flex-col gap-3">

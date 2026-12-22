@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { call, commands, describe, type Appearance, type ClipBlock, type ProjectInfo, type SoundSettings, type ZoomBlock } from "../../ipc";
+import { call, commands, describe, type Appearance, type BlurBlock, type ClipBlock, type ProjectInfo, type SoundSettings, type ZoomBlock } from "../../ipc";
 import { Button, Callout, Icon, IconButton, Logo, ToolRail } from "../../ui";
+import { newBlur } from "../../lib/blurs";
 import { removeClip, shownAt, splitClip, toOutput, toSource } from "../../lib/clips";
 import { addZoom, ARRIVAL_MS } from "../../lib/zooms";
 import { Titlebar } from "../shell/Titlebar";
+import { BlurPanel } from "./BlurPanel";
 import { CanvasBar } from "./CanvasBar";
 import { ClipPanel } from "./ClipPanel";
 import { CursorPanel } from "./CursorPanel";
@@ -22,12 +24,13 @@ import { useFilmstrip } from "./useFilmstrip";
 import { useSceneAssets } from "./useSceneAssets";
 import { ZoomPanel } from "./ZoomPanel";
 
-type Tool = "clips" | "sound" | "scene" | "zoom" | "cursor" | "events" | "details" | "export";
+type Tool = "blur" | "clips" | "sound" | "scene" | "zoom" | "cursor" | "events" | "details" | "export";
 
 const tools = [
   { value: "scene", label: "Scene", icon: "scene" },
   { value: "zoom", label: "Zoom", icon: "zoomIn" },
   { value: "cursor", label: "Cursor", icon: "click" },
+  { value: "blur", label: "Blur", icon: "blur" },
   { value: "clips", label: "Cut", icon: "cut" },
   { value: "sound", label: "Sound", icon: "sound" },
   { value: "events", label: "Events", icon: "events" },
@@ -47,6 +50,7 @@ type Props = {
   onSuggestZooms: () => void;
   onClips: (clips: ClipBlock[]) => void;
   onSound: (sound: SoundSettings) => void;
+  onBlurs: (blurs: BlurBlock[]) => void;
   onUndo: (() => void) | null;
   onRedo: (() => void) | null;
   onBack: () => void;
@@ -71,6 +75,7 @@ export function EditorView({
   onSuggestZooms,
   onClips,
   onSound,
+  onBlurs,
   onUndo,
   onRedo,
   onBack,
@@ -105,20 +110,31 @@ export function EditorView({
       }),
     [recorded, clips],
   );
-  // Selecting a zoom opens its settings, and shows it.
+  // Selecting a zoom or a blur opens its settings, and shows it.
   const select = (id: string | null) => {
     setSelected(id);
     const zoom = project?.zooms.find((z) => z.id === id);
-    if (!zoom) return;
-    setTool("zoom");
-    const [start, end] = [toOutput(clips, zoom.startMs), toOutput(clips, zoom.endMs)];
+    const block = zoom ?? project?.blurs.find((b) => b.id === id);
+    if (!block) return;
+    setTool(zoom ? "zoom" : "blur");
+    const [start, end] = [toOutput(clips, block.startMs), toOutput(clips, block.endMs)];
     if (!playing && (timeMs < start || timeMs >= end)) {
-      seek(toOutput(clips, Math.min(zoom.startMs + ARRIVAL_MS, zoom.endMs - 1)));
+      seek(toOutput(clips, Math.min(block.startMs + (zoom ? ARRIVAL_MS : 0), block.endMs - 1)));
     }
   };
   const removeZoom = (id: string) => {
     setSelected(null);
     if (project) onZooms(project.zooms.filter((z) => z.id !== id));
+  };
+  const removeBlur = (id: string) => {
+    setSelected(null);
+    if (project) onBlurs(project.blurs.filter((b) => b.id !== id));
+  };
+  const addBlur = () => {
+    if (!project) return;
+    const id = crypto.randomUUID();
+    onBlurs([...project.blurs, newBlur(id, toSource(clips, timeMs), project.durationMs)]);
+    setSelected(id);
   };
   const added = project && ready ? addZoom(project.zooms, "", toSource(clips, timeMs), project.durationMs) : null;
   const add =
@@ -151,6 +167,8 @@ export function EditorView({
       ? null
       : project?.zooms.some((z) => z.id === selected)
         ? () => { removeZoom(selected); }
+        : project?.blurs.some((b) => b.id === selected)
+        ? () => { removeBlur(selected); }
         : removeClipById && clips.some((c) => c.id === selected)
           ? () => { removeClipById(selected); }
           : null;
@@ -249,7 +267,13 @@ export function EditorView({
         <div className="min-h-0 pb-3">
           {project &&
             (tool === "scene" ? (
-              <ScenePanel appearance={project.appearance} wallpapers={assets?.wallpapers ?? []} onChange={onAppearance} />
+              <ScenePanel
+                project={project.path}
+                appearance={project.appearance}
+                wallpapers={assets?.wallpapers ?? []}
+                onChange={onAppearance}
+                onError={onError}
+              />
             ) : tool === "zoom" ? (
               <ZoomPanel
                 onAppearance={onAppearance}
@@ -261,6 +285,16 @@ export function EditorView({
                 onAdd={add}
                 onRemove={removeZoom}
                 onSuggest={onSuggestZooms}
+              />
+            ) : tool === "blur" ? (
+              <BlurPanel
+                project={project}
+                strip={strip}
+                selected={selected}
+                onSelect={select}
+                onChange={onBlurs}
+                onAdd={addBlur}
+                onRemove={removeBlur}
               />
             ) : tool === "clips" ? (
               <ClipPanel
@@ -291,15 +325,22 @@ export function EditorView({
                 onReveal={revealPath}
               />
             ) : (
-              <EventsPanel events={shownEvents} timeMs={player.state.timeMs} onSeek={player.seek} />
+              <EventsPanel
+                events={shownEvents}
+                timeMs={player.state.timeMs}
+                onSeek={player.seek}
+                showShortcuts={project.appearance.showShortcuts}
+                onShowShortcuts={(showShortcuts) => { onAppearance({ ...project.appearance, showShortcuts }); }}
+              />
             ))}
         </div>
         <div className="flex min-h-0 min-w-0 flex-col">
           <CanvasBar
             aspect={project?.appearance.aspect ?? "landscape"}
+            cover={project?.appearance.cover ?? false}
             enabled={ready}
-            onChange={(aspect) => {
-              if (project) onAppearance({ ...project.appearance, aspect });
+            onChange={(shape) => {
+              if (project) onAppearance({ ...project.appearance, ...shape });
             }}
           />
           <div className="min-h-0 flex-1 px-8 pt-1">
@@ -331,6 +372,7 @@ export function EditorView({
           onSelect={select}
           onZooms={onZooms}
           onClips={onClips}
+          onBlurs={onBlurs}
         />
       )}
     </div>

@@ -70,6 +70,7 @@ export function addZoom(zooms: readonly ZoomBlock[], id: string, timeMs: number,
     endMs: start + length,
     scale: SCALE.initial,
     focus: { kind: "cursor" },
+    style: "camera",
     auto: false,
   };
   return [...zooms.slice(0, at), zoom, ...zooms.slice(at)];

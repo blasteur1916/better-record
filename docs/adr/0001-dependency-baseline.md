@@ -25,6 +25,7 @@ and the versions of the key transitive dependencies).
 | Interop | `wgpu-external-frame` | 0.5.0 | MIT/Apache-2.0 | Uses wgpu 31 and windows 0.62. Candidate for the import path |
 | Audio | `nnnoiseless` | 0.5.2 | BSD-3-Clause | Noise reduction. WASAPI is called through `windows` (ADR 0015) |
 | Queues | `rtrb` | 0.4.1 | MIT/Apache-2.0 | |
+| Text | `cosmic-text` | 0.19.0 | MIT/Apache-2.0 | Text drawn on the video (ADR 0017) |
 | Images | `zune-jpeg` | 0.5.17 | MIT/Apache-2.0/Zlib | Decodes the embedded wallpapers (ADR 0011) |
 | MP4 | `shiguredo_mp4` | 2026.5.0 | Apache-2.0 | Maintained by a company, MSRV 1.93 |
 | MP4 | `muxide` | 0.5.0 | MIT/Apache-2.0 | Not adopted, see below |

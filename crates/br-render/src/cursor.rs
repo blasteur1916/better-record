@@ -122,6 +122,11 @@ impl CursorTrack {
         track
     }
 
+    /// The time of the last position.
+    pub fn end(&self) -> MediaTime {
+        self.positions.last().map_or(MediaTime::ZERO, |p| p.time)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.positions.is_empty()
     }

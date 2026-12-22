@@ -18,8 +18,10 @@ pub struct Rect {
 pub struct Layout {
     pub canvas: PhysicalSize,
     pub video: PhysicalSize,
-    /// The video's rectangle on the canvas.
+    /// The rectangle on the canvas in which the video is seen.
     pub content: Rect,
+    /// The part of the video in it, in fractions of the video.
+    pub crop: Rect,
     /// Corner radius, shadow blur (Gaussian sigma) and offset, canvas pixels.
     pub corner_radius: f64,
     pub shadow_sigma: f64,
@@ -61,6 +63,19 @@ impl Projection {
         to_centre.then(&turn).then(&back)
     }
 
+    /// The same map after a rotation in the plane about `centre` (radians,
+    /// clockwise on screen).
+    #[must_use]
+    pub fn spun(&self, angle: f64, (x, y): (f64, f64)) -> Self {
+        let (sin, cos) = angle.sin_cos();
+        Self([
+            [cos, -sin, x - cos * x + sin * y],
+            [sin, cos, y - sin * x - cos * y],
+            [0.0, 0.0, 1.0],
+        ])
+        .then(self)
+    }
+
     fn then(&self, next: &Self) -> Self {
         let (a, b) = (&next.0, &self.0);
         Self(std::array::from_fn(|i| {
@@ -90,6 +105,14 @@ impl Projection {
     }
 }
 
+/// All of a video.
+const WHOLE: Rect = Rect {
+    x: 0.0,
+    y: 0.0,
+    width: 1.0,
+    height: 1.0,
+};
+
 impl Layout {
     /// The video fitted inside the canvas minus the frame's padding, centred.
     /// Lengths of `frame` are fractions of the canvas's shorter side.
@@ -110,6 +133,7 @@ impl Layout {
             canvas,
             video,
             content,
+            crop: WHOLE,
             corner_radius: (frame.corner_radius.max(0.0) * short).min(width.min(height) / 2.0),
             shadow_sigma: frame.shadow.sigma.max(0.0) * short,
             shadow_offset_y: frame.shadow.offset_y * short,
@@ -117,6 +141,64 @@ impl Layout {
             zoom: 1.0,
             tilt: [0.0; 2],
             max_tilt: frame.tilt.clamp(0.0, 1.0) * MAX_TILT,
+        }
+    }
+
+    /// The video covering the canvas minus the padding, cut to what is around
+    /// `centre` (fractions of the video).
+    pub fn cover(canvas: PhysicalSize, video: PhysicalSize, frame: &Frame, centre: [f64; 2]) -> Self {
+        let [w, h] = Self::cover_part(canvas, video, frame);
+        // Laid out like a video of the frame's own shape.
+        let fitted = Self::new(canvas, video, frame);
+        let (cw, ch) = (f64::from(canvas.width), f64::from(canvas.height));
+        let padding = (frame.padding.max(0.0) * cw.min(ch)).min(cw.min(ch) / 2.0);
+        let content = Rect {
+            x: padding,
+            y: padding,
+            width: (cw - 2.0 * padding).max(1.0),
+            height: (ch - 2.0 * padding).max(1.0),
+        };
+        Self {
+            content,
+            crop: Rect {
+                x: (centre[0] - w / 2.0).clamp(0.0, 1.0 - w),
+                y: (centre[1] - h / 2.0).clamp(0.0, 1.0 - h),
+                width: w,
+                height: h,
+            },
+            corner_radius: (frame.corner_radius.max(0.0) * cw.min(ch)).min(content.width.min(content.height) / 2.0),
+            ..fitted
+        }
+    }
+
+    /// The width and height [`cover`](Self::cover) shows, in fractions of the
+    /// video.
+    pub fn cover_part(canvas: PhysicalSize, video: PhysicalSize, frame: &Frame) -> [f64; 2] {
+        let (cw, ch) = (f64::from(canvas.width), f64::from(canvas.height));
+        let padding = (frame.padding.max(0.0) * cw.min(ch)).min(cw.min(ch) / 2.0);
+        let shape = (cw - 2.0 * padding).max(1.0) / (ch - 2.0 * padding).max(1.0);
+        let video = f64::from(video.width.max(1)) / f64::from(video.height.max(1));
+        [(shape / video).min(1.0), (video / shape).min(1.0)]
+    }
+
+    /// The same layout enlarged `scale` times about the canvas position
+    /// (`x`, `y`), without tilt: what a magnifying glass there shows.
+    #[must_use]
+    pub fn magnified(&self, scale: f64, (x, y): (f64, f64)) -> Self {
+        let c = &self.content;
+        Self {
+            content: Rect {
+                x: x + (c.x - x) * scale,
+                y: y + (c.y - y) * scale,
+                width: c.width * scale,
+                height: c.height * scale,
+            },
+            corner_radius: self.corner_radius * scale,
+            shadow_sigma: self.shadow_sigma * scale,
+            shadow_offset_y: self.shadow_offset_y * scale,
+            zoom: self.zoom * scale,
+            tilt: [0.0; 2],
+            ..*self
         }
     }
 
@@ -147,7 +229,7 @@ impl Layout {
 
     /// Canvas pixels per video pixel.
     pub fn scale(&self) -> f64 {
-        self.content.width / f64::from(self.video.width.max(1))
+        self.content.width / (f64::from(self.video.width.max(1)) * self.crop.width)
     }
 
     /// A video position (encoded pixels, continuous) on the canvas.
@@ -160,7 +242,11 @@ impl Layout {
     /// tilt enlarges things there.
     pub fn place(&self, x: f64, y: f64) -> (f64, f64, f64) {
         let s = self.scale();
-        let (x, y) = (self.content.x + x * s, self.content.y + y * s);
+        let (left, top) = (
+            self.crop.x * f64::from(self.video.width),
+            self.crop.y * f64::from(self.video.height),
+        );
+        let (x, y) = (self.content.x + (x - left) * s, self.content.y + (y - top) * s);
         if self.tilt == [0.0; 2] {
             return (x, y, 1.0);
         }
@@ -182,7 +268,7 @@ impl Layout {
         self.tilted().inverse()
     }
 
-    /// From the canvas as seen to fractions of the video.
+    /// From the canvas as seen to fractions of `content`.
     pub fn canvas_to_fraction(&self) -> Projection {
         let c = &self.content;
         let (w, h) = (c.width.max(1e-6), c.height.max(1e-6));
@@ -193,10 +279,12 @@ impl Layout {
         ]))
     }
 
-    /// The video's corners on the canvas.
+    /// The corners of what is seen of the video, on the canvas.
     pub fn corners(&self) -> [(f64, f64); 4] {
         let (w, h) = (f64::from(self.video.width), f64::from(self.video.height));
-        [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].map(|(x, y)| self.video_to_canvas(x, y))
+        let (left, top) = (self.crop.x * w, self.crop.y * h);
+        let (right, bottom) = (left + self.crop.width * w, top + self.crop.height * h);
+        [(left, top), (right, top), (left, bottom), (right, bottom)].map(|(x, y)| self.video_to_canvas(x, y))
     }
 }
 
@@ -260,6 +348,22 @@ mod tests {
         // The middle of the canvas does not move.
         let (x, y) = turned.video_to_canvas(960.0, 540.0);
         assert!((x - 800.0).abs() < 1e-9 && (y - 450.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_portrait_canvas_can_be_covered() {
+        let (canvas, video) = (PhysicalSize::new(1080, 1920), PhysicalSize::new(1920, 1080));
+        let l = Layout::cover(canvas, video, &frame(0.0, 0.0), [0.5, 0.5]);
+        assert!((l.crop.width - 0.316_406_25).abs() < 1e-9 && l.crop.height == 1.0);
+        assert!((l.scale() - 1920.0 / 1080.0).abs() < 1e-9);
+        let (x, y) = l.video_to_canvas(960.0, 540.0);
+        assert!((x - 540.0).abs() < 1e-6 && (y - 960.0).abs() < 1e-6);
+        // Never beyond the video's edge.
+        assert_eq!(Layout::cover(canvas, video, &frame(0.0, 0.0), [0.0, 0.5]).crop.x, 0.0);
+        let glass = l.magnified(2.0, (540.0, 960.0));
+        let (x, y) = glass.video_to_canvas(960.0, 540.0);
+        assert!((x - 540.0).abs() < 1e-6 && (y - 960.0).abs() < 1e-6);
+        assert!((glass.scale() / l.scale() - 2.0).abs() < 1e-9);
     }
 
     #[test]

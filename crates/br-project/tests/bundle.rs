@@ -84,6 +84,7 @@ fn sample_project() -> Project {
         end: MediaTime::from_nanos(6_800_000_000),
         scale: 2.2,
         target: ZoomTarget::FollowCursor,
+        style: br_project::schema::ZoomStyle::Camera,
         motion: SpringParams::default(),
         origin: ZoomOrigin::Auto,
     }];

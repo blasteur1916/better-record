@@ -7,6 +7,7 @@ import {
   events,
   useEvent,
   type Appearance,
+  type BlurBlock,
   type ClipBlock,
   type ProjectInfo,
   type SoundSettings,
@@ -15,10 +16,10 @@ import {
 import { emptyHistory, record, redo, undo, type History } from "../../lib/history";
 
 /** What the editor changes, and undo brings back. */
-type Edit = Pick<ProjectInfo, "appearance" | "zooms" | "clips" | "sound">;
+type Edit = Pick<ProjectInfo, "appearance" | "zooms" | "clips" | "sound" | "blurs">;
 type Open = { project: ProjectInfo; history: History<Edit> };
 
-const editOf = ({ appearance, zooms, clips, sound }: Edit): Edit => ({ appearance, zooms, clips, sound });
+const editOf = ({ appearance, zooms, clips, sound, blurs }: Edit): Edit => ({ appearance, zooms, clips, sound, blurs });
 
 /** Two changes of the same kind in a row are one step to undo. */
 function kindOf(change: Partial<Edit>, before: Edit): string {
@@ -30,6 +31,7 @@ function kindOf(change: Partial<Edit>, before: Edit): string {
     ...(change.appearance ? settings(change.appearance, before.appearance) : []),
     ...(change.sound ? settings(change.sound, before.sound) : []),
     ...(change.zooms ? [`zooms ${change.zooms.length.toString()}`] : []),
+    ...(change.blurs ? [`blurs ${change.blurs.length.toString()}`] : []),
     ...(change.clips ? [`clips ${change.clips.length.toString()}`] : []),
   ].join();
 }
@@ -51,6 +53,7 @@ export type ProjectState = {
   suggestZooms: () => void;
   setClips: (clips: ClipBlock[]) => void;
   setSound: (sound: SoundSettings) => void;
+  setBlurs: (blurs: BlurBlock[]) => void;
   /** `null` when there is nothing to undo or redo. */
   undo: (() => void) | null;
   redo: (() => void) | null;
@@ -86,7 +89,7 @@ export function useProject(): ProjectState {
   const send = useCallback(() => {
     cancelAnimationFrame(frame.current);
     frame.current = 0;
-    const { appearance, zooms, clips, sound } = pending.current;
+    const { appearance, zooms, clips, sound, blurs } = pending.current;
     pending.current = {};
     const failed = (e: unknown) => {
       setError(describe(e));
@@ -95,6 +98,7 @@ export function useProject(): ProjectState {
     if (zooms) call(commands.setZooms(zooms)).catch(failed);
     if (clips) call(commands.setClips(clips)).catch(failed);
     if (sound) call(commands.setSound(sound)).catch(failed);
+    if (blurs) call(commands.setBlurs(blurs)).catch(failed);
   }, []);
   const schedule = useCallback(
     (change: Partial<Edit>) => {
@@ -153,6 +157,12 @@ export function useProject(): ProjectState {
     },
     [change],
   );
+  const setBlurs = useCallback(
+    (blurs: BlurBlock[]) => {
+      change({ blurs });
+    },
+    [change],
+  );
   const suggestZooms = useCallback(() => {
     send();
     call(commands.suggestZooms())
@@ -193,6 +203,7 @@ export function useProject(): ProjectState {
     suggestZooms,
     setClips,
     setSound,
+    setBlurs,
     undo: step(undo),
     redo: step(redo),
   };

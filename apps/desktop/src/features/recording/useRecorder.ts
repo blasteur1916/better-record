@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { call, commands, describe, events, useEvent, type RecordingFinished, type SoundSources, type SourceRef } from "../../ipc";
 
-export type RecorderStatus = "idle" | "starting" | "recording" | "stopping";
+export type RecorderStatus = "idle" | "counting" | "starting" | "recording" | "stopping";
 
 export type RecorderState = {
   status: RecorderStatus;
@@ -15,13 +15,15 @@ export type RecorderState = {
   clearError: () => void;
   start: (source: SourceRef, sound: SoundSources) => void;
   stop: () => void;
+  /** Gives up during the countdown. */
+  cancel: () => void;
 };
 
 /**
  * Recording state. The end of a recording is always reported by the
  * `recordingFinished` event, whether it was stopped here or ended on its own.
  */
-export function useRecorder(onFinished: (finished: RecordingFinished) => void): RecorderState {
+export function useRecorder(onFinished: (finished: RecordingFinished) => void, countdown: boolean): RecorderState {
   const [status, setStatus] = useState<RecorderStatus>("idle");
   const [elapsedMs, setElapsedMs] = useState(0);
   const [sourceLost, setSourceLost] = useState(false);
@@ -51,17 +53,22 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void): 
   });
 
   const start = useCallback((source: SourceRef, sound: SoundSources) => {
-    setStatus("starting");
+    setStatus(countdown ? "counting" : "starting");
     setError(null);
-    call(commands.startRecording(source, sound))
-      .then(() => {
+    call(commands.startRecording(source, sound, countdown))
+      .then((started) => {
         setElapsedMs(0);
-        setStatus("recording");
+        // Nothing started: the countdown was cancelled.
+        setStatus(started ? "recording" : "idle");
       })
       .catch((e: unknown) => {
         setError(describe(e));
         setStatus("idle");
       });
+  }, [countdown]);
+
+  const cancel = useCallback(() => {
+    void commands.cancelCountdown();
   }, []);
 
   const stop = useCallback(() => {
@@ -76,5 +83,5 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void): 
     setError(null);
   }, []);
 
-  return { status, elapsedMs, sourceLost, microphoneLost, error, clearError, start, stop };
+  return { status, elapsedMs, sourceLost, microphoneLost, error, clearError, start, stop, cancel };
 }

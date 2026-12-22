@@ -144,6 +144,8 @@ export function NewRecordingView({ sources, recorder }: Props) {
             <Callout tone="danger" onDismiss={recorder.clearError}>
               {recorder.error}
             </Callout>
+          ) : recorder.status === "counting" ? (
+            "Starting in a moment."
           ) : effective ? (
             <span className="truncate">
               Records <span className="text-fg-muted">{list.find((c) => c.id === effective.id)?.title}</span> into your
@@ -153,6 +155,11 @@ export function NewRecordingView({ sources, recorder }: Props) {
             "Select what to record."
           )}
         </div>
+        {recorder.status === "counting" ? (
+          <Button size="lg" icon="close" className="min-w-36" onClick={recorder.cancel}>
+            Cancel
+          </Button>
+        ) : (
         <Button
           variant="record"
           size="lg"
@@ -166,6 +173,7 @@ export function NewRecordingView({ sources, recorder }: Props) {
         >
           Record
         </Button>
+        )}
       </footer>
     </div>
   );

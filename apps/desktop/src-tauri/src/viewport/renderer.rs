@@ -36,7 +36,9 @@ use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, Wi
 use tauri::AppHandle;
 use tauri_specta::Event;
 
-use crate::dto::{Appearance, ClipBlock, PlayerState, PreviewFault, ProjectInfo, SoundSettings, ZoomBlock, ms};
+use crate::dto::{
+    Appearance, BlurBlock, ClipBlock, PlayerState, PreviewFault, ProjectInfo, SoundSettings, ZoomBlock, ms,
+};
 use crate::editing;
 use crate::error::AppError;
 use crate::project::LoadedProject;
@@ -278,6 +280,11 @@ impl Shared {
         self.change(|document, edit| editing::set_clips(clips, edit, document.segment(), document.source.duration))
     }
 
+    /// Changes the blurred areas; returns what to save.
+    pub fn set_blurs(&self, blurs: &[BlurBlock]) -> Result<(PathBuf, Edit), AppError> {
+        self.change(|document, edit| editing::set_blurs(blurs, edit, document.segment(), document.source.duration))
+    }
+
     /// Changes how the sounds are mixed; returns what to save.
     pub fn set_sound(&self, sound: SoundSettings) -> Result<(PathBuf, Edit), AppError> {
         self.change(|_, edit| sound.apply(edit))
@@ -508,6 +515,7 @@ struct Opened {
 struct Preview {
     playback: VideoPlayback,
     recording: Recording,
+    root: PathBuf,
     /// Keeps other processes out of the bundle while it is open.
     _lock: BundleLock,
 }
@@ -548,6 +556,7 @@ impl Preview {
             ),
             clips: editing::clips(&project.edit, project.segment, editable),
             zooms: zooms.blocks(&project.edit),
+            blurs: editing::blurs(&project.edit, project.segment),
             appearance: Appearance::of(&project.edit),
             has_system_sound: project.sounds.system.is_some(),
             has_microphone: project.sounds.microphone.is_some(),
@@ -568,6 +577,7 @@ impl Preview {
         let preview = Self {
             recording: Recording::new(project.segment, &project.events, mapping, cursors),
             playback,
+            root: project.root.clone(),
             _lock: project.lock,
         };
         Ok((preview, info, Opened { zooms, source }))
@@ -1020,11 +1030,13 @@ impl RenderThread {
             video: &video,
             cursor: picture.cursor,
             clicks: &picture.clicks,
+            extras: picture.extras,
         };
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(surface.view_format),
             ..Default::default()
         });
+        surface.compositor.set_assets(preview.root.clone());
         surface
             .compositor
             .render_into(&surface.gpu, &view, region, CLEAR, &scene)?;

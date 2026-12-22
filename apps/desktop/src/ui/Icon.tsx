@@ -33,9 +33,12 @@ const lens = (
 
 /** Drawn for this app on a 24 px grid: heavy, solid, rounded. */
 const glyphs = {
-  home: solid(
-    "M9.8 3.05a3.5 3.5 0 0 1 4.4 0l5 4.05a3.8 3.8 0 0 1 1.4 2.95v7.05a3.9 3.9 0 0 1-3.9 3.9H7.3a3.9 3.9 0 0 1-3.9-3.9v-7.05A3.8 3.8 0 0 1 4.8 7.1z",
-    box(8.1, 15.3, 7.8, 1.9, 0.95),
+  // A roof that floats over a body with an arched door.
+  home: (
+    <>
+      {line("M3.2 10.4l7.1-6.1a2.6 2.6 0 0 1 3.4 0l7.1 6.1", 3.6)}
+      {solid("M5.4 13.6L12 7.9l6.6 5.7v4.7a3.5 3.5 0 0 1-3.5 3.5H8.9a3.5 3.5 0 0 1-3.5-3.5zM9.7 21.8h4.6v-3.9a2.3 2.3 0 0 0-4.6 0z")}
+    </>
   ),
   settings: (
     <>
@@ -85,6 +88,24 @@ const glyphs = {
   square: solid(box(3.6, 3.6, 16.8, 16.8, 4.6)),
   tall: solid(box(6, 1.8, 12, 20.4, 4)),
   search: lens,
+  lens: (
+    <>
+      <circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" strokeWidth="3.2" />
+      {line("M8.3 12a3.8 3.8 0 0 1 3.7-3.8", 2.4)}
+    </>
+  ),
+  // A picture that dissolves into dots.
+  blur: solid(
+    disc(5.6, 5.6, 3.2),
+    disc(13.2, 5.6, 2.5),
+    disc(19.8, 5.6, 1.5),
+    disc(5.6, 13, 2.7),
+    disc(13.2, 13, 2),
+    disc(19.8, 13, 1.2),
+    disc(5.6, 19.8, 1.8),
+    disc(13.2, 19.8, 1.3),
+    disc(19.8, 19.8, 0.8),
+  ),
   zoomIn: (
     <>
       {lens}

@@ -184,6 +184,11 @@ pub struct Edit {
     /// Played in order. Each clip is a span of one segment.
     pub clips: Vec<Clip>,
     pub zooms: Vec<Zoom>,
+    /// Parts of the picture made unreadable.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blurs: Vec<Blur>,
+    #[serde(default)]
+    pub shortcuts: ShortcutStyle,
     #[serde(default)]
     pub camera: CameraStyle,
     pub cursor: CursorStyle,
@@ -203,6 +208,13 @@ pub struct AudioStyle {
     /// How much the computer's sound is lowered while someone speaks into the
     /// microphone, 0.0 (not at all) to 1.0 (nearly silent).
     pub ducking: f64,
+    /// Makes the voice fuller, clearer and of even loudness.
+    #[serde(default = "yes")]
+    pub enhance_voice: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for AudioStyle {
@@ -212,14 +224,49 @@ impl Default for AudioStyle {
             microphone_volume: 1.0,
             noise_reduction: true,
             ducking: 0.5,
+            enhance_voice: true,
         }
     }
 }
 
 /// How the camera moves in zooms that follow the cursor.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CameraStyle {
     pub follow: Follow,
+    /// Goes closer to text while it is typed, and stays on the caret.
+    pub close_text: bool,
+}
+
+impl Default for CameraStyle {
+    fn default() -> Self {
+        Self {
+            follow: Follow::default(),
+            close_text: true,
+        }
+    }
+}
+
+/// The keyboard shortcuts shown on the video when they are used.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShortcutStyle {
+    pub show: bool,
+}
+
+/// A blurred rectangle of the recording.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Blur {
+    pub id: ItemId,
+    pub segment: SegmentId,
+    #[serde(rename = "start_ns")]
+    pub start: MediaTime,
+    #[serde(rename = "end_ns")]
+    pub end: MediaTime,
+    /// Left, top, width and height in fractions of the recording.
+    pub area: [f64; 4],
+    /// 0.0 to 1.0.
+    pub strength: f64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,6 +285,8 @@ pub enum Follow {
 pub struct Canvas {
     pub aspect: Aspect,
     pub output: OutputFormat,
+    #[serde(default)]
+    pub fit: Fit,
     pub background: Background,
     pub frame: Frame,
 }
@@ -251,10 +300,22 @@ impl Default for Canvas {
                 height: 1080,
                 fps: 60,
             },
+            fit: Fit::default(),
             background: Background::Wallpaper { name: "dusk".into() },
             frame: Frame::default(),
         }
     }
+}
+
+/// How a recording is put on a canvas of another shape.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fit {
+    /// All of it is visible.
+    #[default]
+    Contain,
+    /// It covers the frame; the visible part follows the cursor.
+    Cover,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,6 +364,10 @@ pub enum Background {
     /// covering the canvas. Black in a version that does not have it.
     Wallpaper {
         name: String,
+    },
+    /// The user's own picture (JPEG or PNG), covering the canvas.
+    Image {
+        path: BundlePath,
     },
 }
 
@@ -384,8 +449,20 @@ pub struct Zoom {
     /// 1.0 is no zoom.
     pub scale: f64,
     pub target: ZoomTarget,
+    #[serde(default)]
+    pub style: ZoomStyle,
     pub motion: SpringParams,
     pub origin: ZoomOrigin,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZoomStyle {
+    /// The camera goes closer.
+    #[default]
+    Camera,
+    /// A round magnifying glass over the video.
+    Lens,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -442,6 +519,13 @@ pub struct CursorStyle {
     /// Shutter fraction for cursor motion blur, 0.0 disables it.
     pub motion_blur: f64,
     pub click_effect: ClickEffect,
+    /// How far the cursor leans into large movements, 0.0 to 1.0.
+    #[serde(default = "default_lean")]
+    pub lean: f64,
+}
+
+fn default_lean() -> f64 {
+    0.6
 }
 
 impl Default for CursorStyle {
@@ -453,6 +537,7 @@ impl Default for CursorStyle {
             hide_when_idle_ms: Some(2_000),
             motion_blur: default_motion_blur(),
             click_effect: ClickEffect::Ring,
+            lean: default_lean(),
         }
     }
 }
@@ -506,6 +591,8 @@ impl CursorPack {
 #[serde(rename_all = "snake_case")]
 pub enum ClickEffect {
     None,
+    /// The cursor gets smaller while the button is down, nothing else.
+    Press,
     /// A ring that grows and fades.
     Ring,
     /// Two rings, one after the other.
@@ -629,6 +716,8 @@ impl Project {
 
         match &c.background {
             Background::Solid { .. } => {}
+            // `BundlePath` cannot leave the bundle.
+            Background::Image { .. } => {}
             Background::Wallpaper { name } => v.check(
                 (1..=64).contains(&name.len())
                     && name
@@ -699,7 +788,24 @@ impl Project {
             );
         }
 
+        for (i, blur) in self.edit.blurs.iter().enumerate() {
+            let at = format!("edit.blurs[{i}]");
+            v.check(ids.insert(blur.id), &at, "duplicate id");
+            self.check_span(v, &at, blur.segment, blur.start, blur.end);
+            let [x, y, w, h] = blur.area;
+            for (name, value) in [("x", x), ("y", y), ("width", w), ("height", h)] {
+                v.range(value, 0.0, 1.0, &format!("{at}.area.{name}"));
+            }
+            v.check(
+                x + w <= 1.0 + 1e-9 && y + h <= 1.0 + 1e-9,
+                &at,
+                "the area is outside the recording",
+            );
+            v.range(blur.strength, 0.0, 1.0, &format!("{at}.strength"));
+        }
+
         let c = &self.edit.cursor;
+        v.range(c.lean, 0.0, 1.0, "edit.cursor.lean");
         v.range(c.scale, 0.25, 8.0, "edit.cursor.scale");
         v.range(c.smoothing, 0.0, 1.0, "edit.cursor.smoothing");
         v.range(c.motion_blur, 0.0, 1.0, "edit.cursor.motion_blur");

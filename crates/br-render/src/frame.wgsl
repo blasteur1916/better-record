@@ -5,7 +5,7 @@
 @group(1) @binding(1) var image_sampler: sampler;
 
 struct FrameParams {
-    // Video rectangle: x, y, width, height.
+    // Where the video is seen: x, y, width, height.
     rect: vec4<f32>,
     canvas: vec2<f32>,
     radius: f32,
@@ -15,12 +15,19 @@ struct FrameParams {
     // Top-left of the canvas in the render target (framebuffer pixels).
     origin: vec2<f32>,
     // Rows of projective maps, from the canvas as seen: to the canvas before
-    // the tilt, and to fractions of the video when the shutter opens and closes.
+    // the tilt, and to fractions of `rect` when the shutter opens and closes.
     to_flat: array<vec4<f32>, 3>,
     opening: array<vec4<f32>, 3>,
     closing: array<vec4<f32>, 3>,
     // Images averaged while the shutter is open.
     samples: f32,
+    // Which halving of the video a blurred area shows.
+    lod: f32,
+    unused: vec2<f32>,
+    // The part of the video in `rect`, and the blurred one: x, y, width and
+    // height in fractions of the video.
+    crop: vec4<f32>,
+    region: vec4<f32>,
 }
 
 fn project(row0: vec4<f32>, row1: vec4<f32>, row2: vec4<f32>, p: vec2<f32>) -> vec2<f32> {
@@ -95,8 +102,60 @@ fn fs_video(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let d = sd_rounded_box(uv * frame.rect.zw - half, half, frame.radius) / pixel;
         let coverage = clamp(0.5 - d, 0.0, 1.0);
         // The view decodes sRGB: the sample is linear light.
-        let color = textureSampleLevel(image, image_sampler, uv, 0.0).rgb;
+        let color = textureSampleLevel(image, image_sampler, frame.crop.xy + uv * frame.crop.zw, 0.0).rgb;
         sum += vec4<f32>(color * coverage, coverage);
+    }
+    return sum / f32(count);
+}
+
+// A smooth enlargement of a small level (cubic B-spline from four bilinear
+// samples): no squares show.
+fn smooth_sample(uv: vec2<f32>, level: f32) -> vec3<f32> {
+    let size = vec2<f32>(textureDimensions(image, i32(level)));
+    let p = uv * size - 0.5;
+    let f = fract(p);
+    let base = p - f;
+    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    let w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    let w3 = f * f * f / 6.0;
+    let w2 = 1.0 - w0 - w1 - w3;
+    let low = w0 + w1;
+    let high = w2 + w3;
+    let a = (base - 0.5 + w1 / low) / size;
+    let b = (base + 1.5 + w3 / high) / size;
+    let top = textureSampleLevel(image, image_sampler, a, level).rgb * low.x
+        + textureSampleLevel(image, image_sampler, vec2<f32>(b.x, a.y), level).rgb * high.x;
+    let bottom = textureSampleLevel(image, image_sampler, vec2<f32>(a.x, b.y), level).rgb * low.x
+        + textureSampleLevel(image, image_sampler, b, level).rgb * high.x;
+    return top * low.y + bottom * high.y;
+}
+
+// The part `region` of the video, blurred, over the video itself.
+@fragment
+fn fs_blur(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = frag.xy - frame.origin;
+    let first = project(frame.opening[0], frame.opening[1], frame.opening[2], p);
+    let last = project(frame.closing[0], frame.closing[1], frame.closing[2], p);
+    let half = frame.rect.zw * 0.5;
+    let middle = mix(first, last, 0.5) * frame.rect.zw;
+    let pixel = max(max(length(dpdx(middle)), length(dpdy(middle))), 1e-4);
+    // Of the region, as laid out.
+    let shown = frame.rect.zw / frame.crop.zw;
+    let region_half = frame.region.zw * 0.5 * shown;
+    let count = i32(frame.samples);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < count; i++) {
+        let uv = mix(first, last, (f32(i) + 0.5) / f32(count));
+        let d = sd_rounded_box(uv * frame.rect.zw - half, half, frame.radius) / pixel;
+        let at = frame.crop.xy + uv * frame.crop.zw;
+        let q = (at - frame.region.xy) * shown - region_half;
+        let e = sd_rounded_box(q, region_half, min(region_half.x, region_half.y) * 0.12) / pixel;
+        let coverage = clamp(0.5 - d, 0.0, 1.0) * clamp(0.5 - e, 0.0, 1.0);
+        if coverage > 0.0 {
+            let low = floor(frame.lod);
+            let color = mix(smooth_sample(at, low), smooth_sample(at, low + 1.0), frame.lod - low);
+            sum += vec4<f32>(color * coverage, coverage);
+        }
     }
     return sum / f32(count);
 }

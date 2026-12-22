@@ -1,16 +1,18 @@
 //! The clips and the sound of the open recording, as the editor changes them.
 
 use br_core::{ErrorCode, MediaTime};
-use br_project::schema::{AudioStyle, Clip, Edit};
+use br_project::schema::{AudioStyle, Blur, Clip, Edit};
 use br_project::{ItemId, SegmentId, Timeline};
 
-use crate::dto::{ClipBlock, SoundSettings, ms};
+use crate::dto::{BlurBlock, ClipBlock, SoundSettings, ms};
 use crate::error::AppError;
 
 /// Percent.
 const SPEEDS: std::ops::RangeInclusive<u32> = 25..=1600;
 const VOLUMES: std::ops::RangeInclusive<u32> = 0..=200;
 const MAX_CLIPS: usize = 2000;
+/// All of them may be drawn in the same frame.
+const MAX_BLURS: usize = 50;
 
 fn invalid(message: &str) -> AppError {
     AppError::new(ErrorCode::InvalidData, message)
@@ -119,6 +121,71 @@ pub fn timeline(edit: &Edit, segment: SegmentId, duration: MediaTime) -> Timelin
     Timeline::new(&edit.clips, segment, duration)
 }
 
+/// The blurred areas of `edit`, in time order.
+pub fn blurs(edit: &Edit, segment: SegmentId) -> Vec<BlurBlock> {
+    let mut blurs: Vec<&Blur> = edit.blurs.iter().filter(|b| b.segment == segment).collect();
+    blurs.sort_by_key(|b| b.start);
+    let mille = |v: f64| percent(v * 10.0, &(0..=1000));
+    blurs
+        .into_iter()
+        .map(|b| BlurBlock {
+            id: b.id.to_string(),
+            start_ms: ms(b.start),
+            end_ms: ms(b.end),
+            x: mille(b.area[0]),
+            y: mille(b.area[1]),
+            width: mille(b.area[2]),
+            height: mille(b.area[3]),
+            strength: percent(b.strength, &(0..=100)),
+        })
+        .collect()
+}
+
+/// Replaces the blurred areas of `segment`. `edit` is unchanged on error.
+pub fn set_blurs(
+    blocks: &[BlurBlock],
+    edit: &mut Edit,
+    segment: SegmentId,
+    duration: MediaTime,
+) -> Result<(), AppError> {
+    if blocks.len() > MAX_BLURS {
+        return Err(invalid("too many blurred areas"));
+    }
+    let mut blurs: Vec<Blur> = Vec::with_capacity(blocks.len());
+    for b in blocks {
+        let id: ItemId = b.id.parse().map_err(|_| invalid("a blurred area has an invalid id"))?;
+        if blurs.iter().any(|o| o.id == id) {
+            return Err(invalid("two blurred areas have the same id"));
+        }
+        let time = |value: u32| MediaTime::from_nanos(i64::from(value) * 1_000_000).min(duration);
+        // Up to the end, including what is below a millisecond.
+        let end = if b.end_ms >= ms(duration) {
+            duration
+        } else {
+            time(b.end_ms)
+        };
+        let start = time(b.start_ms);
+        if start >= end {
+            return Err(invalid("a blurred area must end after it starts"));
+        }
+        let inside = |start: u32, length: u32| length > 0 && start.checked_add(length).is_some_and(|end| end <= 1000);
+        if !inside(b.x, b.width) || !inside(b.y, b.height) || b.strength > 100 {
+            return Err(invalid("a blurred area is outside the picture"));
+        }
+        blurs.push(Blur {
+            id,
+            segment,
+            start,
+            end,
+            area: [b.x, b.y, b.width, b.height].map(|v| f64::from(v) / 1000.0),
+            strength: f64::from(b.strength) / 100.0,
+        });
+    }
+    edit.blurs.retain(|b| b.segment != segment);
+    edit.blurs.append(&mut blurs);
+    Ok(())
+}
+
 impl SoundSettings {
     pub fn of(edit: &Edit) -> Self {
         let a = &edit.audio;
@@ -127,6 +194,7 @@ impl SoundSettings {
             microphone_volume: percent(a.microphone_volume, &VOLUMES),
             noise_reduction: a.noise_reduction,
             ducking: percent(a.ducking, &(0..=100)),
+            enhance_voice: a.enhance_voice,
         }
     }
 
@@ -140,6 +208,7 @@ impl SoundSettings {
             microphone_volume: f64::from(self.microphone_volume) / 100.0,
             noise_reduction: self.noise_reduction,
             ducking: f64::from(self.ducking) / 100.0,
+            enhance_voice: self.enhance_voice,
         };
         Ok(())
     }
@@ -214,5 +283,48 @@ mod tests {
         let mut back = edit.clone();
         SoundSettings::of(&edit).apply(&mut back).unwrap();
         assert_eq!(back, edit);
+    }
+
+    #[test]
+    fn blurred_areas_are_replaced_or_refused() {
+        let mut edit = Edit::default();
+        let block = BlurBlock {
+            id: ItemId::new().to_string(),
+            start_ms: 1000,
+            end_ms: 99_999,
+            x: 100,
+            y: 200,
+            width: 300,
+            height: 800,
+            strength: 60,
+        };
+        set_blurs(std::slice::from_ref(&block), &mut edit, SEGMENT, DURATION).unwrap();
+        assert_eq!(edit.blurs[0].end, DURATION);
+        let shown = blurs(&edit, SEGMENT);
+        assert_eq!((shown[0].x, shown[0].height, shown[0].end_ms), (100, 800, ms(DURATION)));
+        let before = edit.clone();
+        for wrong in [
+            BlurBlock {
+                x: 701,
+                ..block.clone()
+            },
+            BlurBlock {
+                width: 0,
+                ..block.clone()
+            },
+            BlurBlock {
+                end_ms: 1000,
+                ..block.clone()
+            },
+            BlurBlock {
+                strength: 101,
+                ..block.clone()
+            },
+        ] {
+            set_blurs(&[wrong], &mut edit, SEGMENT, DURATION).unwrap_err();
+            assert_eq!(edit, before);
+        }
+        set_blurs(&[], &mut edit, SEGMENT, DURATION).unwrap();
+        assert!(edit.blurs.is_empty());
     }
 }

@@ -63,6 +63,8 @@ export const solids: readonly Preset[] = [
 /** The same background in CSS (angles have the same meaning in both; wallpapers are small copies). */
 export function toCss(b: SceneBackground): string {
   if (b.kind === "solid") return b.color;
+  // Read from the project: `useBackgroundCss`.
+  if (b.kind === "image") return "#000000";
   if (b.kind === "wallpaper") {
     const url = previews.get(b.name);
     return url === undefined ? "#000000" : `url("${url}") center / cover`;
@@ -72,6 +74,9 @@ export function toCss(b: SceneBackground): string {
 }
 
 export function sameBackground(a: SceneBackground, b: SceneBackground): boolean {
+  if (a.kind === "image" || b.kind === "image") {
+    return a.kind === "image" && b.kind === "image" && a.path === b.path;
+  }
   if (a.kind === "wallpaper" || b.kind === "wallpaper") {
     return a.kind === "wallpaper" && b.kind === "wallpaper" && a.name === b.name;
   }

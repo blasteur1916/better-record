@@ -4,7 +4,7 @@ import { useState } from "react";
 import { call, commands, describe, type ProjectSummary } from "../../ipc";
 import { formatDate, formatDuration } from "../../lib/time";
 import { appear, Badge, cn, ConfirmDialog, Icon, Menu, Spinner, spring } from "../../ui";
-import { toCss } from "../editor/scenes";
+import { useBackgroundCss } from "../editor/useBackgroundCss";
 import { useThumbnail } from "./useThumbnail";
 
 type Props = {
@@ -123,10 +123,11 @@ export function ProjectCard({ project, index = 0, onOpen, selected = null, onTog
             />
           ) : (
             <>
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{project.title}</span>
               {!live && !selecting && (
                 <Menu
                   label={`Options for ${project.title}`}
-                  className="-ml-1.5 flex size-7 shrink-0 items-center justify-center rounded-full text-fg-subtle transition-all duration-300 hover:rotate-45 hover:bg-fg/10 hover:text-fg"
+                  className="-mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-full text-fg-subtle transition-all duration-300 hover:rotate-45 hover:bg-fg/10 hover:text-fg"
                   items={[
                     {
                       label: "Rename",
@@ -157,7 +158,6 @@ export function ProjectCard({ project, index = 0, onOpen, selected = null, onTog
                   <Icon name="settings" size={19} />
                 </Menu>
               )}
-              <span className="truncate text-sm font-semibold text-fg">{project.title}</span>
             </>
           )}
         </div>
@@ -187,9 +187,10 @@ export function ProjectCard({ project, index = 0, onOpen, selected = null, onTog
 /** The thumbnail in its scene: the same background, padding and corners as the preview. */
 function Framed({ project, url }: { project: ProjectSummary; url: string }) {
   const { background, padding, cornerRadius, shadowOpacity } = project.appearance;
+  const css = useBackgroundCss(project.path, background);
   const inset = `${(padding / 5).toString()}cqh`;
   return (
-    <div className="[container-type:size] flex size-full items-center justify-center" style={{ background: toCss(background) }}>
+    <div className="[container-type:size] flex size-full items-center justify-center" style={{ background: css }}>
       <img
         src={url}
         alt=""

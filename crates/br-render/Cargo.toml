@@ -16,6 +16,7 @@ png = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 zune-jpeg = { workspace = true }
+cosmic-text = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

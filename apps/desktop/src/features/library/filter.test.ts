@@ -29,6 +29,10 @@ const project = (title: string, createdAt: string): ProjectSummary => ({
     follow: "natural",
     tilt: 50,
     motionBlur: 50,
+    cover: false,
+    cursorLean: 60,
+    closeText: true,
+    showShortcuts: false,
   },
 });
 const projects = [

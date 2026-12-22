@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use br_project::schema::AudioStyle;
 use nnnoiseless::DenoiseState;
 
+use crate::voice::Enhancer;
 use crate::wav::WavReader;
 use crate::{AudioError, SAMPLE_RATE, signed};
 
@@ -15,7 +16,7 @@ pub const BLOCK: usize = DenoiseState::FRAME_SIZE;
 const WARM_UP: i64 = 200;
 
 /// Louder than this, the microphone holds a voice (about -42 dB).
-const VOICE: f32 = 0.008;
+pub(crate) const VOICE: f32 = 0.008;
 /// Blocks the computer's sound stays low after the voice (0.4 s).
 const HOLD: u32 = 40;
 /// Share of the way to its new level the computer's sound goes per block:
@@ -43,6 +44,7 @@ pub struct Mixer {
     system: Option<WavReader>,
     microphone: Option<WavReader>,
     denoiser: Box<DenoiseState<'static>>,
+    enhancer: Enhancer,
     style: AudioStyle,
     /// Of the next block.
     position: i64,
@@ -69,6 +71,7 @@ impl Mixer {
             system: open(&tracks.system)?,
             microphone: open(&tracks.microphone)?,
             denoiser: DenoiseState::new(),
+            enhancer: Enhancer::new(),
             style,
             position: 0,
             voice: 0,
@@ -84,6 +87,9 @@ impl Mixer {
         if style.noise_reduction && !self.style.noise_reduction {
             self.denoiser = DenoiseState::new();
         }
+        if style.enhance_voice && !self.style.enhance_voice {
+            self.enhancer = Enhancer::new();
+        }
         self.style = style;
     }
 
@@ -94,6 +100,7 @@ impl Mixer {
     /// The next block starts at `position` (a sample of the recording).
     pub fn seek(&mut self, position: i64) -> Result<(), AudioError> {
         self.denoiser = DenoiseState::new();
+        self.enhancer = Enhancer::new();
         self.voice = 0;
         self.ducking = 1.0;
         self.gains = None;
@@ -129,6 +136,9 @@ impl Mixer {
             } else {
                 self.voice.saturating_sub(1)
             };
+            if self.style.enhance_voice {
+                self.enhancer.process(&mut voice);
+            }
         }
         #[expect(clippy::cast_possible_truncation, reason = "gains")]
         let (system_volume, microphone_volume, strength) = (

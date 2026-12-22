@@ -23,12 +23,12 @@ use br_project::color::Color;
 use br_project::input_log::{Buttons, InputEvent, InputKind, Modifiers};
 use br_project::schema::{Background, CaptureGeometry, CursorPack, CursorStyle, Frame, GradientStop, Shadow};
 use br_project::tracks::{CursorIndex, CursorKind, CursorShape, GeometryChange, GeometryTrack};
-use br_render::compositor::Region;
+use br_render::compositor::{BlurDraw, LensDraw, Region};
 use br_render::cursor::CursorTrack;
 use br_render::cursors::{CursorSet, cursor_at};
 use br_render::layout::Layout;
 use br_render::mapping::CaptureMapping;
-use br_render::{ClickDraw, Compositor, CursorDraw, Scene};
+use br_render::{ClickDraw, Compositor, CursorDraw, Extras, Scene};
 
 const TARGET: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -374,22 +374,15 @@ fn the_cursor_hotspot_lands_within_one_physical_pixel() {
         let layout = Layout::new(case.canvas, encoded, &frame);
         // A cursor captured at the display's scale: 7 px at 100 %, 11 at 150 %.
         let size = if scale > 1.0 { 11 } else { 7 };
-        let mut set = dot_cursor(
+        let set = dot_cursor(
             &tmp.path().join(case.name.replace(' ', "_")),
             size,
             scale,
             CursorKind::Custom,
         );
         let track = CursorTrack::new(&pointer(MediaTime::ZERO, case.at.0, case.at.1));
-        let cursor = cursor_at(
-            case.time,
-            &track,
-            &mapping,
-            &layout,
-            &mut set,
-            &natural(CursorPack::System),
-        )
-        .expect(case.name);
+        let cursor =
+            cursor_at(case.time, &track, &mapping, &layout, &set, &natural(CursorPack::System)).expect(case.name);
         let video = solid_video(&gpu, encoded, [0, 0, 0]);
         let scene = Scene {
             layout,
@@ -398,6 +391,7 @@ fn the_cursor_hotspot_lands_within_one_physical_pixel() {
             background: &black(),
             video: &video,
             cursor: Some(cursor),
+            extras: Extras::default(),
         };
         let rgba = render(&gpu, &mut compositor, &scene);
 
@@ -445,7 +439,7 @@ fn a_zoomed_video_and_its_cursor_stay_together() {
         size,
     );
     let track = CursorTrack::new(&pointer(MediaTime::ZERO, 203.5, 103.5));
-    let mut set = dot_cursor(tmp.path(), 7, 1.0, CursorKind::Custom);
+    let set = dot_cursor(tmp.path(), 7, 1.0, CursorKind::Custom);
     for (scale, pan, tilt) in [
         (1.0, [0.0, 0.0], [0.0, 0.0]),
         (1.37, [0.4, -0.2], [0.0, 0.0]),
@@ -457,7 +451,7 @@ fn a_zoomed_video_and_its_cursor_stay_together() {
             ..plain_frame()
         };
         let layout = Layout::new(canvas, size, &frame).with_view(&br_render::camera::View { scale, pan, tilt });
-        let cursor = cursor_at(ms(1), &track, &mapping, &layout, &mut set, &natural(CursorPack::System)).unwrap();
+        let cursor = cursor_at(ms(1), &track, &mapping, &layout, &set, &natural(CursorPack::System)).unwrap();
         let mut centre = |cursor| {
             let scene = Scene {
                 layout,
@@ -466,6 +460,7 @@ fn a_zoomed_video_and_its_cursor_stay_together() {
                 background: &black(),
                 video: &video,
                 cursor,
+                extras: Extras::default(),
             };
             centroid(&render(&gpu, &mut compositor, &scene), canvas)
         };
@@ -506,6 +501,7 @@ fn motion_blur_spreads_light_along_the_movement_only() {
             background: &black(),
             video: &video,
             cursor: None,
+            extras: Extras::default(),
         };
         render(&gpu, &mut compositor, &scene)
     };
@@ -541,8 +537,8 @@ fn a_moving_cursor_is_blurred_and_a_ring_is_drawn_under_it() {
         size,
     );
     let track = CursorTrack::new(&pointer(MediaTime::ZERO, 100.0, 50.0));
-    let mut set = dot_cursor(tmp.path(), 7, 1.0, CursorKind::Custom);
-    let still = cursor_at(ms(1), &track, &mapping, &layout, &mut set, &natural(CursorPack::System)).unwrap();
+    let set = dot_cursor(tmp.path(), 7, 1.0, CursorKind::Custom);
+    let still = cursor_at(ms(1), &track, &mapping, &layout, &set, &natural(CursorPack::System)).unwrap();
     let mut draw = |cursor, clicks: &[ClickDraw]| {
         let scene = Scene {
             layout,
@@ -551,6 +547,7 @@ fn a_moving_cursor_is_blurred_and_a_ring_is_drawn_under_it() {
             background: &black(),
             video: &video,
             cursor,
+            extras: Extras::default(),
         };
         render(&gpu, &mut compositor, &scene)
     };
@@ -562,6 +559,7 @@ fn a_moving_cursor_is_blurred_and_a_ring_is_drawn_under_it() {
     // Turned towards the viewer, the point stays and the shape changes.
     let turned = CursorDraw {
         tilt: [0.7; 2],
+        lean: 0.0,
         snap: false,
         ..still.clone()
     };
@@ -612,7 +610,7 @@ fn vector_cursors_replace_standard_shapes_at_their_hotspot() {
                 scale: ScaleFactor::new(scale).unwrap(),
             }],
         };
-        let mut set = CursorSet::load(&index, tmp.path());
+        let set = CursorSet::load(&index, tmp.path());
         let size = PhysicalSize::new(320, 200);
         let layout = Layout::new(size, size, &plain_frame());
         let mapping = CaptureMapping::new(
@@ -624,15 +622,7 @@ fn vector_cursors_replace_standard_shapes_at_their_hotspot() {
             size,
         );
         let track = CursorTrack::new(&pointer(MediaTime::ZERO, 100.0, 60.0));
-        let cursor = cursor_at(
-            ms(1),
-            &track,
-            &mapping,
-            &layout,
-            &mut set,
-            &natural(CursorPack::Graphite),
-        )
-        .unwrap();
+        let cursor = cursor_at(ms(1), &track, &mapping, &layout, &set, &natural(CursorPack::Graphite)).unwrap();
         // Drawn at 32 x scale pixels, from our vector art, plus its margin.
         assert_eq!(cursor.image.width, (40.0 * scale) as u32);
         let video = solid_video(&gpu, size, [90, 90, 90]);
@@ -643,6 +633,7 @@ fn vector_cursors_replace_standard_shapes_at_their_hotspot() {
             background: &black(),
             video: &video,
             cursor: Some(cursor),
+            extras: Extras::default(),
         };
         let rgba = render(&gpu, &mut compositor, &scene);
         let grey = pixel(&rgba, size, 10, 10);
@@ -698,6 +689,7 @@ fn video_colours_pass_through_unchanged() {
         background: &black(),
         video: &video,
         cursor: None,
+        extras: Extras::default(),
     };
     let rgba = render(&gpu, &mut compositor, &scene);
     for (i, want) in colours.iter().enumerate() {
@@ -758,7 +750,9 @@ fn edges_have_no_dark_halo() {
                 snap: true,
                 motion: [0.0; 2],
                 tilt: [0.0; 2],
+                lean: 0.0,
             }),
+            extras: Extras::default(),
         };
         let rgba = render(&gpu, &mut compositor, &scene);
         let darkest = rgba.chunks(4).flat_map(|p| p[..3].to_vec()).min().unwrap();
@@ -801,6 +795,7 @@ fn gradient_and_shadow() {
         background: &gradient,
         video: &video,
         cursor: None,
+        extras: Extras::default(),
     };
     let rgba = render(&gpu, &mut compositor, &scene);
     let row: Vec<u8> = (0..canvas.width).map(|x| pixel(&rgba, canvas, x, 10)[0]).collect();
@@ -835,6 +830,7 @@ fn gradient_and_shadow() {
         background: &white,
         video: &video,
         cursor: None,
+        extras: Extras::default(),
     };
     let rgba = render(&gpu, &mut compositor, &scene);
     let bottom = (layout.content.y + layout.content.height) as u32;
@@ -872,6 +868,7 @@ fn a_canvas_drawn_into_part_of_a_larger_target() {
         background: &black(),
         video: &video,
         cursor: None,
+        extras: Extras::default(),
     };
     let rgba = render_target(&gpu, &mut compositor, &scene, target, Some(region));
     assert_eq!(
@@ -910,6 +907,7 @@ fn a_wallpaper_covers_the_canvas() {
             background: &background,
             video: &video,
             cursor: None,
+            extras: Extras::default(),
         };
         render(&gpu, &mut compositor, &scene)
     };
@@ -930,4 +928,101 @@ fn a_wallpaper_covers_the_canvas() {
     }
 
     assert_eq!(pixel(&draw(wide, "no-such-picture"), wide, 5, 5), [0, 0, 0]);
+}
+
+/// Black and white columns, 2 pixels wide.
+fn stripes(gpu: &GpuContext, size: PhysicalSize) -> wgpu::TextureView {
+    let px: Vec<u8> = (0..size.height)
+        .flat_map(|_| 0..size.width)
+        .flat_map(|x| if x / 2 % 2 == 0 { [255; 4] } else { [0, 0, 0, 255] })
+        .collect();
+    video(gpu, size, &px)
+}
+
+#[test]
+fn a_blurred_area_cannot_be_read_and_the_rest_is_untouched() {
+    let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(gpu) = gpu() else { return };
+    let mut compositor = Compositor::new(gpu.device(), TARGET).unwrap();
+    let size = PhysicalSize::new(400, 200);
+    let video = stripes(&gpu, size);
+    let mut draw = |blurs: Vec<BlurDraw>| {
+        let scene = Scene {
+            layout: Layout::new(size, size, &plain_frame()),
+            shutter: None,
+            clicks: &[],
+            background: &black(),
+            video: &video,
+            cursor: None,
+            extras: Extras {
+                blurs,
+                ..Extras::default()
+            },
+        };
+        render(&gpu, &mut compositor, &scene)
+    };
+    let sharp = draw(Vec::new());
+    let blurred = draw(vec![BlurDraw {
+        area: [0.25, 0.25, 0.5, 0.5],
+        strength: 0.0,
+    }]);
+    let red = |rgba: &[u8], x, y| pixel(rgba, size, x, y)[0];
+    for x in 120..280 {
+        // Half the light everywhere, also at the weakest setting.
+        assert!(
+            (184..=192).contains(&red(&blurred, x, 100)),
+            "{x}: {}",
+            red(&blurred, x, 100)
+        );
+    }
+    for (x, y) in [(50, 100), (97, 100), (303, 100), (200, 47), (200, 153)] {
+        assert_eq!(red(&blurred, x, y), red(&sharp, x, y), "{x}, {y}");
+    }
+}
+
+#[test]
+fn a_lens_shows_an_enlarged_picture_inside_only() {
+    let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(gpu) = gpu() else { return };
+    let mut compositor = Compositor::new(gpu.device(), TARGET).unwrap();
+    let size = PhysicalSize::new(400, 200);
+    // White right of the middle.
+    let px: Vec<u8> = (0..size.height)
+        .flat_map(|_| 0..size.width)
+        .flat_map(|x| if x >= 210 { [255; 4] } else { [40, 40, 40, 255] })
+        .collect();
+    let video = video(&gpu, size, &px);
+    let layout = Layout::new(size, size, &plain_frame());
+    let scene = Scene {
+        layout,
+        shutter: None,
+        clicks: &[],
+        background: &black(),
+        video: &video,
+        cursor: None,
+        extras: Extras {
+            lens: Some(LensDraw {
+                x: 200.0,
+                y: 100.0,
+                radius: 60.0,
+                layout: layout.magnified(3.0, (200.0, 100.0)),
+                shutter: None,
+                cursor: None,
+                clicks: Vec::new(),
+            }),
+            ..Extras::default()
+        },
+    };
+    let rgba = render(&gpu, &mut compositor, &scene);
+    let red = |x, y| pixel(&rgba, size, x, y)[0];
+    // The edge at 210 is seen at 230 in the glass.
+    assert!(
+        red(226, 100) < 60 && red(234, 100) > 250,
+        "{} {}",
+        red(226, 100),
+        red(234, 100)
+    );
+    // Outside, only its shadow; far away, nothing.
+    assert_eq!((red(20, 20), red(390, 100)), (40, 255));
+    assert!((100..250).contains(&red(262, 100)), "{}", red(262, 100));
 }

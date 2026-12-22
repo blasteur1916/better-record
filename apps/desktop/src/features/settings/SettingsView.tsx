@@ -26,6 +26,9 @@ export function SettingsView({ settings, folder, onRevealFolder }: Props) {
           <Row icon="sparkle" title="Animations" detail="Movement of pages and buttons">
             <Toggle label="Animations" checked={settings.animations} onChange={settings.setAnimations} />
           </Row>
+          <Row icon="timer" title="Countdown" detail="3, 2, 1 before a recording starts">
+            <Toggle label="Countdown" checked={settings.countdown} onChange={settings.setCountdown} />
+          </Row>
           <Row icon="info" title="Better Record" detail={version && `Version ${version}`} />
         </div>
       </div>

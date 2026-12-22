@@ -10,6 +10,9 @@
 //! - [`layout`]: the video on the canvas (padding, corner radius, shadow).
 //! - [`camera`] and [`autozoom`]: zooms simulated by springs, and where to
 //!   put them (ADR 0012).
+//! - [`reframe`]: the part of the video seen on a canvas of another shape.
+//! - [`lens`]: zooms drawn as a magnifying glass.
+//! - [`label`] and [`keys`]: text on the video.
 //! - [`recording`]: all of these at one time, for one frame.
 //! - [`typing`]: when and where text was typed.
 //! - [`wallpapers`]: the pictures that come with the app.
@@ -27,15 +30,19 @@ pub mod compositor;
 pub mod cursor;
 pub mod cursor_art;
 pub mod cursors;
+pub mod keys;
+pub mod label;
 pub mod layout;
+pub mod lens;
 pub mod mapping;
 pub mod recording;
+pub mod reframe;
 pub mod typing;
 pub mod wallpapers;
 
 use br_core::ErrorCode;
 
-pub use compositor::{ClickDraw, Compositor, CursorDraw, Scene};
+pub use compositor::{ClickDraw, Compositor, CursorDraw, Extras, Scene};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

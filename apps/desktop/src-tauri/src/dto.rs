@@ -194,6 +194,7 @@ pub struct ProjectInfo {
     pub events: Vec<TimelineEvent>,
     pub clips: Vec<ClipBlock>,
     pub zooms: Vec<ZoomBlock>,
+    pub blurs: Vec<BlurBlock>,
     pub appearance: Appearance,
     /// Which sounds were recorded.
     pub has_system_sound: bool,
@@ -226,6 +227,25 @@ pub struct SoundSettings {
     pub noise_reduction: bool,
     /// How much the computer is lowered while someone speaks. Percent, 0 to 100.
     pub ducking: u32,
+    /// Evens out and clears up the voice.
+    pub enhance_voice: bool,
+}
+
+/// A blurred rectangle of the recording. Its place is in thousandths of the
+/// picture.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BlurBlock {
+    /// A UUID; the page makes one for a new area.
+    pub id: String,
+    pub start_ms: u32,
+    pub end_ms: u32,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    /// Percent, 0 to 100.
+    pub strength: u32,
 }
 
 /// A zoom on the timeline.
@@ -239,8 +259,18 @@ pub struct ZoomBlock {
     /// Percent, 110 to 500.
     pub scale: u32,
     pub focus: ZoomFocus,
+    pub style: ZoomLook,
     /// Made from the clicks, and replaced when they are used again.
     pub auto: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ZoomLook {
+    /// The camera goes closer.
+    Camera,
+    /// A round magnifying glass over the video.
+    Lens,
 }
 
 /// Where a zoom looks.
@@ -259,6 +289,8 @@ pub enum ZoomFocus {
 #[serde(rename_all = "camelCase")]
 pub struct Appearance {
     pub aspect: SceneAspect,
+    /// Covers the frame, following the cursor, instead of showing everything.
+    pub cover: bool,
     pub background: SceneBackground,
     /// 0 to 450.
     pub padding: u32,
@@ -278,6 +310,12 @@ pub struct Appearance {
     /// Percent, 0 to 100.
     pub cursor_motion_blur: u32,
     pub click_effect: ClickAnimation,
+    /// How far the cursor leans into large movements. Percent, 0 to 100.
+    pub cursor_lean: u32,
+    /// Go closer to text while it is typed.
+    pub close_text: bool,
+    /// Show the keyboard shortcuts used.
+    pub show_shortcuts: bool,
     /// How zooms follow the cursor.
     pub follow: CameraFollow,
     /// How much the video tilts while the camera moves. Percent, 0 to 100.
@@ -291,6 +329,8 @@ pub struct Appearance {
 #[serde(rename_all = "camelCase")]
 pub enum ClickAnimation {
     None,
+    /// The cursor gets smaller, nothing else.
+    Press,
     Ring,
     Ripple,
     Pulse,
@@ -315,7 +355,7 @@ pub enum SceneAspect {
     Landscape,
     /// 1:1
     Square,
-    /// 9:16 (kept when a project has it).
+    /// 9:16
     Portrait,
 }
 
@@ -333,6 +373,10 @@ pub enum SceneBackground {
     /// A picture that comes with the app, by name.
     Wallpaper {
         name: String,
+    },
+    /// The user's own picture: a file of the project.
+    Image {
+        path: String,
     },
 }
 

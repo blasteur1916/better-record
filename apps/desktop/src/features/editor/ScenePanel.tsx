@@ -1,10 +1,18 @@
-import type { Appearance, SceneBackground } from "../../ipc";
+import { call, commands, describe, type Appearance, type SceneBackground } from "../../ipc";
 import { Button, cn, ColorField, Panel, SegmentedControl, Slider, Swatch } from "../../ui";
 import { gradients, sameBackground, solids, toCss } from "./scenes";
+import { useBackgroundCss } from "./useBackgroundCss";
 
-type Props = { appearance: Appearance; wallpapers: readonly string[]; onChange: (appearance: Appearance) => void };
+type Props = {
+  /** Path of the project, which holds the user's own picture. */
+  project: string;
+  appearance: Appearance;
+  wallpapers: readonly string[];
+  onChange: (appearance: Appearance) => void;
+  onError: (message: string) => void;
+};
 
-type Kind = SceneBackground["kind"];
+type Kind = Exclude<SceneBackground["kind"], "image">;
 
 const kinds = [
   { value: "wallpaper", label: "Images" },
@@ -24,8 +32,10 @@ const defaults: Pick<Appearance, "background" | "padding" | "cornerRadius" | "sh
 const percent = (perMille: number) => `${(perMille / 10).toFixed(perMille % 10 === 0 ? 0 : 1)}%`;
 
 /** What surrounds the recording: background, frame, shadow. */
-export function ScenePanel({ appearance, wallpapers, onChange }: Props) {
+export function ScenePanel({ project, appearance, wallpapers, onChange, onError }: Props) {
   const { background } = appearance;
+  const kind: Kind = background.kind === "image" ? "wallpaper" : background.kind;
+  const current = useBackgroundCss(project, background);
   const set = (change: Partial<Appearance>) => {
     onChange({ ...appearance, ...change });
   };
@@ -33,10 +43,19 @@ export function ScenePanel({ appearance, wallpapers, onChange }: Props) {
     name: name.charAt(0).toUpperCase() + name.slice(1),
     background: { kind: "wallpaper", name } as const,
   }));
-  const presets = { wallpaper: pictures, gradient: gradients, solid: solids }[background.kind];
-  const setKind = (kind: Kind) => {
-    const first = { wallpaper: pictures, gradient: gradients, solid: solids }[kind][0];
-    if (kind !== background.kind && first) set({ background: first.background });
+  const presets = { wallpaper: pictures, gradient: gradients, solid: solids }[kind];
+  const pickPicture = () => {
+    call(commands.pickBackground())
+      .then((path) => {
+        if (path !== null) set({ background: { kind: "image", path } });
+      })
+      .catch((e: unknown) => {
+        onError(describe(e));
+      });
+  };
+  const setKind = (next: Kind) => {
+    const first = { wallpaper: pictures, gradient: gradients, solid: solids }[next][0];
+    if (next !== kind && first) set({ background: first.background });
   };
   const isDefault =
     sameBackground(background, defaults.background) &&
@@ -62,13 +81,13 @@ export function ScenePanel({ appearance, wallpapers, onChange }: Props) {
       }
     >
       <Group title="Background">
-        <SegmentedControl label="Background type" options={kinds} value={background.kind} onChange={setKind} />
-        <div role="radiogroup" aria-label="Background" className={cn("grid gap-2", background.kind === "wallpaper" ? "grid-cols-3" : "grid-cols-5")}>
+        <SegmentedControl label="Background type" options={kinds} value={kind} onChange={setKind} />
+        <div role="radiogroup" aria-label="Background" className={cn("grid gap-2", kind === "wallpaper" ? "grid-cols-3" : "grid-cols-5")}>
           {presets.map((p) => (
             <Swatch
               key={p.name}
               label={p.name}
-              wide={background.kind === "wallpaper"}
+              wide={kind === "wallpaper"}
               background={toCss(p.background)}
               selected={sameBackground(p.background, background)}
               onSelect={() => {
@@ -76,7 +95,15 @@ export function ScenePanel({ appearance, wallpapers, onChange }: Props) {
               }}
             />
           ))}
+          {background.kind === "image" && (
+            <Swatch label="My picture" wide background={current} selected onSelect={() => undefined} />
+          )}
         </div>
+        {kind === "wallpaper" && (
+          <Button icon="scene" onClick={pickPicture}>
+            Use my own picture
+          </Button>
+        )}
         {background.kind === "solid" ? (
           <ColorField
             label="Color"

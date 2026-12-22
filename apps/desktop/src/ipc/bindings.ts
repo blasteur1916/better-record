@@ -11,8 +11,12 @@ export const commands = {
 	listSources: (options?: InvokeOptions) => typedError<Sources_Serialize, AppError>(__TAURI_INVOKE("list_sources", undefined, options)),
 	/** The microphones plugged in, the default one first. */
 	listMicrophones: (options?: InvokeOptions) => typedError<MicrophoneSource[], AppError>(__TAURI_INVOKE("list_microphones", undefined, options)),
-	/** Starts recording `source` into a new bundle in the user's Videos folder. */
-	startRecording: (source: SourceRef, sound: SoundSources, options?: InvokeOptions) => typedError<RecordingStarted, AppError>(__TAURI_INVOKE("start_recording", { source, sound }, options)),
+	/**
+	 * Starts recording `source` into a new bundle in the user's Videos folder,
+	 * after a countdown if asked. `None` when that was cancelled.
+	 */
+	startRecording: (source: SourceRef, sound: SoundSources, countdown: boolean, options?: InvokeOptions) => typedError<RecordingStarted | null, AppError>(__TAURI_INVOKE("start_recording", { source, sound, countdown }, options)),
+	cancelCountdown: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_countdown", undefined, options),
 	/** Stops the recording. `RecordingFinished` is also emitted. */
 	stopRecording: (options?: InvokeOptions) => typedError<RecordingFinished_Serialize, AppError>(__TAURI_INVOKE("stop_recording", undefined, options)),
 	isRecording: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("is_recording", undefined, options),
@@ -49,8 +53,17 @@ export const commands = {
 	 * are kept, in order, and their speeds.
 	 */
 	setClips: (clips: ClipBlock[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_clips", { clips }, options)),
+	/** Replaces the blurred areas of the open project. */
+	setBlurs: (blurs: BlurBlock[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_blurs", { blurs }, options)),
 	/** Changes how the sounds of the open project are mixed. */
 	setSound: (sound: SoundSettings, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_sound", { sound }, options)),
+	/**
+	 * Asks for a picture and copies it into the open project, to be used as a
+	 * background. Its path in the project; `None` when cancelled.
+	 */
+	pickBackground: (options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("pick_background", undefined, options)),
+	/** A small copy of a picture of a project, as a `data:` URL. */
+	backgroundSample: (project: string, path: string, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("background_sample", { project, path }, options)),
 	/** Makes zooms from the clicks again, keeping the user's own. */
 	suggestZooms: (options?: InvokeOptions) => typedError<ZoomBlock[], AppError>(__TAURI_INVOKE("suggest_zooms", undefined, options)),
 	/** The wallpapers and cursors to choose from. */
@@ -135,6 +148,8 @@ export type AppError = {
  */
 export type Appearance = {
 	aspect: SceneAspect,
+	/**  Covers the frame, following the cursor, instead of showing everything. */
+	cover: boolean,
 	background: SceneBackground,
 	/**  0 to 450. */
 	padding: number,
@@ -154,6 +169,12 @@ export type Appearance = {
 	/**  Percent, 0 to 100. */
 	cursorMotionBlur: number,
 	clickEffect: ClickAnimation,
+	/**  How far the cursor leans into large movements. Percent, 0 to 100. */
+	cursorLean: number,
+	/**  Go closer to text while it is typed. */
+	closeText: boolean,
+	/**  Show the keyboard shortcuts used. */
+	showShortcuts: boolean,
 	/**  How zooms follow the cursor. */
 	follow: CameraFollow,
 	/**  How much the video tilts while the camera moves. Percent, 0 to 100. */
@@ -162,10 +183,29 @@ export type Appearance = {
 	motionBlur: number,
 };
 
+/**
+ *  A blurred rectangle of the recording. Its place is in thousandths of the
+ *  picture.
+ */
+export type BlurBlock = {
+	/**  A UUID; the page makes one for a new area. */
+	id: string,
+	startMs: number,
+	endMs: number,
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+	/**  Percent, 0 to 100. */
+	strength: number,
+};
+
 export type CameraFollow = "natural" | "centered";
 
 /**  What a click looks like. */
-export type ClickAnimation = "none" | "ring" | "ripple" | "pulse" | 
+export type ClickAnimation = "none" | 
+/**  The cursor gets smaller, nothing else. */
+"press" | "ring" | "ripple" | "pulse" | 
 /**  The cursor tips over in 3D. */
 "tilt";
 
@@ -323,6 +363,7 @@ export type ProjectInfo = {
 	events: TimelineEvent[],
 	clips: ClipBlock[],
 	zooms: ZoomBlock[],
+	blurs: BlurBlock[],
 	appearance: Appearance,
 	/**  Which sounds were recorded. */
 	hasSystemSound: boolean,
@@ -418,7 +459,7 @@ export type SceneAspect =
 "landscape" | 
 /**  1:1 */
 "square" | 
-/**  9:16 (kept when a project has it). */
+/**  9:16 */
 "portrait";
 
 /**  What the scene can be made of. */
@@ -433,7 +474,9 @@ export type SceneBackground = { kind: "solid"; color: string } | { kind: "gradie
 /**  Degrees, 0 to 359. */
 angle: number } | 
 /**  A picture that comes with the app, by name. */
-{ kind: "wallpaper"; name: string };
+{ kind: "wallpaper"; name: string } | 
+/**  The user's own picture: a file of the project. */
+{ kind: "image"; path: string };
 
 export type SceneStop = {
 	/**  `#RRGGBB` or `#RRGGBBAA`. */
@@ -451,6 +494,8 @@ export type SoundSettings = {
 	noiseReduction: boolean,
 	/**  How much the computer is lowered while someone speaks. Percent, 0 to 100. */
 	ducking: number,
+	/**  Evens out and clears up the voice. */
+	enhanceVoice: boolean,
 };
 
 /**  Which sounds to record with it. */
@@ -532,6 +577,7 @@ export type ZoomBlock = {
 	/**  Percent, 110 to 500. */
 	scale: number,
 	focus: ZoomFocus,
+	style: ZoomLook,
 	/**  Made from the clicks, and replaced when they are used again. */
 	auto: boolean,
 };
@@ -542,6 +588,12 @@ export type ZoomFocus =
 { kind: "cursor" } | 
 /**  Thousandths of the picture, from its top left. */
 { kind: "point"; x: number; y: number };
+
+export type ZoomLook = 
+/**  The camera goes closer. */
+"camera" | 
+/**  A round magnifying glass over the video. */
+"lens";
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

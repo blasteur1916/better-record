@@ -10,6 +10,7 @@
 
 pub mod appearance;
 pub mod commands;
+pub mod countdown;
 pub mod dto;
 pub mod editing;
 pub mod error;
@@ -17,6 +18,7 @@ pub mod events;
 pub mod export;
 pub mod ipc;
 pub mod library;
+pub mod picture;
 pub mod project;
 pub mod recording;
 pub mod sources;
@@ -51,6 +53,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(recording::Recorder::default())
         .manage(export::Exporter::default())
+        .manage(countdown::Countdown::default())
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
             ipc.mount_events(app)?;
@@ -71,8 +74,11 @@ pub fn run() {
             // Closing the window while recording finishes the bundle cleanly
             // (bounded, see `RecordingSession::stop`) instead of leaving it
             // to crash recovery.
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
+            if window.label() == "main"
+                && let tauri::WindowEvent::CloseRequested { .. } = event
+            {
                 let app = window.app_handle();
+                app.state::<countdown::Countdown>().cancel();
                 let recorder = app.state::<recording::Recorder>();
                 if recorder.is_recording()
                     && let Err(e) = recorder.stop(app)

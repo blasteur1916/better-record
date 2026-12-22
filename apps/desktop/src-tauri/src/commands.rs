@@ -9,10 +9,11 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::appearance::Saver;
+use crate::countdown::Countdown;
 use crate::dto::{
-    Appearance, ClipBlock, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip, Library, MicrophoneSource,
-    PlayerState, ProjectInfo, RecordingFinished, RecordingStarted, SceneAssets, SoundSettings, SoundSources, SourceRef,
-    Sources, ViewportLayout, ZoomBlock,
+    Appearance, BlurBlock, ClipBlock, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip, Library,
+    MicrophoneSource, PlayerState, ProjectInfo, RecordingFinished, RecordingStarted, SceneAssets, SoundSettings,
+    SoundSources, SourceRef, Sources, ViewportLayout, ZoomBlock,
 };
 use crate::error::AppError;
 use crate::export::{ExportJob, Exporter};
@@ -37,14 +38,27 @@ pub async fn list_microphones() -> Result<Vec<MicrophoneSource>, AppError> {
     blocking(crate::sources::microphones).await
 }
 
-/// Starts recording `source` into a new bundle in the user's Videos folder.
+/// Starts recording `source` into a new bundle in the user's Videos folder,
+/// after a countdown if asked. `None` when that was cancelled.
 #[tauri::command]
 pub async fn start_recording(
     app: AppHandle,
     source: SourceRef,
     sound: SoundSources,
-) -> Result<RecordingStarted, AppError> {
-    blocking(move || app.state::<Recorder>().start(&app, &source, &sound)).await
+    countdown: bool,
+) -> Result<Option<RecordingStarted>, AppError> {
+    blocking(move || {
+        if countdown && !app.state::<Countdown>().run(&app, &source)? {
+            return Ok(None);
+        }
+        app.state::<Recorder>().start(&app, &source, &sound).map(Some)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn cancel_countdown(app: AppHandle) {
+    app.state::<Countdown>().cancel();
 }
 
 /// Stops the recording. `RecordingFinished` is also emitted.
@@ -151,6 +165,42 @@ pub fn set_zooms(app: AppHandle, zooms: Vec<ZoomBlock>) -> Result<(), AppError> 
 pub fn set_clips(app: AppHandle, clips: Vec<ClipBlock>) -> Result<(), AppError> {
     let (root, edit) = app.state::<Viewport>().shared().set_clips(&clips)?;
     app.state::<Saver>().save(root, edit)
+}
+
+/// Replaces the blurred areas of the open project.
+#[tauri::command]
+pub fn set_blurs(app: AppHandle, blurs: Vec<BlurBlock>) -> Result<(), AppError> {
+    let (root, edit) = app.state::<Viewport>().shared().set_blurs(&blurs)?;
+    app.state::<Saver>().save(root, edit)
+}
+
+/// Asks for a picture and copies it into the open project, to be used as a
+/// background. Its path in the project; `None` when cancelled.
+#[tauri::command]
+pub async fn pick_background(app: AppHandle) -> Result<Option<String>, AppError> {
+    blocking(move || {
+        let root = app.state::<Viewport>().shared().open_root()?;
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Choose a background")
+            .add_filter("Pictures", &["jpg", "jpeg", "png"]);
+        if let Ok(dir) = app.path().picture_dir() {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(chosen) = dialog.blocking_pick_file() else {
+            return Ok(None);
+        };
+        let from = chosen.into_path().map_err(|e| AppError::internal(e.to_string()))?;
+        crate::picture::import(&from, &root).map(Some)
+    })
+    .await
+}
+
+/// A small copy of a picture of a project, as a `data:` URL.
+#[tauri::command]
+pub async fn background_sample(project: String, path: String) -> Result<String, AppError> {
+    blocking(move || crate::picture::sample(std::path::Path::new(&project), &path)).await
 }
 
 /// Changes how the sounds of the open project are mixed.

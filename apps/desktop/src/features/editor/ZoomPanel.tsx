@@ -3,8 +3,9 @@ import type { PointerEvent } from "react";
 import type { Appearance, Filmstrip, ProjectInfo, ZoomBlock } from "../../ipc";
 import { toOutput } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
+import { stillStyle } from "./still";
 import { changeZoom, formatScale, SCALE } from "../../lib/zooms";
-import { Button, cn, Icon, Panel, SegmentedControl, Slider } from "../../ui";
+import { Button, cn, Icon, Panel, SegmentedControl, Slider, Toggle } from "../../ui";
 
 type Props = {
   project: ProjectInfo;
@@ -22,6 +23,11 @@ type Props = {
 const focuses = [
   { value: "cursor", label: "Cursor" },
   { value: "point", label: "Fixed point" },
+] as const;
+
+const styles = [
+  { value: "camera", label: "Camera", icon: "zoomIn" },
+  { value: "lens", label: "Circle", icon: "lens" },
 ] as const;
 
 const follows = [
@@ -49,6 +55,12 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
         }
       >
         <div className="flex flex-col gap-6">
+          <section aria-label="Zoom style" className="flex flex-col gap-3">
+            <SegmentedControl label="Zoom style" options={styles} value={zoom.style} onChange={(style) => { set({ style }); }} />
+            <p className="text-xs text-fg-subtle">
+              {zoom.style === "lens" ? "A round magnifying glass over the video." : "The whole picture comes closer."}
+            </p>
+          </section>
           <Slider
             label="Strength"
             value={zoom.scale}
@@ -120,6 +132,17 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
               : "Ignores small moves and stops at the edges."}
           </p>
         </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-fg">Closer when typing</span>
+            <span className="text-xs text-fg-subtle">Zooms further in on text and follows it.</span>
+          </span>
+          <Toggle
+            label="Closer when typing"
+            checked={appearance.closeText}
+            onChange={(closeText) => { onAppearance({ ...appearance, closeText }); }}
+          />
+        </div>
         <Slider
           label="3D tilt"
           value={appearance.tilt}
@@ -146,7 +169,7 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
               className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-fg-muted transition-colors hover:bg-hover hover:text-fg"
             >
               <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-fg">
-                <Icon name="zoomIn" size={18} />
+                <Icon name={z.style === "lens" ? "lens" : "zoomIn"} size={18} />
               </span>
               <span className="flex-1">{formatScale(z.scale)}</span>
               <span className="text-2xs text-fg-subtle tabular">{formatTime(toOutput(project.clips, z.startMs))}</span>
@@ -174,7 +197,6 @@ function PointPicker({ project, strip, timeMs, x, y, onChange }: PickerProps) {
     const at = (v: number, size: number) => Math.round(Math.min(Math.max(v / size, 0), 1) * 1000);
     onChange(at(e.clientX - rect.left, rect.width), at(e.clientY - rect.top, rect.height));
   };
-  const frame = strip ? Math.min(Math.floor((timeMs / Math.max(project.durationMs, 1)) * strip.frames), strip.frames - 1) : 0;
   return (
     <div
       onPointerDown={(e) => {
@@ -186,14 +208,7 @@ function PointPicker({ project, strip, timeMs, x, y, onChange }: PickerProps) {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) pick(e);
       }}
       className={cn("relative w-full cursor-crosshair touch-none overflow-hidden rounded-md bg-raised")}
-      style={{
-        aspectRatio: `${project.width.toString()} / ${project.height.toString()}`,
-        ...(strip && {
-          backgroundImage: `url(${strip.url})`,
-          backgroundSize: `${(strip.frames * 100).toString()}% 100%`,
-          backgroundPosition: `${((frame / Math.max(strip.frames - 1, 1)) * 100).toFixed(3)}% 0`,
-        }),
-      }}
+      style={stillStyle(project, strip, timeMs)}
     >
       <span
         aria-hidden="true"

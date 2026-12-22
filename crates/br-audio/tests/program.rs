@@ -20,6 +20,7 @@ const PLAIN: AudioStyle = AudioStyle {
     microphone_volume: 1.0,
     noise_reduction: false,
     ducking: 0.0,
+    enhance_voice: false,
 };
 
 fn wav(dir: &Path, name: &str, channels: u16, seconds: usize, f: impl Fn(usize) -> f64) -> std::path::PathBuf {

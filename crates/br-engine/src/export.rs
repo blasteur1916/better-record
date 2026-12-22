@@ -173,6 +173,7 @@ pub fn export(
         CursorSet::load(&source.cursors, &source.root),
     );
     let mut compositor = Compositor::new(gpu.device(), BgraExporter::FORMAT.add_srgb_suffix())?;
+    compositor.set_assets(source.root.clone());
     let target = gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("br-engine: export frame"),
         size: wgpu::Extent3d {
@@ -259,6 +260,7 @@ pub fn export(
                 video: &video,
                 cursor: picture.cursor,
                 clicks: &picture.clicks,
+                extras: picture.extras,
             },
         )?;
         let queued = frames.send(&target, |texture| {

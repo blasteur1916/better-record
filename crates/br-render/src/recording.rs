@@ -3,15 +3,19 @@
 
 use br_core::{MediaTime, PhysicalSize};
 use br_project::ids::SegmentId;
-use br_project::input_log::InputEvent;
-use br_project::schema::{CameraStyle, ClickEffect, Edit, Zoom};
+use br_project::input_log::{InputEvent, InputKind};
+use br_project::schema::{CameraStyle, ClickEffect, CursorStyle, Edit, Fit, Zoom};
 
-use crate::camera::Camera;
-use crate::compositor::{ClickDraw, CursorDraw, MAX_CLICKS};
+use crate::camera::{Camera, watched};
+use crate::compositor::{BlurDraw, ClickDraw, CursorDraw, Extras, LabelDraw, LensDraw, MAX_CLICKS};
 use crate::cursor::CursorTrack;
 use crate::cursors::{CursorSet, cursor_at};
+use crate::keys::shortcut_keys;
+use crate::label::Typesetter;
 use crate::layout::Layout;
+use crate::lens::{Glass, Lenses};
 use crate::mapping::CaptureMapping;
+use crate::reframe::Reframe;
 use crate::typing::TypingTrack;
 
 /// How long the shutter is open at full motion blur (ns).
@@ -28,6 +32,18 @@ const PRESS_TILT: [f64; 2] = [0.32, 0.88];
 /// The second ring of a ripple comes this much later (ns).
 const RIPPLE_DELAY: i64 = 140_000_000;
 
+/// How long a shortcut stays on screen, and how long it takes to come and to
+/// go (ns).
+const SHORTCUT: i64 = 1_500_000_000;
+const SHORTCUT_IN: i64 = 160_000_000;
+const SHORTCUT_OUT: i64 = 260_000_000;
+/// Its text and its distance from the bottom, in parts of the canvas's
+/// shorter side.
+const SHORTCUT_SIZE: f64 = 0.034;
+const SHORTCUT_BOTTOM: f64 = 0.06;
+/// The radius of the magnifying glass, in parts of the shorter side.
+const GLASS: f64 = 0.37;
+
 /// One frame, but for the video itself and the background.
 #[derive(Debug, Clone)]
 pub struct Picture {
@@ -36,6 +52,7 @@ pub struct Picture {
     pub shutter: Option<[Layout; 2]>,
     pub cursor: Option<CursorDraw>,
     pub clicks: Vec<ClickDraw>,
+    pub extras: Extras,
 }
 
 /// A recorded segment's movements.
@@ -46,10 +63,16 @@ pub struct Recording {
     typing: TypingTrack,
     mapping: CaptureMapping,
     cursors: CursorSet,
-    /// What `camera` was made from.
+    /// The shortcuts used, by the names of their keys.
+    shortcuts: Vec<(i64, Vec<String>)>,
+    typesetter: Typesetter,
+    /// What the movements were made from.
     zooms: Vec<Zoom>,
     style: CameraStyle,
+    part: Option<[f64; 2]>,
     camera: Camera,
+    lenses: Lenses,
+    reframe: Reframe,
 }
 
 impl Recording {
@@ -60,70 +83,174 @@ impl Recording {
             typing: TypingTrack::new(events),
             mapping,
             cursors,
+            shortcuts: events
+                .iter()
+                .filter(|e| e.kind == InputKind::Shortcut)
+                .map(|e| (e.time.as_nanos(), shortcut_keys(e.modifiers, e.data)))
+                .collect(),
+            typesetter: Typesetter::default(),
             zooms: Vec::new(),
             style: CameraStyle::default(),
+            part: None,
             camera: Camera::default(),
+            lenses: Lenses::default(),
+            reframe: Reframe::default(),
         }
     }
 
     pub fn picture(&mut self, time: MediaTime, canvas: PhysicalSize, edit: &Edit) -> Picture {
-        if self.zooms != edit.zooms || self.style != edit.camera {
-            self.camera = Camera::new(
-                &edit.zooms,
-                self.segment,
-                &self.track,
-                &self.typing,
-                &self.mapping,
-                edit.camera.follow,
-            );
-            self.style = edit.camera;
-            self.zooms.clone_from(&edit.zooms);
-        }
-        let still = Layout::new(canvas, self.mapping.encoded_size(), &edit.canvas.frame);
-        let layout_at = |t| still.with_view(&self.camera.view(t));
-        let layout = layout_at(time);
-        let around = |blur: f64| {
-            #[expect(clippy::cast_possible_truncation, reason = "at most 17 ms")]
-            let half = (blur.clamp(0.0, 1.0) * SHUTTER / 2.0) as i64;
-            (half > 0).then(|| [-half, half].map(|d| MediaTime::from_nanos(time.as_nanos() + d)))
+        let (video, frame) = (self.mapping.encoded_size(), &edit.canvas.frame);
+        let part = (edit.canvas.fit == Fit::Cover)
+            .then(|| Layout::cover_part(canvas, video, frame))
+            .filter(|p| p.iter().any(|v| *v < 1.0));
+        self.update(edit, part);
+        let fitted = Layout::new(canvas, video, frame);
+        let layout_at = |t| {
+            let still = match part {
+                Some(_) => Layout::cover(canvas, video, frame, self.reframe.centre(t)),
+                None => fitted,
+            };
+            still.with_view(&self.camera.view(t))
         };
-        let shutter = around(edit.canvas.frame.motion_blur)
+        let layout = layout_at(time);
+        let shutter = around(time, frame.motion_blur)
             .map(|times| times.map(layout_at))
             .filter(|[open, close]| open != close);
 
         let style = &edit.cursor;
-        let mut cursor = cursor_at(time, &self.track, &self.mapping, &layout, &mut self.cursors, style);
-        if let Some(cursor) = &mut cursor {
-            let place = |t| {
-                let p = self.track.smoothed(t, style.smoothing)?;
-                let v = self.mapping.to_video(t, p.x, p.y);
-                Some(layout_at(t).video_to_canvas(v.x, v.y))
+        let lens = self.lenses.at(time).map(|glass| {
+            let through = |t: MediaTime| {
+                let glass = self.lenses.at(t).unwrap_or(glass);
+                magnify(&layout_at(t), &glass)
             };
-            if let Some([open, close]) = around(style.motion_blur)
-                && let (Some(a), Some(b)) = (place(open), place(close))
-            {
-                cursor.motion = [b.0 - a.0, b.1 - a.1];
+            let (layout, at) = through(time);
+            let shutter = around(time, frame.motion_blur)
+                .map(|times| times.map(|t| through(t).0))
+                .filter(|[open, close]| open != close);
+            LensDraw {
+                x: at.0,
+                y: at.1,
+                radius: GLASS * f64::from(canvas.width.min(canvas.height)) * glass.open,
+                layout,
+                shutter,
+                cursor: self.cursor(time, &|t| through(t).0, style),
+                clicks: self.clicks(time, &layout, style.click_effect, style.scale),
             }
-            let pressed = self.track.pressed(time);
-            match style.click_effect {
-                ClickEffect::None => {}
-                ClickEffect::Tilt => cursor.tilt = PRESS_TILT.map(|t| t * pressed),
-                _ => cursor.scale *= 1.0 - PRESS_SHRINK * pressed,
-            }
-        }
+        });
+        let cursor = self.cursor(time, &layout_at, style);
         let clicks = self.clicks(time, &layout, style.click_effect, style.scale);
+        let blurs = edit
+            .blurs
+            .iter()
+            .filter(|b| b.segment == self.segment && b.start <= time && time < b.end)
+            .map(|b| BlurDraw {
+                area: b.area,
+                strength: b.strength,
+            })
+            .collect();
+        let labels = if edit.shortcuts.show {
+            self.shortcut(time, canvas).into_iter().collect()
+        } else {
+            Vec::new()
+        };
         Picture {
             layout,
             shutter,
             cursor,
             clicks,
+            extras: Extras { blurs, lens, labels },
         }
+    }
+
+    /// Computes the movements again if what they depend on changed.
+    fn update(&mut self, edit: &Edit, part: Option<[f64; 2]>) {
+        if self.zooms == edit.zooms && self.style == edit.camera && self.part == part {
+            return;
+        }
+        let (segment, track, typing, mapping) = (self.segment, &self.track, &self.typing, &self.mapping);
+        if self.part != part || self.zooms != edit.zooms {
+            self.reframe = part.map_or_else(Reframe::default, |part| {
+                Reframe::new(part, &edit.zooms, segment, track, typing, mapping)
+            });
+        }
+        self.camera = Camera::new(&edit.zooms, segment, track, typing, mapping, &self.reframe, edit.camera);
+        self.lenses = Lenses::new(&edit.zooms, segment, |t| watched(track, typing, mapping, t));
+        self.style = edit.camera;
+        self.part = part;
+        self.zooms.clone_from(&edit.zooms);
+    }
+
+    /// The cursor at `time` on the canvas laid out by `layout_at`.
+    fn cursor(
+        &self,
+        time: MediaTime,
+        layout_at: &dyn Fn(MediaTime) -> Layout,
+        style: &CursorStyle,
+    ) -> Option<CursorDraw> {
+        let layout = layout_at(time);
+        let mut cursor = cursor_at(time, &self.track, &self.mapping, &layout, &self.cursors, style)?;
+        // Cut off by the frame: it would hang over the background.
+        let c = &layout.content;
+        let (x, y, _) = layout.canvas_to_flat().apply(cursor.x, cursor.y);
+        if !(c.x - 1.0..=c.x + c.width + 1.0).contains(&x) || !(c.y - 1.0..=c.y + c.height + 1.0).contains(&y) {
+            return None;
+        }
+        let place = |t| {
+            let p = self.track.smoothed(t, style.smoothing)?;
+            let v = self.mapping.to_video(t, p.x, p.y);
+            Some(layout_at(t).video_to_canvas(v.x, v.y))
+        };
+        if let Some([open, close]) = around(time, style.motion_blur)
+            && let (Some(a), Some(b)) = (place(open), place(close))
+        {
+            cursor.motion = [b.0 - a.0, b.1 - a.1];
+        }
+        let pressed = self.track.pressed(time);
+        match style.click_effect {
+            ClickEffect::None => {}
+            ClickEffect::Tilt => cursor.tilt = PRESS_TILT.map(|t| t * pressed),
+            _ => cursor.scale *= 1.0 - PRESS_SHRINK * pressed,
+        }
+        Some(cursor)
+    }
+
+    /// The last shortcut used, while it is shown.
+    fn shortcut(&mut self, time: MediaTime, canvas: PhysicalSize) -> Option<LabelDraw> {
+        let t = time.as_nanos();
+        let i = self.shortcuts.partition_point(|s| s.0 <= t);
+        let (used, keys) = &self.shortcuts[i.checked_sub(1)?];
+        let age = t - used;
+        if age >= SHORTCUT {
+            return None;
+        }
+        #[expect(clippy::cast_precision_loss, reason = "a fraction of an animation")]
+        let part = |since: i64, length: i64| (since as f64 / length as f64).clamp(0.0, 1.0);
+        let shown = part(age, SHORTCUT_IN).min(part(SHORTCUT - age, SHORTCUT_OUT));
+        let shown = shown * shown * (3.0 - 2.0 * shown);
+        let short = f64::from(canvas.width.min(canvas.height));
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a part of the canvas"
+        )]
+        let size = (SHORTCUT_SIZE * short).round().max(8.0) as u32;
+        let image = self.typesetter.key_caps(keys, size);
+        let scale = if shown < 1.0 { 0.9 + 0.1 * shown } else { 1.0 };
+        let (w, h) = (f64::from(image.width) * scale, f64::from(image.height) * scale);
+        Some(LabelDraw {
+            x: (f64::from(canvas.width) - w) / 2.0,
+            y: f64::from(canvas.height) - SHORTCUT_BOTTOM * short - (f64::from(image.height) + h) / 2.0,
+            image,
+            scale,
+            #[expect(clippy::cast_possible_truncation, reason = "0 to 1")]
+            opacity: shown as f32,
+        })
     }
 
     /// What is drawn for the clicks before `time`, for a cursor of `size`.
     fn clicks(&self, time: MediaTime, layout: &Layout, effect: ClickEffect, size: f64) -> Vec<ClickDraw> {
         let delays: &[i64] = match effect {
-            ClickEffect::None | ClickEffect::Tilt => &[],
+            ClickEffect::None | ClickEffect::Press | ClickEffect::Tilt => &[],
             ClickEffect::Ring | ClickEffect::Pulse => &[0],
             ClickEffect::Ripple => &[0, RIPPLE_DELAY],
         };
@@ -160,6 +287,30 @@ impl Recording {
         draws.reverse();
         draws
     }
+}
+
+/// When the shutter opens and closes for the frame at `time`.
+fn around(time: MediaTime, blur: f64) -> Option<[MediaTime; 2]> {
+    #[expect(clippy::cast_possible_truncation, reason = "at most 17 ms")]
+    let half = (blur.clamp(0.0, 1.0) * SHUTTER / 2.0) as i64;
+    (half > 0).then(|| [-half, half].map(|d| MediaTime::from_nanos(time.as_nanos() + d)))
+}
+
+/// What `glass` shows of `layout`, and where it is on the canvas.
+fn magnify(layout: &Layout, glass: &Glass) -> (Layout, (f64, f64)) {
+    let video = layout.video;
+    let (x, y) = (
+        glass.at[0] * f64::from(video.width),
+        glass.at[1] * f64::from(video.height),
+    );
+    let at = layout.video_to_canvas(x, y);
+    // Without the tilt the place would be elsewhere: move it back there.
+    let flat = layout.magnified(1.0, (0.0, 0.0));
+    let straight = flat.video_to_canvas(x, y);
+    let mut shown = flat.magnified(1.0 + (glass.scale - 1.0) * glass.open.min(1.0), straight);
+    shown.content.x += at.0 - straight.0;
+    shown.content.y += at.1 - straight.1;
+    (shown, at)
 }
 
 /// A click `age` (0 to 1) into its animation; `full` is the final radius.
@@ -277,8 +428,88 @@ mod tests {
         let tipped = at(1050, &edit);
         assert!(tipped.clicks.is_empty() && tipped.cursor.unwrap().tilt[1] > 0.5);
         assert_eq!(at(1600, &edit).cursor.unwrap().tilt, [0.0; 2]);
+        edit.cursor.click_effect = ClickEffect::Press;
+        let simple = at(1050, &edit);
+        assert!(simple.clicks.is_empty() && simple.cursor.unwrap().scale < rested.scale * 0.85);
         edit.cursor.click_effect = ClickEffect::None;
         assert!(at(1020, &edit).clicks.is_empty());
         assert_eq!(at(1050, &edit).cursor.unwrap().scale, rested.scale);
+    }
+
+    #[test]
+    fn the_cursor_leans_into_fast_movements() {
+        let mut r = recording();
+        let mut edit = Edit::default();
+        // A video width per second to the right: clockwise.
+        let lean = r.picture(ms(250), VIDEO, &edit).cursor.unwrap().lean;
+        assert!((0.1..0.62).contains(&lean), "{lean}");
+        assert_eq!(r.picture(ms(1700), VIDEO, &edit).cursor.unwrap().lean, 0.0);
+        edit.cursor.lean = 0.0;
+        assert_eq!(r.picture(ms(250), VIDEO, &edit).cursor.unwrap().lean, 0.0);
+    }
+
+    #[test]
+    fn a_lens_magnifies_around_the_cursor() {
+        use br_project::ids::ItemId;
+        use br_project::schema::{SpringParams, ZoomOrigin, ZoomStyle, ZoomTarget};
+        let mut r = recording();
+        let mut edit = Edit::default();
+        edit.zooms.push(Zoom {
+            id: ItemId::new(),
+            segment: SegmentId::from_index(0),
+            start: ms(800),
+            end: ms(5000),
+            scale: 2.0,
+            target: ZoomTarget::FollowCursor,
+            style: ZoomStyle::Lens,
+            motion: SpringParams::default(),
+            origin: ZoomOrigin::Manual,
+        });
+        let p = r.picture(ms(3000), VIDEO, &edit);
+        let lens = p.extras.lens.unwrap();
+        assert_eq!(p.layout.zoom, 1.0);
+        assert!((lens.layout.scale() / p.layout.scale() - 2.0).abs() < 0.01);
+        assert!((lens.radius - 185.0).abs() < 3.0, "{}", lens.radius);
+        let (outside, inside) = (p.cursor.unwrap(), lens.cursor.unwrap());
+        // The glass is on the cursor, up to the movements it ignores.
+        assert!((outside.x - inside.x).hypot(outside.y - inside.y) < 14.0);
+    }
+
+    #[test]
+    fn a_covered_portrait_canvas_keeps_the_cursor_in_sight() {
+        let mut r = recording();
+        let mut edit = Edit::default();
+        edit.canvas.fit = Fit::Cover;
+        let canvas = PhysicalSize::new(540, 960);
+        for t in (0..2000).step_by(100) {
+            let p = r.picture(ms(t), canvas, &edit);
+            let c = p.cursor.unwrap_or_else(|| panic!("no cursor at {t}"));
+            assert!((0.0..540.0).contains(&c.x), "{t}: {}", c.x);
+            assert!(p.layout.content.height > 850.0);
+        }
+    }
+
+    #[test]
+    fn shortcuts_and_blurs_are_shown_in_their_time() {
+        use br_project::ids::ItemId;
+        use br_project::schema::Blur;
+        let mut r = recording();
+        r.shortcuts = vec![(ms(500).as_nanos(), vec!["Ctrl".into(), "S".into()])];
+        let mut edit = Edit::default();
+        edit.blurs.push(Blur {
+            id: ItemId::new(),
+            segment: SegmentId::from_index(0),
+            start: ms(100),
+            end: ms(200),
+            area: [0.1, 0.1, 0.2, 0.2],
+            strength: 0.5,
+        });
+        assert!(r.picture(ms(1000), VIDEO, &edit).extras.labels.is_empty());
+        edit.shortcuts.show = true;
+        let label = r.picture(ms(1000), VIDEO, &edit).extras.labels.remove(0);
+        assert!((label.x + f64::from(label.image.width) / 2.0 - 500.0).abs() < 1.0 && label.opacity == 1.0);
+        assert!(r.picture(ms(2001), VIDEO, &edit).extras.labels.is_empty());
+        let blurs = |r: &mut Recording, t| r.picture(ms(t), VIDEO, &edit).extras.blurs.len();
+        assert_eq!((blurs(&mut r, 99), blurs(&mut r, 150), blurs(&mut r, 200)), (0, 1, 0));
     }
 }

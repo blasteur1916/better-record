@@ -11,6 +11,7 @@ export { commands, events } from "./bindings";
 export type {
   AppError,
   Appearance,
+  BlurBlock,
   ClipBlock,
   DisplaySource,
   ExportFinished,
@@ -34,6 +35,7 @@ export type {
   TimelineEvent,
   WindowSource,
   ZoomBlock,
+  ZoomLook,
 } from "./bindings";
 
 type CommandResult<T> = { status: "ok"; data: T } | { status: "error"; error: AppError };

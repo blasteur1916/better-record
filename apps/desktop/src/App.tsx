@@ -55,7 +55,7 @@ export function App() {
     },
     [refresh, openPath],
   );
-  const recorder = useRecorder(onFinished);
+  const recorder = useRecorder(onFinished, settings.countdown);
   const exporting = useExport((f) => {
     // In the editor, the export panel says it.
     if (view === "editor") return;
@@ -110,6 +110,7 @@ export function App() {
           onSuggestZooms={project.suggestZooms}
           onClips={project.setClips}
           onSound={project.setSound}
+          onBlurs={project.setBlurs}
           onUndo={project.undo}
           onRedo={project.redo}
           onBack={back}

@@ -1,11 +1,17 @@
 import type { TimelineEvent } from "../../ipc";
 import { formatTime } from "../../lib/time";
-import { cn, Icon, Panel } from "../../ui";
+import { cn, Icon, Panel, Toggle } from "../../ui";
 
-type Props = { events: readonly TimelineEvent[]; timeMs: number; onSeek: (ms: number) => void };
+type Props = {
+  events: readonly TimelineEvent[];
+  timeMs: number;
+  onSeek: (ms: number) => void;
+  showShortcuts: boolean;
+  onShowShortcuts: (show: boolean) => void;
+};
 
 /** The recorded clicks and shortcuts; selecting one moves the playhead there. */
-export function EventsPanel({ events, timeMs, onSeek }: Props) {
+export function EventsPanel({ events, timeMs, onSeek, showShortcuts, onShowShortcuts }: Props) {
   // The last event at or before the playhead.
   const current = events.reduce((found, e, i) => (e.timeMs <= timeMs ? i : found), -1);
   return (
@@ -14,6 +20,13 @@ export function EventsPanel({ events, timeMs, onSeek }: Props) {
       className="h-full"
       action={<span className="text-xs text-fg-subtle tabular">{events.length}</span>}
     >
+      <div className="mb-5 flex items-center justify-between gap-4">
+        <span className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-fg">Show shortcuts in the video</span>
+          <span className="text-xs text-fg-subtle">Ctrl+C and others appear when you press them.</span>
+        </span>
+        <Toggle label="Show shortcuts in the video" checked={showShortcuts} onChange={onShowShortcuts} />
+      </div>
       {events.length === 0 ? (
         <p className="text-xs text-fg-subtle">No clicks or shortcuts were recorded.</p>
       ) : (

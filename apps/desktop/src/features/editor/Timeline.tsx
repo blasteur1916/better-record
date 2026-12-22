@@ -1,12 +1,14 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-import type { ClipBlock, Filmstrip, ProjectInfo, TimelineEvent, ZoomBlock } from "../../ipc";
+import type { BlurBlock, ClipBlock, Filmstrip, ProjectInfo, TimelineEvent, ZoomBlock } from "../../ipc";
 import { editedDuration, formatSpeed, placeClips, trimClip, type PlacedClip } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
 import { stripTiles } from "../../lib/timeline";
 import { cn } from "../../ui";
 import type { Player } from "./usePlayer";
-import { Handle, ZoomTrack } from "./ZoomTrack";
+import { Handle } from "./BlockTrack";
+import { BlurTrack } from "./BlurTrack";
+import { ZoomTrack } from "./ZoomTrack";
 
 type Props = {
   project: ProjectInfo;
@@ -21,6 +23,7 @@ type Props = {
   onSelect: (id: string | null) => void;
   onZooms: (zooms: ZoomBlock[]) => void;
   onClips: (clips: ClipBlock[]) => void;
+  onBlurs: (blurs: BlurBlock[]) => void;
 };
 
 /** A press that moves less than this is a click. */
@@ -55,7 +58,7 @@ function useWidth<T extends HTMLElement>() {
  * also selects the clip), drag the ends of a clip to trim it;
  * arrow keys step by a second (Shift: 10 s).
  */
-export function Timeline({ project, events, strip, player, enabled, zoom, selected, onSelect, onZooms, onClips }: Props) {
+export function Timeline({ project, events, strip, player, enabled, zoom, selected, onSelect, onZooms, onClips, onBlurs }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [area, width] = useWidth<HTMLDivElement>();
   const [dragging, setDragging] = useState(false);
@@ -118,8 +121,8 @@ export function Timeline({ project, events, strip, player, enabled, zoom, select
   };
 
   return (
-    <section aria-label="Timeline" className="h-timeline shrink-0">
-      <div ref={scroller} className="h-full overflow-x-auto overflow-y-hidden px-7">
+    <section aria-label="Timeline" className="min-h-timeline shrink-0">
+      <div ref={scroller} className="min-h-timeline overflow-x-auto overflow-y-hidden px-7">
         <div
           ref={area}
           onPointerDown={onPointerDown}
@@ -128,7 +131,7 @@ export function Timeline({ project, events, strip, player, enabled, zoom, select
           }}
           onPointerUp={end}
           onPointerCancel={end}
-          className={cn("relative h-full", enabled ? "cursor-pointer" : "cursor-not-allowed")}
+          className={cn("relative min-h-timeline pb-3", enabled ? "cursor-pointer" : "cursor-not-allowed")}
           style={{ width: `${(zoom * 100).toString()}%` }}
         >
           <div
@@ -166,6 +169,19 @@ export function Timeline({ project, events, strip, player, enabled, zoom, select
             onSelect={onSelect}
             onChange={onZooms}
           />
+          {project.blurs.length > 0 && (
+            <BlurTrack
+              blurs={project.blurs}
+              clips={project.clips}
+              recordingMs={project.durationMs}
+              duration={duration}
+              width={width}
+              enabled={enabled}
+              selected={selected}
+              onSelect={onSelect}
+              onChange={onBlurs}
+            />
+          )}
           <div
             className="pointer-events-none absolute inset-y-0 z-20 w-px -translate-x-1/2 bg-record"
             style={{ left: position(state.timeMs, duration) }}

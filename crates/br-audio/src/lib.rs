@@ -11,6 +11,7 @@ pub mod mix;
 pub mod program;
 pub mod resample;
 mod stretch;
+mod voice;
 pub mod wav;
 #[cfg(windows)]
 pub mod win;

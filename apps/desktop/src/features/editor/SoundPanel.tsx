@@ -55,6 +55,17 @@ export function SoundPanel({ sound, hasSystem, hasMicrophone, onChange }: Props)
                 onChange={(noiseReduction) => { onChange({ ...sound, noiseReduction }); }}
               />
             </div>
+            <div className="flex items-center justify-between gap-4">
+              <span className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-fg">Enhance voice</span>
+                <span className="text-xs text-fg-subtle">Clearer, with an even volume.</span>
+              </span>
+              <Toggle
+                label="Enhance voice"
+                checked={sound.enhanceVoice}
+                onChange={(enhanceVoice) => { onChange({ ...sound, enhanceVoice }); }}
+              />
+            </div>
           </>
         )}
         {hasSystem && hasMicrophone && (

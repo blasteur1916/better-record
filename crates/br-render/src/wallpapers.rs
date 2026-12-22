@@ -2,12 +2,17 @@
 //! by `tools/wallpapers/generate.py`, 2560 x 1440 JPEG, part of the binary so
 //! that the preview, the export and the command line all have them.
 
+use std::path::Path;
+
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
 use crate::RenderError;
+
+/// Larger pictures are made smaller.
+const MAX_SIDE: u32 = 4096;
 
 macro_rules! wallpapers {
     ($($name:literal),* $(,)?) => {
@@ -39,15 +44,98 @@ pub(crate) struct Level {
 /// chain); `None` if there is no such wallpaper.
 pub(crate) fn decode(name: &str) -> Option<Result<Vec<Level>, RenderError>> {
     let (_, file) = FILES.iter().find(|(n, _)| *n == name)?;
-    Some(decode_jpeg(file).map(|full| {
-        let mut levels = vec![full];
-        while let Some(last) = levels.last()
-            && last.width.min(last.height) >= 16
-        {
-            levels.push(halve(last));
-        }
-        levels
-    }))
+    Some(decode_jpeg(file).map(mips))
+}
+
+/// A picture of the user, like [`decode`]: a JPEG or a PNG.
+pub(crate) fn read(path: &Path) -> Result<Vec<Level>, RenderError> {
+    let file = std::fs::read(path).map_err(|e| RenderError::Image(format!("{}: {e}", path.display())))?;
+    Ok(mips(decode_picture(&file)?))
+}
+
+/// The picture at `path` as a PNG at most twice `width` wide.
+pub fn sample(path: &Path, width: u32) -> Result<Vec<u8>, RenderError> {
+    let levels = read(path)?;
+    let level = levels
+        .iter()
+        .find(|l| l.width < 2 * width)
+        .or(levels.last())
+        .ok_or_else(|| RenderError::Image("an empty picture".into()))?;
+    let error = |e: png::EncodingError| RenderError::Image(e.to_string());
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, level.width, level.height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(error)?;
+    writer.write_image_data(&level.rgba).map_err(error)?;
+    writer.finish().map_err(error)?;
+    Ok(file)
+}
+
+/// Whether `file` is a picture that can be a background.
+pub fn check(file: &[u8]) -> Result<(), RenderError> {
+    decode_picture(file).map(|_| ())
+}
+
+fn decode_picture(file: &[u8]) -> Result<Level, RenderError> {
+    let mut picture = if file.starts_with(b"\x89PNG") {
+        decode_png(file)?
+    } else {
+        decode_jpeg(file)?
+    };
+    if picture.width == 0 || picture.height == 0 {
+        return Err(RenderError::Image("an empty picture".into()));
+    }
+    while picture.width.max(picture.height) > MAX_SIDE {
+        picture = halve(&picture);
+    }
+    Ok(picture)
+}
+
+fn decode_png(file: &[u8]) -> Result<Level, RenderError> {
+    let error = |e: png::DecodingError| RenderError::Image(e.to_string());
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(file));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().map_err(error)?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| RenderError::Image("a PNG too large".into()))?;
+    let mut bytes = vec![0; size];
+    let info = reader.next_frame(&mut bytes).map_err(error)?;
+    let pixels = &bytes[..info.buffer_size()];
+    // Without transparency: over black.
+    let over = |c: u8, a: u8| u8::try_from(u16::from(c) * u16::from(a) / 255).unwrap_or(u8::MAX);
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => pixels
+            .chunks_exact(4)
+            .flat_map(|p| [over(p[0], p[3]), over(p[1], p[3]), over(p[2], p[3]), 255])
+            .collect(),
+        png::ColorType::Rgb => pixels.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        png::ColorType::GrayscaleAlpha => pixels
+            .chunks_exact(2)
+            .flat_map(|p| {
+                let v = over(p[0], p[1]);
+                [v, v, v, 255]
+            })
+            .collect(),
+        png::ColorType::Grayscale => pixels.iter().flat_map(|&v| [v, v, v, 255]).collect(),
+        png::ColorType::Indexed => return Err(RenderError::Unsupported("an indexed PNG")),
+    };
+    Ok(Level {
+        width: info.width,
+        height: info.height,
+        rgba,
+    })
+}
+
+fn mips(full: Level) -> Vec<Level> {
+    let mut levels = vec![full];
+    while let Some(last) = levels.last()
+        && last.width.min(last.height) >= 16
+    {
+        levels.push(halve(last));
+    }
+    levels
 }
 
 fn decode_jpeg(file: &[u8]) -> Result<Level, RenderError> {

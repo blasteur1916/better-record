@@ -5,13 +5,13 @@ use std::path::Path;
 
 use br_core::{ErrorCode, MediaTime, PhysicalSize};
 use br_project::input_log::{InputEvent, InputKind};
-use br_project::schema::{Edit, SpringParams, Zoom, ZoomOrigin, ZoomTarget};
+use br_project::schema::{Edit, SpringParams, Zoom, ZoomOrigin, ZoomStyle, ZoomTarget};
 use br_project::{ItemId, SegmentId};
 use br_render::autozoom;
 use br_render::mapping::CaptureMapping;
 use br_render::typing::TypingTrack;
 
-use crate::dto::{ZoomBlock, ZoomFocus, ms};
+use crate::dto::{ZoomBlock, ZoomFocus, ZoomLook, ms};
 use crate::error::AppError;
 use crate::project::LoadedProject;
 
@@ -95,6 +95,10 @@ impl Track {
                 end,
                 scale: f64::from(b.scale) / 100.0,
                 target,
+                style: match b.style {
+                    ZoomLook::Camera => ZoomStyle::Camera,
+                    ZoomLook::Lens => ZoomStyle::Lens,
+                },
                 motion: old.map_or_else(SpringParams::default, |z| z.motion),
                 origin: if b.auto { ZoomOrigin::Auto } else { ZoomOrigin::Manual },
             });
@@ -123,6 +127,7 @@ impl Track {
                     end,
                     scale: autozoom::SCALE,
                     target: ZoomTarget::FollowCursor,
+                    style: ZoomStyle::Camera,
                     motion: SpringParams::default(),
                     origin: ZoomOrigin::Auto,
                 });
@@ -163,6 +168,10 @@ fn block(z: &Zoom) -> ZoomBlock {
                 x: int(center[0] * 1000.0, 0.0, 1000.0),
                 y: int(center[1] * 1000.0, 0.0, 1000.0),
             },
+        },
+        style: match z.style {
+            ZoomStyle::Camera => ZoomLook::Camera,
+            ZoomStyle::Lens => ZoomLook::Lens,
         },
         auto: z.origin == ZoomOrigin::Auto,
     }
