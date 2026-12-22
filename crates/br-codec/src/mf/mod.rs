@@ -11,6 +11,7 @@
 //! dropped and counted. Media Foundation objects are not `Send`, so they are
 //! created and used on the encoder thread only.
 
+mod aac;
 mod convert;
 mod decoder;
 mod encoder;
@@ -24,6 +25,7 @@ use std::sync::OnceLock;
 use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_LITE, MFStartup};
 use windows::Win32::System::Variant::{VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_UI4};
 
+pub use aac::{AAC_FRAME, AAC_PRIMING, AacEncoder};
 pub use convert::VideoConverter;
 pub use decoder::{DecodedFrame, DecoderInfo, DecoderStats, MfH264Decoder};
 pub use encoder::MfH264Encoder;

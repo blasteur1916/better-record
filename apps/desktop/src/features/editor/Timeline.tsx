@@ -1,14 +1,17 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-import type { Filmstrip, ProjectInfo, TimelineEvent, ZoomBlock } from "../../ipc";
+import type { ClipBlock, Filmstrip, ProjectInfo, TimelineEvent, ZoomBlock } from "../../ipc";
+import { editedDuration, formatSpeed, placeClips, trimClip, type PlacedClip } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
 import { stripTiles } from "../../lib/timeline";
 import { cn } from "../../ui";
 import type { Player } from "./usePlayer";
-import { ZoomTrack } from "./ZoomTrack";
+import { Handle, ZoomTrack } from "./ZoomTrack";
 
 type Props = {
   project: ProjectInfo;
+  /** In the edited video's time, like the player. */
+  events: readonly TimelineEvent[];
   strip: Filmstrip | null;
   player: Player;
   enabled: boolean;
@@ -17,8 +20,11 @@ type Props = {
   selected: string | null;
   onSelect: (id: string | null) => void;
   onZooms: (zooms: ZoomBlock[]) => void;
+  onClips: (clips: ClipBlock[]) => void;
 };
 
+/** A press that moves less than this is a click. */
+const THRESHOLD = 3;
 /** The frames inside the screen clip, and the space between them. */
 const FRAME_HEIGHT = 42;
 const FRAME_GAP = 6;
@@ -44,16 +50,20 @@ function useWidth<T extends HTMLElement>() {
 }
 
 /**
- * The recording on a time axis: marks for clicks and shortcuts, the screen
- * clip, and the zooms. Click or drag beside the zooms to move the playhead;
+ * The edited video on a time axis: marks for clicks and shortcuts, the clips,
+ * and the zooms. Click or drag beside the zooms to move the playhead (a click
+ * also selects the clip), drag the ends of a clip to trim it;
  * arrow keys step by a second (Shift: 10 s).
  */
-export function Timeline({ project, strip, player, enabled, zoom, selected, onSelect, onZooms }: Props) {
+export function Timeline({ project, events, strip, player, enabled, zoom, selected, onSelect, onZooms, onClips }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [area, width] = useWidth<HTMLDivElement>();
   const [dragging, setDragging] = useState(false);
   const { state, seek, setScrubbing } = player;
-  const duration = Math.max(project.durationMs, 1);
+  // While an end is dragged, the scale stays: the rest must not run away.
+  const [frozen, setFrozen] = useState<number | null>(null);
+  const duration = Math.max(frozen ?? editedDuration(project.clips), 1);
+  const press = useRef<{ x: number; clip: string | null } | null>(null);
 
   // Zooming keeps the playhead in the middle; playing and jumping keep it in view.
   const time = useRef(state.timeMs);
@@ -79,7 +89,8 @@ export function Timeline({ project, strip, player, enabled, zoom, selected, onSe
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (!enabled || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    onSelect(null);
+    const clip = (e.target as HTMLElement).closest<HTMLElement>("[data-clip]")?.dataset["clip"] ?? null;
+    press.current = { x: e.clientX, clip };
     setDragging(true);
     setScrubbing(true);
     seekAt(e.clientX);
@@ -89,6 +100,8 @@ export function Timeline({ project, strip, player, enabled, zoom, selected, onSe
     e.currentTarget.releasePointerCapture(e.pointerId);
     setDragging(false);
     setScrubbing(false);
+    const p = press.current;
+    if (p && Math.abs(e.clientX - p.x) < THRESHOLD) onSelect(p.clip);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 10_000 : 1000;
@@ -129,11 +142,23 @@ export function Timeline({ project, strip, player, enabled, zoom, selected, onSe
             onKeyDown={onKeyDown}
             className="pt-7"
           >
-            <Marks events={project.events} duration={duration} />
-            <Clip project={project} strip={strip} width={width} />
+            <Marks events={events} duration={duration} />
+            <Clips
+              project={project}
+              strip={strip}
+              width={width}
+              duration={duration}
+              enabled={enabled}
+              selected={selected}
+              onSelect={onSelect}
+              onChange={onClips}
+              onTrimming={(trimming) => { setFrozen(trimming ? duration : null); }}
+            />
           </div>
           <ZoomTrack
             zooms={project.zooms}
+            clips={project.clips}
+            recordingMs={project.durationMs}
             duration={duration}
             width={width}
             enabled={enabled}
@@ -154,20 +179,86 @@ export function Timeline({ project, strip, player, enabled, zoom, selected, onSe
   );
 }
 
-type ClipProps = { project: ProjectInfo; strip: Filmstrip | null; width: number };
+type ClipsProps = {
+  project: ProjectInfo;
+  strip: Filmstrip | null;
+  width: number;
+  duration: number;
+  enabled: boolean;
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+  onChange: (clips: ClipBlock[]) => void;
+  onTrimming: (trimming: boolean) => void;
+};
 
-/** The recorded screen as a strip of its own frames. */
-const Clip = memo(
-  function Clip({ project, strip, width }: ClipProps) {
+/** The parts of the recording that play, as blocks to select and trim. */
+function Clips({ project, strip, width, duration, enabled, selected, onSelect, onChange, onTrimming }: ClipsProps) {
+  const trim = useRef<{ clip: ClipBlock; edge: "start" | "end"; x: number; clips: readonly ClipBlock[]; scale: number } | null>(null);
+  const placed = placeClips(project.clips);
+  const onPointerDown = (e: PointerEvent<HTMLElement>, clip: ClipBlock) => {
+    const edge = (e.target as HTMLElement).closest<HTMLElement>("[data-edge]")?.dataset["edge"];
+    if (!enabled || e.button !== 0 || (edge !== "start" && edge !== "end")) return;
+    // Not a seek of the timeline behind.
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    trim.current = { clip, edge, x: e.clientX, clips: project.clips, scale: duration / Math.max(width, 1) };
+    onSelect(clip.id);
+    onTrimming(true);
+  };
+  const onPointerMove = (e: PointerEvent<HTMLElement>) => {
+    const t = trim.current;
+    if (!t) return;
+    const by = ((e.clientX - t.x) * t.scale * t.clip.speed) / 100;
+    onChange(trimClip(t.clips, t.clip.id, t.edge, (t.edge === "start" ? t.clip.startMs : t.clip.endMs) + by, project.durationMs));
+  };
+  const onEnd = () => {
+    if (!trim.current) return;
+    trim.current = null;
+    onTrimming(false);
+  };
+  return (
+    <div className="relative h-13" aria-hidden="true">
+      {placed.map((p) => (
+        <div
+          key={p.clip.id}
+          data-clip={p.clip.id}
+          onPointerDown={(e) => { onPointerDown(e, p.clip); }}
+          onPointerMove={onPointerMove}
+          onPointerUp={onEnd}
+          onPointerCancel={onEnd}
+          className={cn(
+            "group absolute inset-y-0 touch-none overflow-hidden rounded-lg bg-panel after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:ring-inset",
+            p.clip.id === selected ? "after:ring-2 after:ring-fg" : "after:ring-1 after:ring-accent/60",
+          )}
+          style={{ left: position(p.start, duration), width: `calc(${((p.length / duration) * 100).toFixed(3)}% - ${placed.length > 1 ? "2px" : "0px"})` }}
+        >
+          <Frames project={project} strip={strip} placed={p} width={(p.length / duration) * width} />
+          {p.clip.speed !== 100 && (
+            <span className="absolute top-1/2 left-1/2 -translate-1/2 rounded-md bg-accent px-2 py-0.5 text-xs font-bold text-fg tabular">
+              {formatSpeed(p.clip.speed)}
+            </span>
+          )}
+          <span className={cn("transition-opacity", p.clip.id === selected ? "opacity-100" : "opacity-0 group-hover:opacity-100")}>
+            <Handle edge="start" />
+            <Handle edge="end" />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type FramesProps = { project: ProjectInfo; strip: Filmstrip | null; placed: PlacedClip; width: number };
+
+/** A clip as a strip of its own frames. */
+const Frames = memo(
+  function Frames({ project, strip, placed: { clip }, width }: FramesProps) {
     const tile = Math.max(24, (FRAME_HEIGHT * project.width) / Math.max(project.height, 1));
+    const total = Math.max(project.durationMs, 1);
     return (
-      <div
-        aria-hidden="true"
-        className="flex h-13 items-center overflow-hidden rounded-lg bg-panel ring-1 ring-accent/60 ring-inset"
-        style={{ gap: FRAME_GAP }}
-      >
+      <div className="flex h-full items-center" style={{ gap: FRAME_GAP }}>
         {strip &&
-          stripTiles(width, tile + FRAME_GAP, strip.frames).map((frame, i) => (
+          stripTiles(width, tile + FRAME_GAP, strip.frames, clip.startMs / total, clip.endMs / total).map((frame, i) => (
             <span
               key={i}
               className="shrink-0"
@@ -183,7 +274,12 @@ const Clip = memo(
       </div>
     );
   },
-  (a, b) => a.project.path === b.project.path && a.strip === b.strip && a.width === b.width,
+  (a, b) =>
+    a.project.path === b.project.path &&
+    a.strip === b.strip &&
+    a.width === b.width &&
+    a.placed.clip.startMs === b.placed.clip.startMs &&
+    a.placed.clip.endMs === b.placed.clip.endMs,
 );
 
 /** When something was clicked or typed. */

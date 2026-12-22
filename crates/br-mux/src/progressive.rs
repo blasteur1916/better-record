@@ -16,8 +16,9 @@ use std::io::{Seek, SeekFrom, Write};
 
 use br_core::PhysicalSize;
 
+use crate::audio::{AudioTrackConfig, write_trak};
 use crate::boxes::{u32_be, u64_be, write_box, write_full_box};
-use crate::writer::{ParameterSets, Tables, write_moov};
+use crate::writer::{ParameterSets, SecondTrack, Tables, write_moov};
 use crate::{MuxError, VideoTrackConfig};
 
 /// `mdat` with a 64-bit size.
@@ -31,11 +32,27 @@ pub struct ProgressiveStats {
     pub index_first: bool,
 }
 
-/// Samples stored one after the other, from a keyframe to the next.
+/// Samples of one track stored one after the other.
 #[derive(Debug, Clone, Copy)]
 struct Chunk {
     offset: u64,
     samples: u32,
+}
+
+/// The sound written so far.
+#[derive(Debug)]
+struct Audio {
+    track: AudioTrackConfig,
+    sizes: Vec<u32>,
+    chunks: Vec<Chunk>,
+}
+
+/// Which track the last sample belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Last {
+    None,
+    Video,
+    Audio,
 }
 
 /// Writes frames of equal duration.
@@ -54,11 +71,22 @@ pub struct ProgressiveWriter<W: Write + Seek> {
     sizes: Vec<u32>,
     keyframes: Vec<u32>,
     chunks: Vec<Chunk>,
+    audio: Option<Audio>,
+    last: Last,
 }
 
 impl<W: Write + Seek> ProgressiveWriter<W> {
     /// `frames` is how many are expected (a wrong number only moves the index).
-    pub fn new(mut out: W, track: VideoTrackConfig, frame_duration: u32, frames: u32) -> Result<Self, MuxError> {
+    pub fn new(
+        mut out: W,
+        track: VideoTrackConfig,
+        frame_duration: u32,
+        frames: u32,
+        audio: Option<AudioTrackConfig>,
+    ) -> Result<Self, MuxError> {
+        if let Some(audio) = &audio {
+            audio.validate()?;
+        }
         if track.timescale == 0 || frame_duration == 0 {
             return Err(MuxError::InvalidTrack("timescale and frame duration must not be zero"));
         }
@@ -72,9 +100,14 @@ impl<W: Write + Seek> ProgressiveWriter<W> {
             }
             Ok(())
         })?;
-        // 4 bytes per frame, 24 per keyframe (at least two a second).
+        // 4 bytes per frame, 24 per keyframe or chunk (a few a second), and
+        // the same for the sound.
         let (n, second) = (u64::from(frames), u64::from(track.nominal_fps.max(2)));
-        let room = 4 * n + 24 * (n / (second / 2) + 64) + 2048 + track.avcc.len() as u64;
+        let mut room = 4 * n + 48 * (n / (second / 2) + 64) + 2048 + track.avcc.len() as u64;
+        if audio.is_some() {
+            let seconds = n * u64::from(frame_duration) / u64::from(track.timescale) + 1;
+            room += 1024 + seconds * (4 * 48 + 20 * 4);
+        }
         let start = head.len() as u64;
         out.write_all(&head)?;
         write_free(&mut out, room)?;
@@ -92,6 +125,12 @@ impl<W: Write + Seek> ProgressiveWriter<W> {
             sizes: Vec::new(),
             keyframes: Vec::new(),
             chunks: Vec::new(),
+            audio: audio.map(|track| Audio {
+                track,
+                sizes: Vec::new(),
+                chunks: Vec::new(),
+            }),
+            last: Last::None,
         })
     }
 
@@ -112,6 +151,8 @@ impl<W: Write + Seek> ProgressiveWriter<W> {
         let number = self.frames()?;
         if keyframe {
             self.keyframes.push(number);
+        }
+        if keyframe || self.last != Last::Video {
             self.chunks.push(Chunk {
                 offset: self.position,
                 samples: 0,
@@ -120,7 +161,33 @@ impl<W: Write + Seek> ProgressiveWriter<W> {
         if let Some(chunk) = self.chunks.last_mut() {
             chunk.samples += 1;
         }
+        self.last = Last::Video;
         self.position += data.len() as u64;
+        Ok(())
+    }
+
+    /// Adds the next AAC packet. Alternate with the video (about twice a
+    /// second), so that players read both without jumping around.
+    pub fn write_audio(&mut self, packet: &[u8]) -> Result<(), MuxError> {
+        let audio = self
+            .audio
+            .as_mut()
+            .ok_or(MuxError::InvalidTrack("the file has no sound track"))?;
+        self.out.write_all(packet)?;
+        audio
+            .sizes
+            .push(u32::try_from(packet.len()).map_err(|_| MuxError::BoxTooLarge(*b"mdat"))?);
+        if self.last != Last::Audio {
+            audio.chunks.push(Chunk {
+                offset: self.position,
+                samples: 0,
+            });
+        }
+        if let Some(chunk) = audio.chunks.last_mut() {
+            chunk.samples += 1;
+        }
+        self.last = Last::Audio;
+        self.position += packet.len() as u64;
         Ok(())
     }
 
@@ -132,6 +199,22 @@ impl<W: Write + Seek> ProgressiveWriter<W> {
     pub fn finish(mut self) -> Result<(W, ProgressiveStats), MuxError> {
         let frames = self.frames()?;
         let duration = u64::from(frames) * u64::from(self.frame_duration);
+        let write_audio = |o: &mut Vec<u8>| match &self.audio {
+            Some(a) => write_trak(o, &a.track, a.sizes.len(), &|o| {
+                write_sizes_and_chunks(o, &a.sizes, &a.chunks)
+            }),
+            None => Ok(()),
+        };
+        let second = self
+            .audio
+            .as_ref()
+            .map(|a| {
+                a.track.duration_ms().map(|duration| SecondTrack {
+                    duration,
+                    write: &write_audio,
+                })
+            })
+            .transpose()?;
         let mut moov = Vec::new();
         write_moov(
             &mut moov,
@@ -139,6 +222,7 @@ impl<W: Write + Seek> ProgressiveWriter<W> {
             self.size,
             duration,
             &Tables::Samples(&|o| self.tables(o, frames)),
+            second.as_ref(),
         )?;
 
         self.out.seek(SeekFrom::Start(self.media_start))?;
@@ -171,7 +255,6 @@ impl<W: Write + Seek> ProgressiveWriter<W> {
     }
 
     fn tables(&self, o: &mut Vec<u8>, frames: u32) -> Result<(), MuxError> {
-        let count = |n: usize| u32::try_from(n).map_err(|_| MuxError::BoxTooLarge(*b"stbl"));
         write_full_box(o, b"stts", 0, 0, |o| {
             u32_be(o, 1);
             u32_be(o, frames);
@@ -185,38 +268,47 @@ impl<W: Write + Seek> ProgressiveWriter<W> {
             }
             Ok(())
         })?;
-        write_full_box(o, b"stsc", 0, 0, |o| {
-            // Runs of chunks with the same number of samples.
-            let mut runs: Vec<(u32, u32)> = Vec::new();
-            for (i, chunk) in self.chunks.iter().enumerate() {
-                if runs.last().is_none_or(|r| r.1 != chunk.samples) {
-                    runs.push((count(i + 1)?, chunk.samples));
-                }
-            }
-            u32_be(o, count(runs.len())?);
-            for (first, samples) in runs {
-                u32_be(o, first);
-                u32_be(o, samples);
-                u32_be(o, 1); // sample description
-            }
-            Ok(())
-        })?;
-        write_full_box(o, b"stsz", 0, 0, |o| {
-            u32_be(o, 0);
-            u32_be(o, frames);
-            for size in &self.sizes {
-                u32_be(o, *size);
-            }
-            Ok(())
-        })?;
-        write_full_box(o, b"co64", 0, 0, |o| {
-            u32_be(o, count(self.chunks.len())?);
-            for chunk in &self.chunks {
-                u64_be(o, chunk.offset);
-            }
-            Ok(())
-        })
+        write_sizes_and_chunks(o, &self.sizes, &self.chunks)
     }
+}
+
+fn count(n: usize) -> Result<u32, MuxError> {
+    u32::try_from(n).map_err(|_| MuxError::BoxTooLarge(*b"stbl"))
+}
+
+/// `stsc`, `stsz` and `co64`: where each sample is.
+fn write_sizes_and_chunks(o: &mut Vec<u8>, sizes: &[u32], chunks: &[Chunk]) -> Result<(), MuxError> {
+    write_full_box(o, b"stsc", 0, 0, |o| {
+        // Runs of chunks with the same number of samples.
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        for (i, chunk) in chunks.iter().enumerate() {
+            if runs.last().is_none_or(|r| r.1 != chunk.samples) {
+                runs.push((count(i + 1)?, chunk.samples));
+            }
+        }
+        u32_be(o, count(runs.len())?);
+        for (first, samples) in runs {
+            u32_be(o, first);
+            u32_be(o, samples);
+            u32_be(o, 1); // sample description
+        }
+        Ok(())
+    })?;
+    write_full_box(o, b"stsz", 0, 0, |o| {
+        u32_be(o, 0);
+        u32_be(o, count(sizes.len())?);
+        for size in sizes {
+            u32_be(o, *size);
+        }
+        Ok(())
+    })?;
+    write_full_box(o, b"co64", 0, 0, |o| {
+        u32_be(o, count(chunks.len())?);
+        for chunk in chunks {
+            u64_be(o, chunk.offset);
+        }
+        Ok(())
+    })
 }
 
 fn mdat_header(size: u64) -> [u8; MDAT_HEADER] {

@@ -457,34 +457,31 @@ fn exported_samples(file: &[u8]) -> (Vec<u8>, Vec<(bool, Vec<u8>)>) {
     (avcc, samples)
 }
 
-#[test]
-fn an_export_holds_every_frame_and_replaces_only_when_complete() {
-    use br_engine::export::{ExportControl, ExportSettings, ExportSource, export};
-    use br_project::color::Color;
-    use br_project::schema::{Aspect, Background, CaptureGeometry, Edit, Frame, Shadow};
-
-    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let (tmp, path) = video();
-    // Export opens the default adapter's device, or the one in use.
-    let _on_adapter = GpuContext::acquire(adapter()).unwrap();
-    let source = ExportSource {
-        root: tmp.path().to_path_buf(),
-        video: path.clone(),
+/// What the video is exported from, without cursor or sound.
+fn source(root: &Path, video: &Path) -> br_engine::export::ExportSource {
+    br_engine::export::ExportSource {
+        root: root.to_path_buf(),
+        video: video.to_path_buf(),
         segment: br_project::SegmentId::from_index(0),
         duration: MediaTime::from_nanos(1_500_000_000),
-        initial_geometry: CaptureGeometry {
+        initial_geometry: br_project::schema::CaptureGeometry {
             rect: br_core::PhysicalRect::new(0, 0, SIZE.width, SIZE.height),
             scale: br_core::ScaleFactor::new(1.0).unwrap(),
         },
         geometry: br_project::tracks::GeometryTrack::default(),
         events: Arc::from([]),
         cursors: br_project::tracks::CursorIndex::default(),
-    };
-    // Nothing but the video, at its own size.
+        sounds: br_audio::mix::Tracks::default(),
+    }
+}
+
+/// Nothing but the video, at its own size.
+fn plain_edit() -> br_project::schema::Edit {
+    use br_project::schema::{Aspect, Background, Edit, Frame, Shadow};
     let mut edit = Edit::default();
     edit.canvas.aspect = Aspect::Source;
     edit.canvas.background = Background::Solid {
-        color: Color::rgb(0, 0, 0),
+        color: br_project::color::Color::rgb(0, 0, 0),
     };
     edit.canvas.frame = Frame {
         padding: 0.0,
@@ -495,6 +492,111 @@ fn an_export_holds_every_frame_and_replaces_only_when_complete() {
         },
         ..edit.canvas.frame
     };
+    edit
+}
+
+/// An exported 60 fps file as a recording, which the playback reads.
+fn reopen(file: &[u8], dir: &Path) -> (VideoPlayback, usize) {
+    let (avcc, samples) = exported_samples(file);
+    let again = dir.join("again.mp4");
+    let mut mux = Mp4Writer::create(&again, &VideoTrackConfig::new(avcc, 60)).unwrap();
+    for (n, (keyframe, annex_b)) in samples.iter().enumerate() {
+        let time = MediaTime::from_nanos(n as i64 * 1_000_000_000 / 60);
+        mux.write(&VideoSample {
+            pts: time,
+            dts: time,
+            keyframe: *keyframe,
+            annex_b,
+        })
+        .unwrap();
+    }
+    mux.finish().unwrap();
+    (VideoPlayback::open(&again, adapter()).unwrap(), samples.len())
+}
+
+#[test]
+fn an_export_follows_the_cuts_and_has_the_sound() {
+    use br_audio::wav::WavWriter;
+    use br_engine::export::{ExportControl, ExportSettings, export};
+    use br_project::schema::Clip;
+    use br_project::{ItemId, Timeline};
+
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (tmp, path) = video();
+    let _on_adapter = GpuContext::acquire(adapter()).unwrap();
+    // A short beep every tenth of a second, higher each time.
+    let sound = tmp.path().join("system.wav");
+    let samples: Vec<f32> = (0..72_000u32)
+        .flat_map(|n| {
+            let (beep, t) = (n / 4800, f64::from(n % 4800) / 48_000.0);
+            let v = if t < 0.03 {
+                (t * f64::from(400 + beep * 200) * std::f64::consts::TAU).sin() * 0.5
+            } else {
+                0.0
+            };
+            [v as f32; 2]
+        })
+        .collect();
+    let mut w = WavWriter::create(&sound, 2).unwrap();
+    w.write(&samples).unwrap();
+    drop(w);
+    let mut source = source(tmp.path(), &path);
+    source.sounds.system = Some(sound);
+    let mut edit = plain_edit();
+    edit.clips = [(100, 500, 1.0), (900, 1500, 2.0)]
+        .map(|(from, to, speed)| Clip {
+            id: ItemId::new(),
+            segment: source.segment,
+            src_in: MediaTime::from_nanos(from * 1_000_000),
+            src_out: MediaTime::from_nanos(to * 1_000_000),
+            speed,
+        })
+        .to_vec();
+    let destination = tmp.path().join("out.mp4");
+    let settings = ExportSettings { size: SIZE, fps: 60 };
+    let summary = export(&source, &edit, settings, &destination, &ExportControl::default())
+        .unwrap()
+        .unwrap();
+    // 400 ms, then 600 ms twice as fast.
+    assert_eq!(summary.mux.frames, 42);
+    assert!(summary.mux.index_first);
+    if let Some(keep) = std::env::var_os("BR_TEST_KEEP_EXPORT") {
+        std::fs::copy(&destination, keep).unwrap();
+    }
+
+    let file = std::fs::read(&destination).unwrap();
+    let (mut exported, frames) = reopen(&file, tmp.path());
+    assert_eq!(frames, 42);
+    let timeline = Timeline::new(&edit.clips, source.segment, source.duration);
+    for n in 0..frames {
+        let time = MediaTime::from_nanos(n as i64 * 1_000_000_000 / 60);
+        let then = timeline.to_source(time);
+        let shown_then = (0..FRAMES).rfind(|i| frame_time(*i) <= then).unwrap_or(0);
+        let halfway = MediaTime::from_nanos(time.as_nanos() + 8_000_000);
+        assert_eq!(shown(&mut exported, halfway), shown_then, "exported frame {n}");
+    }
+
+    // The sound track: its real length, and packets that are where it says.
+    let find = |kind: &[u8; 4]| file.windows(4).rposition(|w| w == kind).unwrap() + 4;
+    let edit_list = &file[find(b"elst") + 4..];
+    assert_eq!([be32(edit_list, 0), be32(edit_list, 4)], [1, 700]);
+    let sizes = &file[find(b"stsz") + 4..];
+    let packets = be32(sizes, 4);
+    assert!((33..=36).contains(&packets), "{packets} packets");
+    let bytes: u32 = (0..packets as usize).map(|i| be32(sizes, 8 + 4 * i)).sum();
+    assert!(bytes > 4000, "{bytes} bytes of sound");
+}
+
+#[test]
+fn an_export_holds_every_frame_and_replaces_only_when_complete() {
+    use br_engine::export::{ExportControl, ExportSettings, export};
+
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (tmp, path) = video();
+    // Export opens the default adapter's device, or the one in use.
+    let _on_adapter = GpuContext::acquire(adapter()).unwrap();
+    let source = source(tmp.path(), &path);
+    let edit = plain_edit();
     let settings = ExportSettings { size: SIZE, fps: 60 };
     let destination = tmp.path().join("out.mp4");
 
@@ -524,22 +626,9 @@ fn an_export_holds_every_frame_and_replaces_only_when_complete() {
     );
 
     let file = std::fs::read(&destination).unwrap();
-    let (avcc, samples) = exported_samples(&file);
-    let again = tmp.path().join("again.mp4");
-    let mut mux = Mp4Writer::create(&again, &VideoTrackConfig::new(avcc, 60)).unwrap();
     let time = |n: usize| MediaTime::from_nanos(n as i64 * 1_000_000_000 / 60);
-    for (n, (keyframe, annex_b)) in samples.iter().enumerate() {
-        mux.write(&VideoSample {
-            pts: time(n),
-            dts: time(n),
-            keyframe: *keyframe,
-            annex_b,
-        })
-        .unwrap();
-    }
-    mux.finish().unwrap();
-    let mut exported = VideoPlayback::open(&again, adapter()).unwrap();
-    for n in 0..samples.len() {
+    let (mut exported, frames) = reopen(&file, tmp.path());
+    for n in 0..frames {
         let shown_then = (0..FRAMES).rfind(|i| frame_time(*i) <= time(n)).unwrap_or(0);
         // Halfway: the file's times are rounded to 100 ns.
         let halfway = MediaTime::from_nanos(time(n).as_nanos() + 8_000_000);

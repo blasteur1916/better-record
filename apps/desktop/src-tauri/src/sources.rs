@@ -3,7 +3,7 @@
 use br_capture::CaptureTarget;
 use br_core::{DisplayId, ErrorCode, WindowId};
 
-use crate::dto::{DisplaySource, SourceRef, Sources, WindowSource};
+use crate::dto::{DisplaySource, MicrophoneSource, SourceRef, Sources, WindowSource};
 use crate::error::AppError;
 
 /// Displays (primary first) and capturable windows. Minimized windows are
@@ -60,4 +60,15 @@ pub fn target(source: &SourceRef) -> Result<CaptureTarget, AppError> {
             Ok(CaptureTarget::Window(WindowId::from_raw(raw)))
         }
     }
+}
+
+pub fn microphones() -> Result<Vec<MicrophoneSource>, AppError> {
+    Ok(br_audio::win::microphones()?
+        .into_iter()
+        .map(|m| MicrophoneSource {
+            id: m.id,
+            name: m.name,
+            default: m.default,
+        })
+        .collect())
 }

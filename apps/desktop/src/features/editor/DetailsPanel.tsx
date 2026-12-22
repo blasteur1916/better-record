@@ -1,4 +1,5 @@
 import type { ProjectInfo } from "../../ipc";
+import { editedDuration } from "../../lib/clips";
 import { formatDate, formatDuration } from "../../lib/time";
 import { Badge, Button, Field, Panel } from "../../ui";
 
@@ -14,7 +15,7 @@ export function DetailsPanel({ project, onReveal }: Props) {
         <div className="pb-2">
           <Field label="Source">{project.source}</Field>
           <Field label="Recorded">{formatDate(project.createdAt)}</Field>
-          <Field label="Length">{formatDuration(project.durationMs)}</Field>
+          <Field label="Length">{formatDuration(editedDuration(project.clips))}</Field>
         </div>
         <div className="py-2">
           <Field label="Resolution">

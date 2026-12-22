@@ -8,6 +8,8 @@ import type { Exporting } from "./useExport";
 type Props = {
   exporting: Exporting;
   enabled: boolean;
+  /** Nothing was recorded but the picture. */
+  silent: boolean;
   onReveal: (path: string) => void;
 };
 
@@ -21,7 +23,7 @@ const rates = [
 ] as const;
 
 /** Turns the recording into an MP4 file. */
-export function ExportPanel({ exporting, enabled, onReveal }: Props) {
+export function ExportPanel({ exporting, enabled, silent, onReveal }: Props) {
   const [options, setOptions] = useState<ExportOptions>({ resolution: "hd", frameRate: "fps60" });
   const { state, start, cancel } = exporting;
   const running = state.kind === "running";
@@ -79,7 +81,7 @@ export function ExportPanel({ exporting, enabled, onReveal }: Props) {
             >
               Export MP4
             </Button>
-            <p className="text-xs text-fg-subtle">The video has no sound yet.</p>
+            {silent && <p className="text-xs text-fg-subtle">This recording has no sound.</p>}
           </div>
         )}
         {state.kind === "done" && (

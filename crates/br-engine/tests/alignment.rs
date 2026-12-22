@@ -32,7 +32,7 @@ use br_capture::wgc::WgcCapture;
 use br_codec::EncoderPreference;
 use br_core::{MediaTime, WindowId};
 use br_engine::playback::VideoPlayback;
-use br_engine::session::{RecordingConfig, RecordingSession};
+use br_engine::session::{RecordingConfig, RecordingSession, SoundConfig};
 use br_gpu::{AdapterRequest, GpuContext, wgpu};
 use br_project::Bundle;
 use br_project::input_log::InputLog;
@@ -349,6 +349,7 @@ fn the_recorded_pointer_lands_on_what_it_pointed_at() {
         target: CaptureTarget::Window(WindowId::from_raw(window.hwnd.0 as u64)),
         fps: 60,
         encoder: EncoderPreference::HardwareFirst,
+        sound: SoundConfig::default(),
         app_version: "test".into(),
     })
     .unwrap();

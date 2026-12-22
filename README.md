@@ -19,7 +19,7 @@ Status: early development (Phase 1, Windows first). Nothing is usable yet.
 | `crates/br-input` | Pointer and shortcut tracking, cursor shapes |
 | `crates/br-codec` | Hardware encode and decode (Media Foundation, VideoToolbox, Vulkan Video) |
 | `crates/br-mux` | Fragmented MP4 writer and reader |
-| `crates/br-audio` | System and microphone audio capture |
+| `crates/br-audio` | Sound: system and microphone recording, mix, playback |
 | `crates/br-gpu` | Shared wgpu device, interop, device-loss recovery |
 | `crates/br-render` | WGSL compositor shared by preview and export |
 | `crates/br-engine` | Recording, playback and export orchestration |

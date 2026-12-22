@@ -12,8 +12,8 @@ use br_project::input_log::{
     Buttons, ClockKind, Header, InputEvent, InputKind, InputLog, InputLogWriter, Modifiers, RECORD_SIZE,
 };
 use br_project::schema::{
-    CaptureGeometry, CaptureSource, Clip, ColorInfo, InputTrack, RecordingStatus, Segment, SpringParams, VideoCodec,
-    VideoTrack, Zoom, ZoomOrigin, ZoomTarget,
+    AudioTrack, AudioTracks, CaptureGeometry, CaptureSource, Clip, ColorInfo, InputTrack, RecordingStatus, Segment,
+    SpringParams, VideoCodec, VideoTrack, Zoom, ZoomOrigin, ZoomTarget,
 };
 use br_project::{Bundle, BundlePath, ItemId, Project, ProjectError, SegmentId, parse_project};
 
@@ -51,6 +51,14 @@ fn sample_project() -> Project {
             events: path("seg_000/input.bin"),
             cursors: path("seg_000/cursors/index.json"),
             geometry: path("seg_000/geometry.json"),
+        },
+        audio: AudioTracks {
+            system: Some(AudioTrack {
+                path: path("seg_000/system.wav"),
+                sample_rate: 48_000,
+                channels: 2,
+            }),
+            microphone: None,
         },
     });
     p.edit.clips = vec![

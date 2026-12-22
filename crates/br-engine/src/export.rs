@@ -3,6 +3,7 @@
 //! ```text
 //! VideoPlayback ─► Recording::picture + Compositor ─► BgraExporter (D3D12 ─► D3D11)
 //!               ─► MfH264Encoder ─► ProgressiveWriter ─► <name>.part ─► <name>.mp4
+//! Program (cut, mixed sound) ─► AacEncoder ─┘
 //! ```
 //!
 //! The picture is composed by the same code as the preview, at the same times
@@ -15,17 +16,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use br_audio::mix::Tracks;
+use br_audio::program::Program;
+use br_audio::{SAMPLE_RATE, wav};
 use br_capture::wgc::{AdapterLuid, AdapterSelection, D3D11Device};
-use br_codec::mf::MfH264Encoder;
+use br_codec::mf::{AAC_PRIMING, AacEncoder, MfH264Encoder};
 use br_codec::{EncodedPacket, EncoderConfig, EncoderInfo};
 use br_core::{MediaTime, MonoTime, PhysicalSize};
 use br_gpu::d3d11::BgraExporter;
 use br_gpu::{AdapterRequest, GpuError, wgpu};
-use br_mux::{ProgressiveStats, ProgressiveWriter, VideoTrackConfig};
-use br_project::SegmentId;
+use br_mux::{AudioTrackConfig, ProgressiveStats, ProgressiveWriter, VideoTrackConfig};
 use br_project::input_log::InputEvent;
 use br_project::schema::{Aspect, CaptureGeometry, Edit};
 use br_project::tracks::{CursorIndex, GeometryTrack};
+use br_project::{SegmentId, Timeline};
 use br_render::cursors::CursorSet;
 use br_render::mapping::CaptureMapping;
 use br_render::recording::Recording;
@@ -53,6 +57,8 @@ pub struct ExportSource {
     pub geometry: GeometryTrack,
     pub events: Arc<[InputEvent]>,
     pub cursors: CursorIndex,
+    /// The recorded sounds, if any.
+    pub sounds: Tracks,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,7 +162,8 @@ pub fn export(
     let video_size = playback
         .size()
         .ok_or_else(|| EngineError::Internal("the video has no size".into()))?;
-    let total = frame_count(source.duration, fps);
+    let timeline = Timeline::new(&edit.clips, source.segment, source.duration);
+    let total = frame_count(timeline.duration(), fps);
     control.total.store(total, Ordering::Relaxed);
 
     let mut recording = Recording::new(
@@ -213,7 +220,13 @@ pub fn export(
         path: part_path(destination),
         kept: false,
     };
+    let mut sound = if source.sounds.is_empty() {
+        None
+    } else {
+        Some(Sound::new(&source.sounds, edit, &timeline)?)
+    };
     let mut output = Output {
+        audio: sound.as_ref().map(|s| s.track.clone()),
         path: &part.path,
         fps,
         total,
@@ -224,15 +237,18 @@ pub fn export(
             return Ok(None);
         }
         let time = frame_time(n, fps);
-        let video = playback.frame_at(time)?.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(OUTPUT_FORMAT.add_srgb_suffix()),
-            ..Default::default()
-        });
+        let source_time = timeline.to_source(time);
+        let video = playback
+            .frame_at(source_time)?
+            .create_view(&wgpu::TextureViewDescriptor {
+                format: Some(OUTPUT_FORMAT.add_srgb_suffix()),
+                ..Default::default()
+            });
         if !playback.gpu().is_some_and(|g| Arc::ptr_eq(g, &gpu)) {
             // Everything else here lives on the lost device.
             return Err(GpuError::DeviceLost("the graphics card was reset during the export".into()).into());
         }
-        let picture = recording.picture(time, size, edit);
+        let picture = recording.picture(source_time, size, edit);
         compositor.render(
             &gpu,
             &target_view,
@@ -255,6 +271,12 @@ pub fn export(
         for packet in packets {
             output.write(&packet, || encoder.avcc())?;
         }
+        // Twice a second, once the file is there.
+        if n % (fps / 2).max(1) == 0
+            && let (Some(sound), Some(writer)) = (&mut sound, &mut output.writer)
+        {
+            sound.write(frame_time(n + fps / 2, fps), writer)?;
+        }
         control.frames.store(n + 1, Ordering::Relaxed);
     }
     let avcc = encoder.avcc();
@@ -267,9 +289,12 @@ pub fn export(
             })
         })?;
     }
-    let writer = output
+    let mut writer = output
         .writer
         .ok_or_else(|| EngineError::Internal("the encoder produced nothing".into()))?;
+    if let Some(sound) = sound {
+        sound.finish(&mut writer)?;
+    }
     if writer.size() != size {
         return Err(EngineError::Internal(format!(
             "the encoder made {:?} instead of {size:?}",
@@ -318,12 +343,69 @@ fn part_path(destination: &Path) -> PathBuf {
     destination.with_file_name(name)
 }
 
+/// The edited sound, encoded.
+struct Sound {
+    program: Program,
+    encoder: AacEncoder,
+    track: AudioTrackConfig,
+    samples: Vec<f32>,
+}
+
+type Writer = ProgressiveWriter<BufWriter<File>>;
+
+impl Sound {
+    fn new(tracks: &Tracks, edit: &Edit, timeline: &Timeline) -> Result<Self, EngineError> {
+        const CHANNELS: u16 = 2;
+        let program = Program::open(tracks, edit.audio, timeline)?;
+        let encoder = AacEncoder::new(SAMPLE_RATE, CHANNELS)?;
+        let track = AudioTrackConfig {
+            config: encoder.config().to_vec(),
+            sample_rate: SAMPLE_RATE,
+            channels: CHANNELS,
+            bitrate: encoder.bitrate(),
+            priming: AAC_PRIMING,
+            samples: program.frames().max(0).unsigned_abs(),
+        };
+        Ok(Self {
+            program,
+            encoder,
+            track,
+            samples: Vec::new(),
+        })
+    }
+
+    /// Writes the sound up to `time` of the edited video.
+    fn write(&mut self, time: MediaTime, writer: &mut Writer) -> Result<(), EngineError> {
+        let end = br_audio::frame_of(time).min(self.program.frames());
+        // Half a second at a time.
+        while self.program.position() < end {
+            let frames = usize::try_from(end - self.program.position()).unwrap_or(0).min(24_000);
+            self.samples.resize(frames * 2, 0.0);
+            self.program.read(&mut self.samples)?;
+            let pcm: Vec<i16> = self.samples.iter().map(|s| wav::to_i16(*s)).collect();
+            for packet in self.encoder.encode(&pcm)? {
+                writer.write_audio(&packet)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self, writer: &mut Writer) -> Result<(), EngineError> {
+        self.write(MediaTime::from_nanos(i64::MAX), writer)?;
+        for packet in self.encoder.finish()? {
+            writer.write_audio(&packet)?;
+        }
+        Ok(())
+    }
+}
+
 /// The file, created at the first packet, whose parameter sets it needs.
 struct Output<'a> {
+    audio: Option<AudioTrackConfig>,
     path: &'a Path,
     fps: u32,
     total: u32,
-    writer: Option<ProgressiveWriter<BufWriter<File>>>,
+    writer: Option<Writer>,
 }
 
 impl Output<'_> {
@@ -342,6 +424,7 @@ impl Output<'_> {
                     track,
                     TIMESCALE / self.fps,
                     self.total,
+                    self.audio.clone(),
                 )?)
             }
         };

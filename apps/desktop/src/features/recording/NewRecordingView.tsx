@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 
 import type { SourceRef, Sources } from "../../ipc";
 import { formatClock } from "../../lib/time";
-import { Button, Callout, cn, Icon, IconButton, SegmentedControl, Spinner, type IconName } from "../../ui";
+import { Button, Callout, cn, Icon, IconButton, Menu, SegmentedControl, Spinner, Toggle, type IconName } from "../../ui";
 import type { SourcesState } from "../sources/useSources";
 import type { RecorderState } from "./useRecorder";
+import { useSound, type SoundChoice } from "./useSound";
 
 type Kind = SourceRef["kind"];
 
@@ -45,6 +46,7 @@ type Props = { sources: SourcesState; recorder: RecorderState };
 export function NewRecordingView({ sources, recorder }: Props) {
   const [kind, setKind] = useState<Kind>("display");
   const [selected, setSelected] = useState<SourceRef | null>(null);
+  const sound = useSound();
   const list = sources.sources ? cards(sources.sources, kind) : [];
   const busy = recorder.status !== "idle";
 
@@ -60,10 +62,13 @@ export function NewRecordingView({ sources, recorder }: Props) {
 
   // The windows open now, whenever the view opens or a recording ends.
   const { refresh } = sources;
+  const { refresh: refreshSound } = sound;
   const idle = recorder.status === "idle";
   useEffect(() => {
-    if (idle) refresh();
-  }, [idle, refresh]);
+    if (!idle) return;
+    refresh();
+    refreshSound();
+  }, [idle, refresh, refreshSound]);
 
   if (recorder.status === "recording" || recorder.status === "stopping") {
     return <Recording recorder={recorder} />;
@@ -80,7 +85,7 @@ export function NewRecordingView({ sources, recorder }: Props) {
         <div className="w-64">
           <SegmentedControl label="Source type" options={kinds} value={kind} onChange={setKind} disabled={busy} />
         </div>
-        <IconButton icon="refresh" label="Refresh sources" onClick={sources.refresh} disabled={sources.loading || busy} />
+        <IconButton icon="refresh" label="Refresh sources" onClick={() => { refresh(); refreshSound(); }} disabled={sources.loading || busy} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-9 pt-1 pb-6">
@@ -131,6 +136,8 @@ export function NewRecordingView({ sources, recorder }: Props) {
         )}
       </div>
 
+      <SoundRow sound={sound} disabled={busy} />
+
       <footer className="flex shrink-0 items-center justify-between gap-4 bg-raised/50 px-9 py-4">
         <div className="min-w-0 text-sm text-fg-subtle">
           {recorder.error ? (
@@ -154,13 +161,45 @@ export function NewRecordingView({ sources, recorder }: Props) {
           busy={recorder.status === "starting"}
           disabled={effective === null || busy}
           onClick={() => {
-            if (effective) recorder.start(effective);
+            if (effective) recorder.start(effective, sound.sources);
           }}
         >
           Record
         </Button>
       </footer>
     </div>
+  );
+}
+
+/** Which sounds go with the picture. */
+function SoundRow({ sound, disabled }: { sound: SoundChoice; disabled: boolean }) {
+  const { system, setSystem, microphones, microphone, setMicrophone } = sound;
+  return (
+    <section aria-label="Sound" className={cn("grid shrink-0 grid-cols-2 gap-5 px-9 pb-5", disabled && "pointer-events-none opacity-60")}>
+      <div className="flex items-center gap-4 rounded-lg bg-raised px-4 py-3">
+        <Icon name="sound" size={26} className={system ? "text-fg" : "text-fg-faint"} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-sm font-semibold text-fg">Computer sound</span>
+          <span className="truncate text-2xs text-fg-subtle">Everything you hear</span>
+        </span>
+        <Toggle label="Computer sound" checked={system} onChange={setSystem} />
+      </div>
+      <Menu
+        label="Microphone"
+        items={[
+          { label: "No microphone", icon: "close", onSelect: () => { setMicrophone(null); } },
+          ...microphones.map((m) => ({ label: m.name, icon: "microphone" as const, onSelect: () => { setMicrophone(m.id); } })),
+        ]}
+        className="flex items-center gap-4 rounded-lg bg-raised px-4 py-3 text-left transition-colors hover:bg-hover"
+      >
+        <Icon name="microphone" size={26} className={microphone ? "text-fg" : "text-fg-faint"} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-sm font-semibold text-fg">Microphone</span>
+          <span className="truncate text-2xs text-fg-subtle">{microphone?.name ?? (microphones.length === 0 ? "None found" : "Off")}</span>
+        </span>
+        <Icon name="chevronDown" size={16} className="shrink-0 text-fg-muted" />
+      </Menu>
+    </section>
   );
 }
 
@@ -178,6 +217,9 @@ function Recording({ recorder }: { recorder: RecorderState }) {
         Stop recording
       </Button>
       <p className="max-w-80 text-center text-xs text-fg-subtle">
+        {recorder.microphoneLost && !stopping && (
+          <span className="mb-2 block font-semibold text-danger">The microphone is disconnected. Plug it back in to record your voice.</span>
+        )}
         The recording opens when you stop. Closing the app also stops it and keeps what was recorded.
       </p>
     </div>

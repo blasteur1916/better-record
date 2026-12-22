@@ -1,24 +1,24 @@
-import type { ProjectInfo } from "../../ipc";
+import type { TimelineEvent } from "../../ipc";
 import { formatTime } from "../../lib/time";
 import { cn, Icon, Panel } from "../../ui";
 
-type Props = { project: ProjectInfo; timeMs: number; onSeek: (ms: number) => void };
+type Props = { events: readonly TimelineEvent[]; timeMs: number; onSeek: (ms: number) => void };
 
 /** The recorded clicks and shortcuts; selecting one moves the playhead there. */
-export function EventsPanel({ project, timeMs, onSeek }: Props) {
+export function EventsPanel({ events, timeMs, onSeek }: Props) {
   // The last event at or before the playhead.
-  const current = project.events.reduce((found, e, i) => (e.timeMs <= timeMs ? i : found), -1);
+  const current = events.reduce((found, e, i) => (e.timeMs <= timeMs ? i : found), -1);
   return (
     <Panel
       title="Events"
       className="h-full"
-      action={<span className="text-xs text-fg-subtle tabular">{project.events.length}</span>}
+      action={<span className="text-xs text-fg-subtle tabular">{events.length}</span>}
     >
-      {project.events.length === 0 ? (
+      {events.length === 0 ? (
         <p className="text-xs text-fg-subtle">No clicks or shortcuts were recorded.</p>
       ) : (
         <ol className="-mx-2 flex flex-col gap-0.5">
-          {project.events.map((e, i) => (
+          {events.map((e, i) => (
             <li key={`${e.timeMs}-${i}`}>
               <button
                 type="button"

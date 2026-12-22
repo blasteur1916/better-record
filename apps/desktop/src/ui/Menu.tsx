@@ -11,7 +11,7 @@ export type MenuItem = { label: string; icon: IconName; danger?: boolean; onSele
 type Props = { label: string; items: readonly MenuItem[]; className?: string; children: ReactNode };
 type Place = { left: number; top: number; above: boolean };
 
-const WIDTH = 200;
+const WIDTH = 240;
 const ROW = 38;
 
 /** A button that opens a small floating menu (arrows, Enter, Escape). */
@@ -110,8 +110,8 @@ export function Menu({ label, items, className, children }: Props) {
                     danger ? "text-danger hover:bg-danger/15 focus:bg-danger/15" : "text-fg hover:bg-fg/10 focus:bg-fg/10",
                   )}
                 >
-                  <Icon name={icon} size={19} />
-                  {text}
+                  <Icon name={icon} size={19} className="shrink-0" />
+                  <span className="truncate">{text}</span>
                 </button>
               ))}
             </motion.div>

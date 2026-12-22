@@ -343,7 +343,7 @@ fn write_init(out: &mut Vec<u8>, track: &VideoTrackConfig, size: PhysicalSize) -
         }
         Ok(())
     })?;
-    write_moov(out, track, size, 0, &Tables::Fragments)
+    write_moov(out, track, size, 0, &Tables::Fragments, None)
 }
 
 /// Where a file's samples are described.
@@ -354,6 +354,13 @@ pub(crate) enum Tables<'a> {
     Samples(&'a dyn Fn(&mut Vec<u8>) -> Result<(), MuxError>),
 }
 
+/// Another track (number 2), written by its owner.
+pub(crate) struct SecondTrack<'a> {
+    /// Milliseconds.
+    pub(crate) duration: u32,
+    pub(crate) write: &'a dyn Fn(&mut Vec<u8>) -> Result<(), MuxError>,
+}
+
 /// `duration` is in units of the track's timescale; 0 when unknown.
 pub(crate) fn write_moov(
     out: &mut Vec<u8>,
@@ -361,6 +368,7 @@ pub(crate) fn write_moov(
     size: PhysicalSize,
     duration: u64,
     tables: &Tables<'_>,
+    second: Option<&SecondTrack<'_>>,
 ) -> Result<(), MuxError> {
     let too_long = |_| MuxError::InvalidTrack("the video is too long");
     let movie_duration =
@@ -375,13 +383,13 @@ pub(crate) fn write_moov(
             u32_be(o, 0); // creation_time
             u32_be(o, 0); // modification_time
             u32_be(o, 1_000); // timescale
-            u32_be(o, movie_duration);
+            u32_be(o, movie_duration.max(second.map_or(0, |s| s.duration)));
             u32_be(o, 0x0001_0000); // rate 1.0
             u16_be(o, 0x0100); // volume 1.0
             o.extend_from_slice(&[0; 10]);
             write_identity_matrix(o);
             o.extend_from_slice(&[0; 24]); // pre_defined
-            u32_be(o, 2); // next_track_ID
+            u32_be(o, if second.is_some() { 3 } else { 2 }); // next_track_ID
             Ok(())
         })?;
         write_box(o, b"trak", |o| {
@@ -453,6 +461,9 @@ pub(crate) fn write_moov(
                 })
             })
         })?;
+        if let Some(second) = second {
+            (second.write)(o)?;
+        }
         if matches!(tables, Tables::Samples(_)) {
             return Ok(());
         }
@@ -507,7 +518,7 @@ fn write_avc1(o: &mut Vec<u8>, track: &VideoTrackConfig, w: u16, h: u16) -> Resu
     })
 }
 
-fn write_identity_matrix(o: &mut Vec<u8>) {
+pub(crate) fn write_identity_matrix(o: &mut Vec<u8>) {
     for v in [0x0001_0000, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000_u32] {
         u32_be(o, v);
     }

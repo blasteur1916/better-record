@@ -60,7 +60,11 @@ pub fn summary(path: &Path) -> Result<(time::OffsetDateTime, ProjectSummary), Ap
             id: project.id.to_string(),
             title: title_of(path),
             created_at: created,
-            duration_ms: segment.and_then(|s| s.duration).map_or(0, ms),
+            duration_ms: segment
+                .and_then(|s| Some((s.id, s.duration?)))
+                .map_or(0, |(id, duration)| {
+                    ms(crate::editing::timeline(&project.edit, id, duration).duration())
+                }),
             width: segment.map_or(0, |s| s.screen.width),
             height: segment.map_or(0, |s| s.screen.height),
             status,

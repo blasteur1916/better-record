@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { call, commands, describe, type Appearance, type ProjectInfo, type ZoomBlock } from "../../ipc";
+import { call, commands, describe, type Appearance, type ClipBlock, type ProjectInfo, type SoundSettings, type ZoomBlock } from "../../ipc";
 import { Button, Callout, Icon, IconButton, Logo, ToolRail } from "../../ui";
+import { removeClip, shownAt, splitClip, toOutput, toSource } from "../../lib/clips";
 import { addZoom, ARRIVAL_MS } from "../../lib/zooms";
 import { Titlebar } from "../shell/Titlebar";
 import { CanvasBar } from "./CanvasBar";
+import { ClipPanel } from "./ClipPanel";
 import { CursorPanel } from "./CursorPanel";
 import { DetailsPanel } from "./DetailsPanel";
 import { ExportPanel } from "./ExportPanel";
 import { EventsPanel } from "./EventsPanel";
 import { Preview } from "./Preview";
 import { ScenePanel } from "./ScenePanel";
+import { SoundPanel } from "./SoundPanel";
 import { Timeline } from "./Timeline";
 import { Transport } from "./Transport";
 import type { Player } from "./usePlayer";
@@ -19,12 +22,14 @@ import { useFilmstrip } from "./useFilmstrip";
 import { useSceneAssets } from "./useSceneAssets";
 import { ZoomPanel } from "./ZoomPanel";
 
-type Tool = "scene" | "zoom" | "cursor" | "events" | "details" | "export";
+type Tool = "clips" | "sound" | "scene" | "zoom" | "cursor" | "events" | "details" | "export";
 
 const tools = [
   { value: "scene", label: "Scene", icon: "scene" },
   { value: "zoom", label: "Zoom", icon: "zoomIn" },
   { value: "cursor", label: "Cursor", icon: "click" },
+  { value: "clips", label: "Cut", icon: "cut" },
+  { value: "sound", label: "Sound", icon: "sound" },
   { value: "events", label: "Events", icon: "events" },
   { value: "details", label: "Details", icon: "info" },
   { value: "export", label: "Export", icon: "export" },
@@ -40,6 +45,10 @@ type Props = {
   onAppearance: (appearance: Appearance) => void;
   onZooms: (zooms: ZoomBlock[]) => void;
   onSuggestZooms: () => void;
+  onClips: (clips: ClipBlock[]) => void;
+  onSound: (sound: SoundSettings) => void;
+  onUndo: (() => void) | null;
+  onRedo: (() => void) | null;
   onBack: () => void;
   onNewRecording: () => void;
   onError: (message: string) => void;
@@ -60,6 +69,10 @@ export function EditorView({
   onAppearance,
   onZooms,
   onSuggestZooms,
+  onClips,
+  onSound,
+  onUndo,
+  onRedo,
   onBack,
   onNewRecording,
   onError,
@@ -81,19 +94,33 @@ export function EditorView({
 
   const { toggle, seek } = player;
   const { timeMs, playing } = player.state;
+  // The player is in the edited video's time; zooms, clips and events in the recording's.
+  const clips = useMemo(() => project?.clips ?? [], [project?.clips]);
+  const recorded = project?.events;
+  const shownEvents = useMemo(
+    () =>
+      (recorded ?? []).flatMap((e) => {
+        const at = shownAt(clips, e.timeMs);
+        return at === null ? [] : [{ ...e, timeMs: Math.round(at) }];
+      }),
+    [recorded, clips],
+  );
   // Selecting a zoom opens its settings, and shows it.
   const select = (id: string | null) => {
     setSelected(id);
     const zoom = project?.zooms.find((z) => z.id === id);
     if (!zoom) return;
     setTool("zoom");
-    if (!playing && (timeMs < zoom.startMs || timeMs >= zoom.endMs)) seek(Math.min(zoom.startMs + ARRIVAL_MS, zoom.endMs - 1));
+    const [start, end] = [toOutput(clips, zoom.startMs), toOutput(clips, zoom.endMs)];
+    if (!playing && (timeMs < start || timeMs >= end)) {
+      seek(toOutput(clips, Math.min(zoom.startMs + ARRIVAL_MS, zoom.endMs - 1)));
+    }
   };
   const removeZoom = (id: string) => {
     setSelected(null);
     if (project) onZooms(project.zooms.filter((z) => z.id !== id));
   };
-  const added = project && ready ? addZoom(project.zooms, "", timeMs, project.durationMs) : null;
+  const added = project && ready ? addZoom(project.zooms, "", toSource(clips, timeMs), project.durationMs) : null;
   const add =
     added &&
     (() => {
@@ -102,25 +129,61 @@ export function EditorView({
       setSelected(id);
     });
 
-  // Delete removes the selected zoom, outside text fields.
-  const remove = useRef(removeZoom);
+  const parts = ready ? splitClip(clips, timeMs, "") : null;
+  const split =
+    parts &&
+    (() => {
+      const id = crypto.randomUUID();
+      onClips(parts.map((c) => (c.id === "" ? { ...c, id } : c)));
+      // What follows the cut: usually what is to be deleted or cut again.
+      setSelected(id);
+    });
+  const removeClipById =
+    clips.length > 1
+      ? (id: string) => {
+          const rest = removeClip(clips, id);
+          setSelected(null);
+          if (rest) onClips(rest);
+        }
+      : null;
+  const removeSelected =
+    selected === null
+      ? null
+      : project?.zooms.some((z) => z.id === selected)
+        ? () => { removeZoom(selected); }
+        : removeClipById && clips.some((c) => c.id === selected)
+          ? () => { removeClipById(selected); }
+          : null;
+
+  // Shortcuts, outside text fields.
+  const actions = useRef({ remove: removeSelected, split, undo: onUndo, redo: onRedo });
   useEffect(() => {
-    remove.current = removeZoom;
+    actions.current = { remove: removeSelected, split, undo: onUndo, redo: onRedo };
   });
   useEffect(() => {
-    if (selected === null) return;
+    if (!ready) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Delete" && e.key !== "Backspace") return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("input:not([type=range]), textarea, [contenteditable=true]")) return;
+      const { remove, split, undo, redo } = actions.current;
+      const key = e.key.toLowerCase();
+      const command = e.ctrlKey && !e.altKey;
+      const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat;
+      const action =
+        command && key === "z" ? (e.shiftKey ? redo : undo)
+        : command && key === "y" ? redo
+        : plain && (key === "delete" || key === "backspace") ? remove
+        : plain && key === "s" ? split
+        : undefined;
+      if (action === undefined) return;
       e.preventDefault();
-      remove.current(selected);
+      action?.();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [selected]);
+  }, [ready]);
 
   // Space plays and pauses, outside text fields and controls.
   useEffect(() => {
@@ -199,14 +262,36 @@ export function EditorView({
                 onRemove={removeZoom}
                 onSuggest={onSuggestZooms}
               />
+            ) : tool === "clips" ? (
+              <ClipPanel
+                clips={clips}
+                recordingMs={project.durationMs}
+                selected={selected}
+                onSelect={select}
+                onChange={onClips}
+                onSplit={split}
+                onRemove={removeClipById}
+              />
+            ) : tool === "sound" ? (
+              <SoundPanel
+                sound={project.sound}
+                hasSystem={project.hasSystemSound}
+                hasMicrophone={project.hasMicrophone}
+                onChange={onSound}
+              />
             ) : tool === "cursor" ? (
               <CursorPanel appearance={project.appearance} cursors={assets?.cursors ?? []} onChange={onAppearance} />
             ) : tool === "details" ? (
               <DetailsPanel project={project} onReveal={reveal} />
             ) : tool === "export" ? (
-              <ExportPanel exporting={exporting} enabled={ready} onReveal={revealPath} />
+              <ExportPanel
+                exporting={exporting}
+                enabled={ready}
+                silent={!project.hasSystemSound && !project.hasMicrophone}
+                onReveal={revealPath}
+              />
             ) : (
-              <EventsPanel project={project} timeMs={player.state.timeMs} onSeek={player.seek} />
+              <EventsPanel events={shownEvents} timeMs={player.state.timeMs} onSeek={player.seek} />
             ))}
         </div>
         <div className="flex min-h-0 min-w-0 flex-col">
@@ -220,13 +305,24 @@ export function EditorView({
           <div className="min-h-0 flex-1 px-8 pt-1">
             <Preview showing={ready} opening={opening} onBack={onBack} onError={onError} />
           </div>
-          <Transport player={player} events={project?.events ?? []} enabled={ready} zoom={zoom} onZoom={setZoom} />
+          <Transport
+            player={player}
+            events={shownEvents}
+            enabled={ready}
+            zoom={zoom}
+            onZoom={setZoom}
+            onUndo={onUndo}
+            onRedo={onRedo}
+            onSplit={split}
+            onDelete={removeSelected}
+          />
         </div>
       </div>
 
       {project && (
         <Timeline
           project={project}
+          events={shownEvents}
           strip={strip}
           player={player}
           enabled={ready}
@@ -234,6 +330,7 @@ export function EditorView({
           selected={selected}
           onSelect={select}
           onZooms={onZooms}
+          onClips={onClips}
         />
       )}
     </div>

@@ -53,6 +53,38 @@ pub struct Segment {
     pub initial_geometry: CaptureGeometry,
     pub screen: VideoTrack,
     pub input: InputTrack,
+    /// Empty for a recording made without sound.
+    #[serde(default, skip_serializing_if = "AudioTracks::is_empty")]
+    pub audio: AudioTracks,
+}
+
+/// The sounds recorded with a segment, each in its own file. They start at
+/// the segment origin and have no gaps: sample `n` is at `n / sample_rate`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioTracks {
+    /// What the computer played.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<AudioTrack>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub microphone: Option<AudioTrack>,
+}
+
+impl AudioTracks {
+    pub fn is_empty(&self) -> bool {
+        self.iter().next().is_none()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &AudioTrack> {
+        self.system.iter().chain(&self.microphone)
+    }
+}
+
+/// A 16-bit PCM WAV file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioTrack {
+    pub path: BundlePath,
+    pub sample_rate: u32,
+    pub channels: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -155,6 +187,33 @@ pub struct Edit {
     #[serde(default)]
     pub camera: CameraStyle,
     pub cursor: CursorStyle,
+    #[serde(default)]
+    pub audio: AudioStyle,
+}
+
+/// How the recorded sounds are mixed.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AudioStyle {
+    /// Gain, 0.0 (silent) to 2.0.
+    pub system_volume: f64,
+    /// Gain, 0.0 (silent) to 2.0.
+    pub microphone_volume: f64,
+    /// Removes background noise from the microphone.
+    pub noise_reduction: bool,
+    /// How much the computer's sound is lowered while someone speaks into the
+    /// microphone, 0.0 (not at all) to 1.0 (nearly silent).
+    pub ducking: f64,
+}
+
+impl Default for AudioStyle {
+    fn default() -> Self {
+        Self {
+            system_volume: 1.0,
+            microphone_volume: 1.0,
+            noise_reduction: true,
+            ducking: 0.5,
+        }
+    }
 }
 
 /// How the camera moves in zooms that follow the cursor.
@@ -525,7 +584,16 @@ impl Project {
             v.check(!t.start_offset.is_negative(), &at, "negative start offset");
 
             let prefix = format!("{}/", s.id);
-            for p in [&t.path, &s.input.events, &s.input.cursors, &s.input.geometry] {
+            for track in s.audio.iter() {
+                v.check(
+                    (8_000..=192_000).contains(&track.sample_rate),
+                    &at,
+                    "audio sample rate out of range",
+                );
+                v.check((1..=2).contains(&track.channels), &at, "audio must be mono or stereo");
+            }
+            let recorded = [&t.path, &s.input.events, &s.input.cursors, &s.input.geometry];
+            for p in recorded.into_iter().chain(s.audio.iter().map(|a| &a.path)) {
                 v.check(
                     p.as_str().starts_with(&prefix),
                     &at,
@@ -635,6 +703,11 @@ impl Project {
         v.range(c.scale, 0.25, 8.0, "edit.cursor.scale");
         v.range(c.smoothing, 0.0, 1.0, "edit.cursor.smoothing");
         v.range(c.motion_blur, 0.0, 1.0, "edit.cursor.motion_blur");
+
+        let a = &self.edit.audio;
+        v.range(a.system_volume, 0.0, 2.0, "edit.audio.system_volume");
+        v.range(a.microphone_volume, 0.0, 2.0, "edit.audio.microphone_volume");
+        v.range(a.ducking, 0.0, 1.0, "edit.audio.ducking");
     }
 
     /// `[start, end)` must be non-empty and inside a known segment.

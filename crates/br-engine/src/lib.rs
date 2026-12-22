@@ -37,6 +37,8 @@ pub enum EngineError {
     #[error(transparent)]
     InputLog(#[from] br_project::input_log::InputLogError),
     #[error(transparent)]
+    Audio(#[from] br_audio::AudioError),
+    #[error(transparent)]
     Mux(#[from] br_mux::MuxError),
     #[error(transparent)]
     Platform(#[from] br_platform::PlatformError),
@@ -71,6 +73,7 @@ impl EngineError {
             Self::Locked(_) => ErrorCode::PermissionDenied,
             Self::Project(e) => e.code(),
             Self::InputLog(_) => ErrorCode::InvalidData,
+            Self::Audio(e) => e.code(),
             Self::Mux(e) => e.code(),
             Self::Platform(e) => e.code(),
             Self::Gpu(e) => e.code(),

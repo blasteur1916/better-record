@@ -10,8 +10,9 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::appearance::Saver;
 use crate::dto::{
-    Appearance, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip, Library, PlayerState, ProjectInfo,
-    RecordingFinished, RecordingStarted, SceneAssets, SourceRef, Sources, ViewportLayout, ZoomBlock,
+    Appearance, ClipBlock, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip, Library, MicrophoneSource,
+    PlayerState, ProjectInfo, RecordingFinished, RecordingStarted, SceneAssets, SoundSettings, SoundSources, SourceRef,
+    Sources, ViewportLayout, ZoomBlock,
 };
 use crate::error::AppError;
 use crate::export::{ExportJob, Exporter};
@@ -30,10 +31,20 @@ pub async fn list_sources() -> Result<Sources, AppError> {
     blocking(crate::sources::list).await
 }
 
+/// The microphones plugged in, the default one first.
+#[tauri::command]
+pub async fn list_microphones() -> Result<Vec<MicrophoneSource>, AppError> {
+    blocking(crate::sources::microphones).await
+}
+
 /// Starts recording `source` into a new bundle in the user's Videos folder.
 #[tauri::command]
-pub async fn start_recording(app: AppHandle, source: SourceRef) -> Result<RecordingStarted, AppError> {
-    blocking(move || app.state::<Recorder>().start(&app, &source)).await
+pub async fn start_recording(
+    app: AppHandle,
+    source: SourceRef,
+    sound: SoundSources,
+) -> Result<RecordingStarted, AppError> {
+    blocking(move || app.state::<Recorder>().start(&app, &source, &sound)).await
 }
 
 /// Stops the recording. `RecordingFinished` is also emitted.
@@ -131,6 +142,21 @@ pub fn set_appearance(app: AppHandle, appearance: Appearance) -> Result<(), AppE
 #[tauri::command]
 pub fn set_zooms(app: AppHandle, zooms: Vec<ZoomBlock>) -> Result<(), AppError> {
     let (root, edit) = app.state::<Viewport>().shared().set_zooms(&zooms)?;
+    app.state::<Saver>().save(root, edit)
+}
+
+/// Replaces the clips of the open project: the parts of the recording that
+/// are kept, in order, and their speeds.
+#[tauri::command]
+pub fn set_clips(app: AppHandle, clips: Vec<ClipBlock>) -> Result<(), AppError> {
+    let (root, edit) = app.state::<Viewport>().shared().set_clips(&clips)?;
+    app.state::<Saver>().save(root, edit)
+}
+
+/// Changes how the sounds of the open project are mixed.
+#[tauri::command]
+pub fn set_sound(app: AppHandle, sound: SoundSettings) -> Result<(), AppError> {
+    let (root, edit) = app.state::<Viewport>().shared().set_sound(sound)?;
     app.state::<Saver>().save(root, edit)
 }
 
@@ -237,7 +263,7 @@ pub fn player_pause(app: AppHandle) {
     app.state::<Viewport>().shared().pause();
 }
 
-/// Moves the playhead to `time_ms` (clamped to the video).
+/// Moves the playhead to `time_ms` of the edited video (clamped to it).
 #[tauri::command]
 pub fn player_seek(app: AppHandle, time_ms: f64) {
     app.state::<Viewport>().shared().seek(time_ms);

@@ -19,12 +19,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use br_audio::win::player::{Player, Sound};
 use br_core::{ErrorCode, MediaTime, PhysicalSize};
 use br_engine::export::ExportSource;
 use br_engine::lock::BundleLock;
 use br_engine::playback::{OUTPUT_FORMAT, VideoPlayback};
 use br_gpu::{AdapterRequest, GpuContext, wgpu};
 use br_project::schema::Edit;
+use br_project::{SegmentId, Timeline};
 use br_render::compositor::Region;
 use br_render::cursors::CursorSet;
 use br_render::mapping::CaptureMapping;
@@ -34,7 +36,8 @@ use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, Wi
 use tauri::AppHandle;
 use tauri_specta::Event;
 
-use crate::dto::{Appearance, PlayerState, PreviewFault, ProjectInfo, ZoomBlock, ms};
+use crate::dto::{Appearance, ClipBlock, PlayerState, PreviewFault, ProjectInfo, SoundSettings, ZoomBlock, ms};
+use crate::editing;
 use crate::error::AppError;
 use crate::project::LoadedProject;
 use crate::zooms;
@@ -89,8 +92,27 @@ struct Document {
     video: PhysicalSize,
     zooms: zooms::Track,
     source: Arc<ExportSource>,
+    /// The edited video, in time and in sound: made from `edit`.
+    timeline: Arc<Timeline>,
+    sound: Arc<Sound>,
 }
 
+impl Document {
+    fn segment(&self) -> SegmentId {
+        self.source.segment
+    }
+}
+
+/// `edit` applied to the sounds of `source`.
+fn sound_of(source: &ExportSource, edit: &Edit, timeline: &Timeline) -> Sound {
+    Sound {
+        tracks: source.sounds.clone(),
+        style: edit.audio,
+        timeline: timeline.clone(),
+    }
+}
+
+/// Times are those of the edited video.
 struct State {
     target: Target,
     /// Bumped whenever `target` changes.
@@ -109,6 +131,8 @@ struct State {
     duration: MediaTime,
     /// Bumped on every player change, so that the frame is redrawn.
     player_changes: u64,
+    /// Follows every player change.
+    audio: Arc<Player>,
 }
 
 impl State {
@@ -132,6 +156,9 @@ impl State {
 
     fn changed(&mut self) {
         self.player_changes += 1;
+        let clock = self.anchor.filter(|_| self.playing).map(|a| (self.position, a));
+        self.audio
+            .set(self.document.as_ref().map(|d| Arc::clone(&d.sound)), clock);
     }
 }
 
@@ -245,6 +272,17 @@ impl Shared {
         self.change(|document, edit| document.zooms.apply(zooms, edit))
     }
 
+    /// Changes the parts of the recording that are kept; returns what to save.
+    /// The playhead stays on the same moment of the recording.
+    pub fn set_clips(&self, clips: &[ClipBlock]) -> Result<(PathBuf, Edit), AppError> {
+        self.change(|document, edit| editing::set_clips(clips, edit, document.segment(), document.source.duration))
+    }
+
+    /// Changes how the sounds are mixed; returns what to save.
+    pub fn set_sound(&self, sound: SoundSettings) -> Result<(PathBuf, Edit), AppError> {
+        self.change(|_, edit| sound.apply(edit))
+    }
+
     /// Makes zooms from the clicks; returns what to save and all the zooms.
     pub fn suggest_zooms(&self) -> Result<(PathBuf, Edit, Vec<ZoomBlock>), AppError> {
         let mut zooms = Vec::new();
@@ -266,8 +304,31 @@ impl Shared {
             let document = s.document.as_mut().ok_or_else(no_project)?;
             let mut changed = Edit::clone(&document.edit);
             f(document, &mut changed)?;
+            let (new_clips, new_sound) = (
+                document.edit.clips != changed.clips,
+                document.edit.audio != changed.audio,
+            );
             document.edit = Arc::new(changed.clone());
             let root = document.root.clone();
+            let before = Arc::clone(&document.timeline);
+            if new_clips {
+                document.timeline = Arc::new(editing::timeline(
+                    &changed,
+                    document.segment(),
+                    document.source.duration,
+                ));
+            }
+            if new_clips || new_sound {
+                document.sound = Arc::new(sound_of(&document.source, &changed, &document.timeline));
+            }
+            if new_clips {
+                let after = Arc::clone(&document.timeline);
+                s.position = after.to_output(before.to_source(s.time().min(s.duration)));
+                s.duration = after.duration();
+                if s.playing {
+                    s.anchor = Some(Instant::now());
+                }
+            }
             s.changed();
             Ok((root, changed))
         })
@@ -364,6 +425,7 @@ pub(super) struct Renderer {
 
 impl Renderer {
     pub(super) fn spawn(handle: SurfaceHandle, app: AppHandle) -> Result<Self, AppError> {
+        let audio = Arc::new(Player::spawn()?);
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 target: Target::HIDDEN,
@@ -379,6 +441,7 @@ impl Renderer {
                 anchor: None,
                 duration: MediaTime::ZERO,
                 player_changes: 0,
+                audio,
             }),
             changed: Condvar::new(),
         });
@@ -450,7 +513,7 @@ struct Preview {
 }
 
 impl Preview {
-    fn open(project: LoadedProject) -> Result<(Self, ProjectInfo, MediaTime, Opened), AppError> {
+    fn open(project: LoadedProject) -> Result<(Self, ProjectInfo, Opened), AppError> {
         let playback = VideoPlayback::open(&project.video, AdapterRequest::Any)?;
         let size = playback
             .size()
@@ -471,7 +534,7 @@ impl Preview {
             created_at: project.created_at.clone(),
             source: project.source.clone(),
             source_kind: project.source_kind,
-            duration_ms: ms(duration),
+            duration_ms: ms(editable),
             width: size.width,
             height: size.height,
             fps: project.fps,
@@ -483,18 +546,23 @@ impl Preview {
                 }),
                 &zooms::typing_in(&project.events, &mapping),
             ),
+            clips: editing::clips(&project.edit, project.segment, editable),
             zooms: zooms.blocks(&project.edit),
             appearance: Appearance::of(&project.edit),
+            has_system_sound: project.sounds.system.is_some(),
+            has_microphone: project.sounds.microphone.is_some(),
+            sound: SoundSettings::of(&project.edit),
         };
         let source = Arc::new(ExportSource {
             root: project.root.clone(),
             video: project.video.clone(),
             segment: project.segment,
-            duration,
+            duration: editable,
             initial_geometry: project.initial_geometry,
             geometry: project.geometry.clone(),
             events: Arc::from(project.events.as_slice()),
             cursors: project.cursors.clone(),
+            sounds: project.sounds.clone(),
         });
         let cursors = CursorSet::load(&project.cursors, &project.root);
         let preview = Self {
@@ -502,7 +570,7 @@ impl Preview {
             playback,
             _lock: project.lock,
         };
-        Ok((preview, info, duration, Opened { zooms, source }))
+        Ok((preview, info, Opened { zooms, source }))
     }
 }
 
@@ -731,7 +799,7 @@ impl RenderThread {
 
     fn run(mut self, shared: &Shared) {
         loop {
-            let (open, close, target, generation, changes, time, playing, edit) = {
+            let (open, close, target, generation, changes, time, playing, scene) = {
                 let drawn = self.drawn;
                 let s = shared.lock();
                 let s = shared
@@ -763,7 +831,9 @@ impl RenderThread {
                     s.player_changes,
                     s.time().min(s.duration),
                     s.playing.then_some(s.duration),
-                    s.document.as_ref().map(|d| Arc::clone(&d.edit)),
+                    s.document
+                        .as_ref()
+                        .map(|d| (Arc::clone(&d.edit), Arc::clone(&d.timeline))),
                 )
             };
 
@@ -777,7 +847,7 @@ impl RenderThread {
                 }
                 continue;
             }
-            let Some(edit) = edit.filter(|_| self.preview.is_some() && target.drawable()) else {
+            let Some((edit, timeline)) = scene.filter(|_| self.preview.is_some() && target.drawable()) else {
                 self.drawn = (generation, changes);
                 shared.mark_presented(generation);
                 continue;
@@ -789,7 +859,7 @@ impl RenderThread {
                 self.clock = FrameClock::default();
                 time
             };
-            let drawn = match self.draw(&target, time, &edit) {
+            let drawn = match self.draw(&target, timeline.to_source(time), &edit) {
                 Ok(d) => {
                     self.fault_reported = false;
                     d
@@ -820,13 +890,17 @@ impl RenderThread {
         // The previous project goes first: its lock, its decoder.
         self.close(shared);
         let (root, edit) = (project.root.clone(), Arc::new(project.edit.clone()));
-        let (preview, info, duration, opened) = Preview::open(project)?;
+        let (preview, info, opened) = Preview::open(project)?;
+        let timeline = editing::timeline(&edit, opened.source.segment, opened.source.duration);
+        let duration = timeline.duration();
         let document = Document {
             root,
-            edit,
             video: PhysicalSize::new(info.width, info.height),
             zooms: opened.zooms,
+            sound: Arc::new(sound_of(&opened.source, &edit, &timeline)),
+            timeline: Arc::new(timeline),
             source: opened.source,
+            edit,
         };
         self.preview = Some(preview);
         self.drawn = (u64::MAX, u64::MAX);
@@ -847,15 +921,18 @@ impl RenderThread {
         if self.preview.take().is_some() {
             tracing::info!("project closed");
         }
-        shared.update(|s| {
-            s.loaded = false;
+        let audio = shared.update(|s| {
             s.document = None;
             s.playing = false;
             s.anchor = None;
             s.position = MediaTime::ZERO;
             s.duration = MediaTime::ZERO;
             s.changed();
+            Arc::clone(&s.audio)
         });
+        // Only then may the bundle be moved or deleted.
+        audio.release();
+        shared.update(|s| s.loaded = false);
         self.report_state(shared);
     }
 
@@ -879,6 +956,7 @@ impl RenderThread {
         }
     }
 
+    /// `time` is one of the recording.
     fn draw(&mut self, target: &Target, time: MediaTime, edit: &Edit) -> Result<Drawn, AppError> {
         // A lost device must be fully released before the playback rebuilds
         // on the same adapter (one D3D12 device per adapter and process).

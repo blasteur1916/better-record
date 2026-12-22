@@ -10,7 +10,7 @@ use br_capture::EndReason;
 use br_codec::EncoderPreference;
 use br_core::MediaTime;
 use br_engine::EngineError;
-use br_engine::session::{Progress, RecordingConfig, RecordingSession, SessionSummary};
+use br_engine::session::{MicrophoneChoice, Progress, RecordingConfig, RecordingSession, SessionSummary, SoundConfig};
 use br_platform::list_displays;
 use serde::Serialize;
 
@@ -132,6 +132,10 @@ fn start(args: &RecordArgs, out: &Path) -> Result<RecordingSession, EngineError>
             EncoderPreference::SoftwareOnly
         } else {
             EncoderPreference::HardwareFirst
+        },
+        sound: SoundConfig {
+            system: args.system_audio,
+            microphone: args.microphone.then_some(MicrophoneChoice::Default),
         },
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
     })

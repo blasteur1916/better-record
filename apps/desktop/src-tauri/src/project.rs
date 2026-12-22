@@ -2,10 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
+use br_audio::mix::Tracks;
+use br_audio::wav::WavReader;
 use br_core::{ErrorCode, MediaTime, PhysicalSize};
 use br_engine::lock::BundleLock;
 use br_project::input_log::{InputEvent, InputLog};
-use br_project::schema::{CaptureGeometry, CaptureSource, Edit, RecordingStatus};
+use br_project::schema::{AudioTrack, CaptureGeometry, CaptureSource, Edit, RecordingStatus};
 use br_project::tracks::{CursorIndex, GeometryTrack};
 use br_project::{Bundle, BundlePath, SegmentId};
 use serde::de::DeserializeOwned;
@@ -30,6 +32,8 @@ pub struct LoadedProject {
     pub geometry: GeometryTrack,
     pub events: Vec<InputEvent>,
     pub cursors: CursorIndex,
+    /// The sound files that are there.
+    pub sounds: Tracks,
     pub recovered: bool,
     /// RFC 3339.
     pub created_at: String,
@@ -97,6 +101,10 @@ pub fn load(path: &Path) -> Result<LoadedProject, AppError> {
         geometry: read_json(&bundle, &segment.input.geometry),
         cursors: read_json(&bundle, &segment.input.cursors),
         events,
+        sounds: Tracks {
+            system: sound_file(&bundle, segment.audio.system.as_ref()),
+            microphone: sound_file(&bundle, segment.audio.microphone.as_ref()),
+        },
         edit: project.edit.clone(),
         recovered,
         root,
@@ -108,6 +116,18 @@ pub fn load(path: &Path) -> Result<LoadedProject, AppError> {
         crate::appearance::save_edit(&loaded.root, loaded.edit.clone())?;
     }
     Ok(loaded)
+}
+
+/// A recorded sound, if it can be read: without it, the video still opens.
+fn sound_file(bundle: &Bundle, track: Option<&AudioTrack>) -> Option<PathBuf> {
+    let file = bundle.resolve(&track?.path);
+    match WavReader::open(&file) {
+        Ok(_) => Some(file),
+        Err(e) => {
+            tracing::warn!("a sound track is left out: {e}");
+            None
+        }
+    }
 }
 
 /// A side file of the segment; missing or unreadable means empty (a short

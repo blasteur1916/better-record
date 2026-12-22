@@ -1,6 +1,7 @@
 import type { PointerEvent } from "react";
 
 import type { Appearance, Filmstrip, ProjectInfo, ZoomBlock } from "../../ipc";
+import { toOutput } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
 import { changeZoom, formatScale, SCALE } from "../../lib/zooms";
 import { Button, cn, Icon, Panel, SegmentedControl, Slider } from "../../ui";
@@ -148,7 +149,7 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
                 <Icon name="zoomIn" size={18} />
               </span>
               <span className="flex-1">{formatScale(z.scale)}</span>
-              <span className="text-2xs text-fg-subtle tabular">{formatTime(z.startMs)}</span>
+              <span className="text-2xs text-fg-subtle tabular">{formatTime(toOutput(project.clips, z.startMs))}</span>
             </button>
           </li>
         ))}

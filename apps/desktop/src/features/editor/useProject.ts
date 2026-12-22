@@ -1,6 +1,38 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { call, commands, describe, events, useEvent, type Appearance, type ProjectInfo, type ZoomBlock } from "../../ipc";
+import {
+  call,
+  commands,
+  describe,
+  events,
+  useEvent,
+  type Appearance,
+  type ClipBlock,
+  type ProjectInfo,
+  type SoundSettings,
+  type ZoomBlock,
+} from "../../ipc";
+import { emptyHistory, record, redo, undo, type History } from "../../lib/history";
+
+/** What the editor changes, and undo brings back. */
+type Edit = Pick<ProjectInfo, "appearance" | "zooms" | "clips" | "sound">;
+type Open = { project: ProjectInfo; history: History<Edit> };
+
+const editOf = ({ appearance, zooms, clips, sound }: Edit): Edit => ({ appearance, zooms, clips, sound });
+
+/** Two changes of the same kind in a row are one step to undo. */
+function kindOf(change: Partial<Edit>, before: Edit): string {
+  const settings = (a: object, b: object) => {
+    const old = new Map(Object.entries(b));
+    return Object.entries(a).filter(([k, v]) => old.get(k) !== v).map(([k]) => k);
+  };
+  return [
+    ...(change.appearance ? settings(change.appearance, before.appearance) : []),
+    ...(change.sound ? settings(change.sound, before.sound) : []),
+    ...(change.zooms ? [`zooms ${change.zooms.length.toString()}`] : []),
+    ...(change.clips ? [`clips ${change.clips.length.toString()}`] : []),
+  ].join();
+}
 
 export type ProjectState = {
   project: ProjectInfo | null;
@@ -17,22 +49,29 @@ export type ProjectState = {
   setZooms: (zooms: ZoomBlock[]) => void;
   /** Makes zooms from the clicks again, keeping the user's own. */
   suggestZooms: () => void;
+  setClips: (clips: ClipBlock[]) => void;
+  setSound: (sound: SoundSettings) => void;
+  /** `null` when there is nothing to undo or redo. */
+  undo: (() => void) | null;
+  redo: (() => void) | null;
 };
 
 /** The recording open in the editor. */
 export function useProject(): ProjectState {
-  const [project, setProject] = useState<ProjectInfo | null>(null);
+  const [state, setState] = useState<Open | null>(null);
   const [path, setPath] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const open = useCallback((target: string) => {
     setPath(target);
-    setProject(null);
+    setState(null);
     setOpening(true);
     setError(null);
     call(commands.openProject(target))
-      .then(setProject)
+      .then((project) => {
+        setState({ project, history: emptyHistory });
+      })
       .catch((e: unknown) => {
         setError(describe(e));
       })
@@ -42,49 +81,88 @@ export function useProject(): ProjectState {
   }, []);
 
   // While a slider is dragged, at most one update per animation frame.
-  const pending = useRef<{ appearance?: Appearance; zooms?: ZoomBlock[] }>({});
+  const pending = useRef<Partial<Edit>>({});
   const frame = useRef(0);
   const send = useCallback(() => {
     cancelAnimationFrame(frame.current);
     frame.current = 0;
-    const { appearance, zooms } = pending.current;
+    const { appearance, zooms, clips, sound } = pending.current;
     pending.current = {};
     const failed = (e: unknown) => {
       setError(describe(e));
     };
     if (appearance) call(commands.setAppearance(appearance)).catch(failed);
     if (zooms) call(commands.setZooms(zooms)).catch(failed);
+    if (clips) call(commands.setClips(clips)).catch(failed);
+    if (sound) call(commands.setSound(sound)).catch(failed);
   }, []);
   const schedule = useCallback(
-    (change: { appearance: Appearance } | { zooms: ZoomBlock[] }) => {
-      setProject((p) => p && { ...p, ...change });
+    (change: Partial<Edit>) => {
       pending.current = { ...pending.current, ...change };
       if (frame.current === 0) frame.current = requestAnimationFrame(send);
     },
     [send],
   );
+  /** Shows a change and remembers what was before. */
+  const show = useCallback((change: Partial<Edit>) => {
+    const now = performance.now();
+    setState(
+      (s) =>
+        s && {
+          project: { ...s.project, ...change },
+          history: record(s.history, editOf(s.project), kindOf(change, s.project), now),
+        },
+    );
+  }, []);
+  const change = useCallback(
+    (c: Partial<Edit>) => {
+      show(c);
+      schedule(c);
+    },
+    [show, schedule],
+  );
+  const step = (move: typeof undo<Edit>) => {
+    const next = state && move(state.history, editOf(state.project));
+    if (!next) return null;
+    return () => {
+      setState({ project: { ...state.project, ...next.state }, history: next.history });
+      schedule(next.state);
+    };
+  };
   const setAppearance = useCallback(
     (appearance: Appearance) => {
-      schedule({ appearance });
+      change({ appearance });
     },
-    [schedule],
+    [change],
   );
   const setZooms = useCallback(
     (zooms: ZoomBlock[]) => {
-      schedule({ zooms });
+      change({ zooms });
     },
-    [schedule],
+    [change],
+  );
+  const setClips = useCallback(
+    (clips: ClipBlock[]) => {
+      change({ clips });
+    },
+    [change],
+  );
+  const setSound = useCallback(
+    (sound: SoundSettings) => {
+      change({ sound });
+    },
+    [change],
   );
   const suggestZooms = useCallback(() => {
     send();
     call(commands.suggestZooms())
       .then((zooms) => {
-        setProject((p) => p && { ...p, zooms });
+        show({ zooms });
       })
       .catch((e: unknown) => {
         setError(describe(e));
       });
-  }, [send]);
+  }, [send, show]);
   useEffect(() => send, [send]);
   useEvent(events.saveFailed, (f) => {
     setError(`The changes could not be saved: ${f.error.message}`);
@@ -93,7 +171,7 @@ export function useProject(): ProjectState {
   const close = useCallback(() => {
     send();
     void commands.closeProject();
-    setProject(null);
+    setState(null);
     setPath(null);
     setError(null);
   }, [send]);
@@ -102,5 +180,20 @@ export function useProject(): ProjectState {
     setError(null);
   }, []);
 
-  return { project, path, opening, error, clearError, open, close, setAppearance, setZooms, suggestZooms };
+  return {
+    project: state?.project ?? null,
+    path,
+    opening,
+    error,
+    clearError,
+    open,
+    close,
+    setAppearance,
+    setZooms,
+    suggestZooms,
+    setClips,
+    setSound,
+    undo: step(undo),
+    redo: step(redo),
+  };
 }

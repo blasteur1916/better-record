@@ -34,7 +34,7 @@ Status: accepted
 
 ## Not yet
 
-- Sound, cuts and speed (`Edit::clips` is not read), HEVC.
+- HEVC. (Sound: ADR 0015; cuts and speed: ADR 0016.)
 
 ## Verified
 

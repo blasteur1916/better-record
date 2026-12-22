@@ -11,6 +11,7 @@
 pub mod appearance;
 pub mod commands;
 pub mod dto;
+pub mod editing;
 pub mod error;
 pub mod events;
 pub mod export;

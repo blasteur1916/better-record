@@ -38,6 +38,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
+br-audio = { workspace = true }
 br-capture = { workspace = true }
 br-codec = { workspace = true }
 br-engine = { workspace = true }

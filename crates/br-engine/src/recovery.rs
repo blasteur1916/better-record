@@ -10,7 +10,7 @@ use std::path::Path;
 use br_core::MediaTime;
 use br_mux::timing::ticks_to_time;
 use br_project::input_log::InputLog;
-use br_project::schema::{Clip, RecordingStatus};
+use br_project::schema::{AudioTracks, Clip, RecordingStatus};
 use br_project::{Bundle, ItemId, Project, SegmentId};
 use serde::Serialize;
 
@@ -71,6 +71,20 @@ pub fn recover(path: &Path) -> Result<RecoveryReport, EngineError> {
     })
 }
 
+/// Repairs the sound files, and forgets those that hold nothing.
+fn repair_sounds(bundle: &Bundle, audio: &mut AudioTracks) -> Result<(), EngineError> {
+    for track in [&mut audio.system, &mut audio.microphone] {
+        let Some(path) = track.as_ref().map(|t| bundle.resolve(&t.path)) else {
+            continue;
+        };
+        if !path.is_file() || br_audio::wav::repair(&path)?.is_none() {
+            tracing::warn!("{} holds no sound", path.display());
+            *track = None;
+        }
+    }
+    Ok(())
+}
+
 /// Repairs every segment's files and fills in what a finished recording has:
 /// durations, start offsets, and one clip per segment.
 pub(crate) fn repair_segments(bundle: &Bundle, project: &mut Project) -> Result<Vec<SegmentRecovery>, EngineError> {
@@ -123,6 +137,8 @@ pub(crate) fn repair_segments(bundle: &Bundle, project: &mut Project) -> Result<
                 end = end.max(last.time);
             }
         }
+
+        repair_sounds(bundle, &mut segment.audio)?;
 
         r.removed = r.video_samples == 0;
         r.duration = end;

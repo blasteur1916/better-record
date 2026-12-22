@@ -45,7 +45,12 @@ from_coded!(
 );
 
 #[cfg(windows)]
-from_coded!(br_engine::EngineError, br_capture::CaptureError, br_codec::CodecError,);
+from_coded!(
+    br_audio::AudioError,
+    br_engine::EngineError,
+    br_capture::CaptureError,
+    br_codec::CodecError,
+);
 
 impl From<tauri::Error> for AppError {
     fn from(e: tauri::Error) -> Self {

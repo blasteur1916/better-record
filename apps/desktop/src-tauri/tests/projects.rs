@@ -22,7 +22,8 @@ use br_engine::lock::BundleLock;
 use br_mux::{Mp4Writer, VideoSample, VideoTrackConfig};
 use br_project::input_log::{Buttons, ClockKind, Header, InputEvent, InputKind, InputLogWriter, Modifiers};
 use br_project::schema::{
-    CaptureGeometry, CaptureSource, ColorInfo, InputTrack, RecordingStatus, Segment, VideoCodec, VideoTrack,
+    AudioTracks, CaptureGeometry, CaptureSource, ColorInfo, InputTrack, RecordingStatus, Segment, VideoCodec,
+    VideoTrack,
 };
 use br_project::{Bundle, BundlePath, Project, SegmentId};
 use windows::Win32::Graphics::Direct3D11::{
@@ -138,6 +139,7 @@ fn bundle(dir: &Path, name: &str, status: RecordingStatus, age_s: i64) -> PathBu
             cursors: path("cursors/index.json"),
             geometry: path("geometry.json"),
         },
+        audio: AudioTracks::default(),
     };
     let (video_file, input_file) = (segment.screen.path.clone(), segment.input.events.clone());
     project.segments.push(segment);

@@ -10,6 +10,7 @@ pub mod ids;
 pub mod input_log;
 pub mod path;
 pub mod schema;
+pub mod timeline;
 pub mod tracks;
 
 pub use bundle::{Bundle, parse_project, write_atomically};
@@ -18,3 +19,4 @@ pub use error::ProjectError;
 pub use ids::{ItemId, ProjectId, SegmentId};
 pub use path::BundlePath;
 pub use schema::{Project, SCHEMA_VERSION};
+pub use timeline::Timeline;

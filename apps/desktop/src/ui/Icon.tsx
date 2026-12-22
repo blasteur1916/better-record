@@ -151,6 +151,27 @@ const glyphs = {
       {solid(box(8.6, 0.9, 6.8, 3, 1.5))}
     </>
   ),
+  cut: (
+    <>
+      <circle cx="5.8" cy="6.2" r="2.9" fill="none" stroke="currentColor" strokeWidth="2.9" />
+      <circle cx="5.8" cy="17.8" r="2.9" fill="none" stroke="currentColor" strokeWidth="2.9" />
+      {line("M8.4 8.2L20 17.6M8.4 15.8L20 6.4", 3.2)}
+    </>
+  ),
+  undo: line("M8.8 4.4L4.2 9l4.6 4.6M4.8 9h9.4a5.2 5.2 0 0 1 0 10.4H9.6", 3.6),
+  redo: <g transform="matrix(-1 0 0 1 24 0)">{line("M8.8 4.4L4.2 9l4.6 4.6M4.8 9h9.4a5.2 5.2 0 0 1 0 10.4H9.6", 3.6)}</g>,
+  sound: (
+    <>
+      {soft("M3.6 9.9h2.8L10.8 6v12l-4.4-3.9H3.6z", 3.2)}
+      {line("M15.4 9a4.4 4.4 0 0 1 0 6M18.6 5.8a9 9 0 0 1 0 12.4", 3)}
+    </>
+  ),
+  microphone: (
+    <>
+      {solid(box(7.8, 1.6, 8.4, 13, 4.2))}
+      {line("M4.6 11.4a7.4 7.4 0 0 0 14.8 0M12 19v2.4", 3)}
+    </>
+  ),
   chevronDown: line("M5.8 9l6.2 6.2L18.2 9", 4),
   arrowDown: line("M12 4.6v14.6M5.6 13l6.4 6.4 6.4-6.4", 3.6),
   sparkle: (

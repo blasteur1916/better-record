@@ -12,11 +12,11 @@ use std::time::Duration;
 
 use br_codec::EncoderPreference;
 use br_core::ErrorCode;
-use br_engine::session::{RecordingConfig, RecordingSession, SessionSummary};
+use br_engine::session::{MicrophoneChoice, RecordingConfig, RecordingSession, SessionSummary, SoundConfig};
 use tauri::AppHandle;
 use tauri_specta::Event;
 
-use crate::dto::{RecordingFinished, RecordingProgress, RecordingStarted, SourceRef};
+use crate::dto::{MicrophoneRef, RecordingFinished, RecordingProgress, RecordingStarted, SoundSources, SourceRef};
 use crate::error::AppError;
 
 const PROGRESS_PERIOD: Duration = Duration::from_millis(250);
@@ -46,7 +46,12 @@ impl Recorder {
         lock(&self.active).is_some()
     }
 
-    pub fn start(&self, app: &AppHandle, source: &SourceRef) -> Result<RecordingStarted, AppError> {
+    pub fn start(
+        &self,
+        app: &AppHandle,
+        source: &SourceRef,
+        sound: &SoundSources,
+    ) -> Result<RecordingStarted, AppError> {
         let mut active = lock(&self.active);
         if active.is_some() {
             return Err(AppError::new(ErrorCode::Internal, "a recording is already running"));
@@ -57,6 +62,14 @@ impl Recorder {
             target: crate::sources::target(source)?,
             fps: FPS,
             encoder: EncoderPreference::HardwareFirst,
+            sound: SoundConfig {
+                system: sound.system,
+                microphone: match &sound.microphone {
+                    MicrophoneRef::None => None,
+                    MicrophoneRef::Default => Some(MicrophoneChoice::Default),
+                    MicrophoneRef::Device { id } => Some(MicrophoneChoice::Id(id.clone())),
+                },
+            },
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
         })?;
         tracing::info!("recording to {}", bundle.display());
@@ -111,6 +124,7 @@ fn monitor(active: &Mutex<Option<Active>>, stop: &AtomicBool, app: &AppHandle) {
                 elapsed_ms: crate::dto::ms(a.session.elapsed()),
                 frames: u32::try_from(p.frames).unwrap_or(u32::MAX),
                 source_lost: p.source_lost,
+                microphone_lost: p.microphone_lost,
             };
             if let Err(e) = event.emit(app) {
                 tracing::warn!("could not send recording progress: {e}");

@@ -1,12 +1,17 @@
 import { memo, useRef, type KeyboardEvent, type PointerEvent } from "react";
 
-import type { ZoomBlock } from "../../ipc";
+import type { ClipBlock, ZoomBlock } from "../../ipc";
+import { toOutput, toSource } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
 import { formatScale, moveZoom, resizeZoom } from "../../lib/zooms";
 import { cn, Icon } from "../../ui";
 
 type Props = {
+  /** In the recording's time, like `onChange`. */
   zooms: readonly ZoomBlock[];
+  clips: readonly ClipBlock[];
+  recordingMs: number;
+  /** Of the edited video, which the track shows. */
   duration: number;
   width: number;
   enabled: boolean;
@@ -24,7 +29,7 @@ const THRESHOLD = 3;
 const NUDGE_MS = 100;
 
 /** The zooms, as blocks to move, stretch by their ends, and select. */
-export const ZoomTrack = memo(function ZoomTrack({ zooms, duration, width, enabled, selected, onSelect, onChange }: Props) {
+export const ZoomTrack = memo(function ZoomTrack({ zooms, clips, recordingMs, duration, width, enabled, selected, onSelect, onChange }: Props) {
   const drag = useRef<Drag | null>(null);
 
   const onPointerDown = (e: PointerEvent<HTMLElement>, id: string) => {
@@ -44,10 +49,11 @@ export const ZoomTrack = memo(function ZoomTrack({ zooms, duration, width, enabl
     const zoom = d.zooms.find((z) => z.id === d.id);
     if (!zoom) return;
     const by = (dx / width) * duration;
+    const moved = (sourceMs: number) => toSource(clips, toOutput(clips, sourceMs) + by);
     onChange(
       d.part === "body"
-        ? moveZoom(d.zooms, d.id, zoom.startMs + by, duration)
-        : resizeZoom(d.zooms, d.id, d.part, (d.part === "start" ? zoom.startMs : zoom.endMs) + by, duration),
+        ? moveZoom(d.zooms, d.id, moved(zoom.startMs), recordingMs)
+        : resizeZoom(d.zooms, d.id, d.part, moved(d.part === "start" ? zoom.startMs : zoom.endMs), recordingMs),
     );
   };
   const onPointerUp = () => {
@@ -63,7 +69,7 @@ export const ZoomTrack = memo(function ZoomTrack({ zooms, duration, width, enabl
     const by = { ArrowLeft: -NUDGE_MS, ArrowRight: NUDGE_MS }[e.key];
     if (by === undefined) return;
     e.preventDefault();
-    onChange(moveZoom(zooms, zoom.id, zoom.startMs + by * (e.shiftKey ? 10 : 1), duration));
+    onChange(moveZoom(zooms, zoom.id, zoom.startMs + by * (e.shiftKey ? 10 : 1), recordingMs));
   };
 
   return (
@@ -74,12 +80,15 @@ export const ZoomTrack = memo(function ZoomTrack({ zooms, duration, width, enabl
           No zooms yet
         </span>
       )}
-      {zooms.map((z) => (
+      {zooms.map((zoom) => ({ zoom, start: toOutput(clips, zoom.startMs), end: toOutput(clips, zoom.endMs) }))
+        // Entirely in what was cut out.
+        .filter((z) => z.end - z.start > 1)
+        .map(({ zoom: z, start, end }) => (
         <button
           key={z.id}
           type="button"
           disabled={!enabled}
-          aria-label={`Zoom ${formatScale(z.scale)} from ${formatTime(z.startMs)} to ${formatTime(z.endMs)}`}
+          aria-label={`Zoom ${formatScale(z.scale)} from ${formatTime(start)} to ${formatTime(end)}`}
           aria-pressed={z.id === selected}
           onPointerDown={(e) => { onPointerDown(e, z.id); }}
           onPointerMove={onPointerMove}
@@ -91,8 +100,8 @@ export const ZoomTrack = memo(function ZoomTrack({ zooms, duration, width, enabl
             z.id === selected ? "z-10 ring-2 ring-fg ring-inset" : "ring-1 ring-fg/30 ring-inset hover:brightness-110",
           )}
           style={{
-            left: `${((z.startMs / duration) * 100).toFixed(3)}%`,
-            width: `${(((z.endMs - z.startMs) / duration) * 100).toFixed(3)}%`,
+            left: `${((start / duration) * 100).toFixed(3)}%`,
+            width: `${(((end - start) / duration) * 100).toFixed(3)}%`,
           }}
         >
           <Handle edge="start" />
@@ -107,7 +116,7 @@ export const ZoomTrack = memo(function ZoomTrack({ zooms, duration, width, enabl
   );
 });
 
-function Handle({ edge }: { edge: "start" | "end" }) {
+export function Handle({ edge }: { edge: "start" | "end" }) {
   return (
     <span
       data-edge={edge}

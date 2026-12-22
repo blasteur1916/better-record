@@ -1,13 +1,14 @@
 //! A recording on Windows: capture, encoding, muxing and input recording of
 //! one segment into a `.brec` bundle.
 //!
-//! Start: the bundle is created and locked, then the capture session and the
-//! encoder are prepared (slow, before any clock starts). Only then is the
+//! Start: the bundle is created and locked, then the capture session, the
+//! encoder and the sound devices are prepared (slow, before any clock starts). Only then is the
 //! origin (start gate) taken; input hooks and capture begin right after it,
 //! so input and video share one timeline with nothing of the set-up in it.
 //!
 //! Stop, in this order, every step bounded:
-//! 1. input hooks off, `input.bin` and its side files synced;
+//! 1. input hooks off, `input.bin` and its side files synced; sound files
+//!    ended at that moment and synced;
 //! 2. capture stopped (no new frames);
 //! 3. encoder drained (bounded wait), remaining packets muxed;
 //! 4. last fragment written and the MP4 synced;
@@ -21,6 +22,8 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use br_audio::SAMPLE_RATE;
+use br_audio::win::capture::{Input, TrackRecorder};
 use br_capture::wgc::{AdapterSelection, CaptureInfo, D3D11Device, WgcCapture};
 use br_capture::{CaptureOptions, CaptureStats, CaptureTarget, EndReason, frame_interval};
 use br_codec::mf::MfH264Encoder;
@@ -31,7 +34,8 @@ use br_input::{GeometrySource, InputOptions, InputPaths, InputStats};
 use br_mux::{Mp4Writer, MuxStats, VideoSample, VideoTrackConfig};
 use br_platform::SystemClock;
 use br_project::schema::{
-    CaptureGeometry, CaptureSource, Clip, ColorInfo, InputTrack, RecordingStatus, Segment, VideoCodec, VideoTrack,
+    AudioTrack, AudioTracks, CaptureGeometry, CaptureSource, Clip, ColorInfo, InputTrack, RecordingStatus, Segment,
+    VideoCodec, VideoTrack,
 };
 use br_project::{Bundle, BundlePath, ItemId, Project, SegmentId};
 use serde::Serialize;
@@ -52,7 +56,23 @@ pub struct RecordingConfig {
     /// Frame rate to guarantee while content moves (see `br_capture::frame_interval`).
     pub fps: u32,
     pub encoder: EncoderPreference,
+    pub sound: SoundConfig,
     pub app_version: String,
+}
+
+/// Which sounds to record, each on its own track.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SoundConfig {
+    /// What the computer plays. Skipped when it has no sound output.
+    pub system: bool,
+    pub microphone: Option<MicrophoneChoice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MicrophoneChoice {
+    Default,
+    /// From `br_audio::win::microphones`.
+    Id(String),
 }
 
 /// Live counters, readable while recording.
@@ -66,6 +86,8 @@ pub struct Progress {
     pub first_frame: Option<MediaTime>,
     /// The capture source went away; the session should be stopped.
     pub source_lost: bool,
+    /// The microphone is unplugged: silence is recorded until it is back.
+    pub microphone_lost: bool,
     /// The pipeline stopped on an error (returned by `stop`); the session
     /// should be stopped.
     pub failed: bool,
@@ -118,6 +140,7 @@ pub struct RecordingSession {
     info: SessionInfo,
     origin: MonoTime,
     input: Option<InputRecorder>,
+    sounds: Sounds,
     pump: Option<JoinHandle<Result<PumpOutcome, EngineError>>>,
     stop: Arc<AtomicBool>,
     progress: Arc<SharedProgress>,
@@ -137,6 +160,73 @@ struct PumpOutcome {
     mux: Option<MuxStats>,
     end_reason: Option<EndReason>,
     packets_before_keyframe: u64,
+}
+
+#[derive(Default)]
+struct Sounds {
+    system: Option<TrackRecorder>,
+    microphone: Option<TrackRecorder>,
+}
+
+impl Sounds {
+    /// Opens the devices and creates the files.
+    fn prepare(
+        config: &SoundConfig,
+        bundle: &Bundle,
+        files: &SegmentFiles,
+    ) -> Result<(Self, AudioTracks), EngineError> {
+        let track = |input: Input, path: &BundlePath| {
+            let track = AudioTrack {
+                path: path.clone(),
+                sample_rate: SAMPLE_RATE,
+                channels: input.channels(),
+            };
+            TrackRecorder::prepare(input, &bundle.resolve(path)).map(|r| (r, track))
+        };
+        let system = config.system && {
+            let output = br_audio::win::has_output();
+            if !output {
+                tracing::warn!("no sound output: the computer's sound is not recorded");
+            }
+            output
+        };
+        let system = system.then(|| track(Input::System, &files.system)).transpose()?;
+        let microphone = config
+            .microphone
+            .as_ref()
+            .map(|choice| {
+                let id = match choice {
+                    MicrophoneChoice::Default => None,
+                    MicrophoneChoice::Id(id) => Some(id.clone()),
+                };
+                track(Input::Microphone(id), &files.microphone)
+            })
+            .transpose()?;
+        let (system, system_track) = system.unzip();
+        let (microphone, microphone_track) = microphone.unzip();
+        Ok((
+            Self { system, microphone },
+            AudioTracks {
+                system: system_track,
+                microphone: microphone_track,
+            },
+        ))
+    }
+
+    fn begin(&self, origin: MonoTime) {
+        for r in self.system.iter().chain(&self.microphone) {
+            r.begin(origin);
+        }
+    }
+
+    /// Ends both files, and gives the first error.
+    fn stop(&mut self, end: MonoTime) -> Result<(), EngineError> {
+        let mut outcome = Ok(());
+        for r in self.system.take().into_iter().chain(self.microphone.take()) {
+            outcome = outcome.and(r.stop(end).map_err(EngineError::from));
+        }
+        outcome
+    }
 }
 
 impl RecordingSession {
@@ -186,6 +276,7 @@ impl RecordingSession {
         let encoder_info = encoder.info().clone();
 
         let seg = segment_paths(segment_id)?;
+        let (sounds, audio) = Sounds::prepare(&config.sound, &bundle, &seg)?;
         let geometry_source = match &config.target {
             CaptureTarget::Display(id) => GeometrySource::Display(id.clone()),
             CaptureTarget::Window(id) => GeometrySource::Window(*id),
@@ -215,6 +306,7 @@ impl RecordingSession {
                 cursors: seg.cursors.clone(),
                 geometry: seg.geometry.clone(),
             },
+            audio,
         });
         bundle.write_project(&project)?;
 
@@ -228,6 +320,7 @@ impl RecordingSession {
             flush_interval: INPUT_FLUSH,
         })?;
         capture.begin()?;
+        sounds.begin(origin);
 
         let stop = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(SharedProgress::default());
@@ -266,6 +359,7 @@ impl RecordingSession {
             info,
             origin,
             input: Some(input),
+            sounds,
             pump: Some(pump),
             stop,
             progress,
@@ -287,6 +381,7 @@ impl RecordingSession {
                 .load(Ordering::Acquire)
                 .then(|| MediaTime::from_nanos(p.first_frame_ns.load(Ordering::Relaxed))),
             source_lost: p.source_lost.load(Ordering::Relaxed),
+            microphone_lost: self.sounds.microphone.as_ref().is_some_and(TrackRecorder::is_lost),
             failed: p.failed.load(Ordering::Relaxed),
         }
     }
@@ -301,7 +396,8 @@ impl RecordingSession {
     /// finalized (as `recovered`, from what reached the disk) and the first
     /// error is returned.
     pub fn stop(mut self) -> Result<SessionSummary, EngineError> {
-        let stop_time = self.elapsed();
+        let end = SystemClock.now();
+        let stop_time = end.media_time_since(self.origin);
 
         // 1. Input first: no more events, input.bin synced.
         let input = self
@@ -310,6 +406,7 @@ impl RecordingSession {
             .map(InputRecorder::stop)
             .transpose()
             .map_err(EngineError::from);
+        let sound = self.sounds.stop(end);
         // 2–4. Capture, encoder drain, MP4 sync, in the pump thread.
         self.stop.store(true, Ordering::Release);
         let outcome = self
@@ -340,7 +437,7 @@ impl RecordingSession {
                 speed: 1.0,
             });
         }
-        self.project.status = if input.is_err() || outcome.is_err() {
+        self.project.status = if input.is_err() || sound.is_err() || outcome.is_err() {
             RecordingStatus::Recovered
         } else {
             RecordingStatus::Complete
@@ -351,6 +448,7 @@ impl RecordingSession {
         }
 
         let input = input?;
+        sound?;
         let outcome = outcome?;
         Ok(SessionSummary {
             info: self.info.clone(),
@@ -501,6 +599,8 @@ impl Pump {
 
 struct SegmentFiles {
     video: BundlePath,
+    system: BundlePath,
+    microphone: BundlePath,
     events: BundlePath,
     cursors: BundlePath,
     geometry: BundlePath,
@@ -513,6 +613,8 @@ fn segment_paths(id: SegmentId) -> Result<SegmentFiles, EngineError> {
         events: p("input.bin")?,
         cursors: p("cursors/index.json")?,
         geometry: p("geometry.json")?,
+        system: p("system.wav")?,
+        microphone: p("microphone.wav")?,
     })
 }
 

@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod audio;
 mod boxes;
 pub mod h264;
 pub mod progressive;
@@ -17,6 +18,7 @@ pub mod writer;
 
 use br_core::{ErrorCode, MediaTime};
 
+pub use audio::AudioTrackConfig;
 pub use progressive::{ProgressiveStats, ProgressiveWriter};
 pub use reader::{Mp4Info, Recovery, parse, read, recover, repair};
 pub use writer::{Mp4Writer, MuxStats, Sink, VideoSample, VideoTrackConfig};

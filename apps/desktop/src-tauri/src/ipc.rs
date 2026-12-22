@@ -16,6 +16,7 @@ pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             commands::list_sources,
+            commands::list_microphones,
             commands::start_recording,
             commands::stop_recording,
             commands::is_recording,
@@ -29,6 +30,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::close_project,
             commands::set_appearance,
             commands::set_zooms,
+            commands::set_clips,
+            commands::set_sound,
             commands::suggest_zooms,
             commands::scene_assets,
             commands::project_filmstrip,

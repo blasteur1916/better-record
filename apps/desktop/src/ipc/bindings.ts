@@ -9,8 +9,10 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	/** Displays and capturable windows. */
 	listSources: (options?: InvokeOptions) => typedError<Sources_Serialize, AppError>(__TAURI_INVOKE("list_sources", undefined, options)),
+	/** The microphones plugged in, the default one first. */
+	listMicrophones: (options?: InvokeOptions) => typedError<MicrophoneSource[], AppError>(__TAURI_INVOKE("list_microphones", undefined, options)),
 	/** Starts recording `source` into a new bundle in the user's Videos folder. */
-	startRecording: (source: SourceRef, options?: InvokeOptions) => typedError<RecordingStarted, AppError>(__TAURI_INVOKE("start_recording", { source }, options)),
+	startRecording: (source: SourceRef, sound: SoundSources, options?: InvokeOptions) => typedError<RecordingStarted, AppError>(__TAURI_INVOKE("start_recording", { source, sound }, options)),
 	/** Stops the recording. `RecordingFinished` is also emitted. */
 	stopRecording: (options?: InvokeOptions) => typedError<RecordingFinished_Serialize, AppError>(__TAURI_INVOKE("stop_recording", undefined, options)),
 	isRecording: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("is_recording", undefined, options),
@@ -42,6 +44,13 @@ export const commands = {
 	 * scene.
 	 */
 	setZooms: (zooms: ZoomBlock[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_zooms", { zooms }, options)),
+	/**
+	 * Replaces the clips of the open project: the parts of the recording that
+	 * are kept, in order, and their speeds.
+	 */
+	setClips: (clips: ClipBlock[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_clips", { clips }, options)),
+	/** Changes how the sounds of the open project are mixed. */
+	setSound: (sound: SoundSettings, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_sound", { sound }, options)),
 	/** Makes zooms from the clicks again, keeping the user's own. */
 	suggestZooms: (options?: InvokeOptions) => typedError<ZoomBlock[], AppError>(__TAURI_INVOKE("suggest_zooms", undefined, options)),
 	/** The wallpapers and cursors to choose from. */
@@ -56,7 +65,7 @@ export const commands = {
 	cancelExport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_export", undefined, options),
 	playerPlay: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_play", undefined, options),
 	playerPause: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_pause", undefined, options),
-	/** Moves the playhead to `time_ms` (clamped to the video). */
+	/** Moves the playhead to `time_ms` of the edited video (clamped to it). */
 	playerSeek: (timeMs: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("player_seek", { timeMs }, options),
 	playerState: (options?: InvokeOptions) => __TAURI_INVOKE<PlayerState>("player_state", undefined, options),
 	/** Where the native preview goes, and whether it is shown. */
@@ -160,6 +169,20 @@ export type ClickAnimation = "none" | "ring" | "ripple" | "pulse" |
 /**  The cursor tips over in 3D. */
 "tilt";
 
+/**
+ *  A part of the recording that is kept. Clips are in the order of the
+ *  recording and play one after the other.
+ */
+export type ClipBlock = {
+	/**  A UUID; the page makes one for a new clip. */
+	id: string,
+	/**  Times of the recording. */
+	startMs: number,
+	endMs: number,
+	/**  Percent, 25 to 1600. */
+	speed: number,
+};
+
 /**  `CursorPack` of `project.json`. */
 export type CursorPackName = "graphite" | "snow" | "bubble" | "cloud" | "iris" | "sunset" | "ocean" | "mint" | "candy" | "gold" | "glass" | "neon" | "system";
 
@@ -254,8 +277,18 @@ export type Library = {
 	projects: ProjectSummary[],
 };
 
+export type MicrophoneRef = { kind: "none" } | 
+/**  The one Windows uses by default. */
+{ kind: "default" } | { kind: "device"; id: string };
+
+export type MicrophoneSource = {
+	id: string,
+	name: string,
+	default: boolean,
+};
+
 /**
- *  Playback position and state, sent on every change and about 15 times a
+ *  Playback position and state in the edited video, sent on every change and about 15 times a
  *  second while playing.
  */
 export type PlayerState = {
@@ -288,8 +321,13 @@ export type ProjectInfo = {
 	recovered: boolean,
 	hardwareDecoding: boolean,
 	events: TimelineEvent[],
+	clips: ClipBlock[],
 	zooms: ZoomBlock[],
 	appearance: Appearance,
+	/**  Which sounds were recorded. */
+	hasSystemSound: boolean,
+	hasMicrophone: boolean,
+	sound: SoundSettings,
 };
 
 export type ProjectStatus = "complete" | 
@@ -358,6 +396,8 @@ export type RecordingProgress = {
 	elapsedMs: number,
 	frames: number,
 	sourceLost: boolean,
+	/**  Unplugged: silence is recorded until it is back. */
+	microphoneLost: boolean,
 };
 
 export type RecordingStarted = {
@@ -400,6 +440,24 @@ export type SceneStop = {
 	color: string,
 	/**  Thousandths along the gradient. */
 	position: number,
+};
+
+/**  How the recorded sounds are mixed. */
+export type SoundSettings = {
+	/**  Percent, 0 to 200. */
+	systemVolume: number,
+	/**  Percent, 0 to 200. */
+	microphoneVolume: number,
+	noiseReduction: boolean,
+	/**  How much the computer is lowered while someone speaks. Percent, 0 to 100. */
+	ducking: number,
+};
+
+/**  Which sounds to record with it. */
+export type SoundSources = {
+	/**  What the computer plays. */
+	system: boolean,
+	microphone: MicrophoneRef,
 };
 
 export type SourceKind = "display" | "window";

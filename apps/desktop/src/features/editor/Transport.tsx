@@ -13,19 +13,33 @@ type Props = {
   /** Timeline magnification, 1 to `MAX_ZOOM`. */
   zoom: number;
   onZoom: (zoom: number) => void;
+  /** `null` when there is nothing to do. */
+  onUndo: (() => void) | null;
+  onRedo: (() => void) | null;
+  onSplit: (() => void) | null;
+  onDelete: (() => void) | null;
 };
 
 export const MAX_ZOOM = 10;
 
 /** Between the preview and the timeline: position, playback, timeline zoom. */
-export function Transport({ player, events, enabled, zoom, onZoom }: Props) {
+export function Transport({ player, events, enabled, zoom, onZoom, onUndo, onRedo, onSplit, onDelete }: Props) {
   const { state, toggle, seek } = player;
   const previous = previousEvent(events, state.timeMs);
   const next = nextEvent(events, state.timeMs);
   const label = state.playing ? "Pause (Space)" : "Play (Space)";
   return (
     <div className="grid h-transport shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 px-8">
-      <span className="text-right text-xs font-medium text-fg tabular">{formatTime(state.timeMs)}</span>
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-1">
+          <IconButton icon="undo" label="Undo (Ctrl+Z)" disabled={!enabled || !onUndo} onClick={() => onUndo?.()} />
+          <IconButton icon="redo" label="Redo (Ctrl+Y)" disabled={!enabled || !onRedo} onClick={() => onRedo?.()} />
+          <span className="mx-1.5 h-5 w-px bg-line-strong" aria-hidden="true" />
+          <IconButton icon="cut" label="Split at playhead (S)" disabled={!enabled || !onSplit} onClick={() => onSplit?.()} />
+          <IconButton icon="trash" label="Delete selection (Delete)" disabled={!enabled || !onDelete} onClick={() => onDelete?.()} />
+        </div>
+        <span className="text-xs font-medium text-fg tabular">{formatTime(state.timeMs)}</span>
+      </div>
       <div className="flex items-center gap-2">
         <IconButton icon="previous" label="Previous event" size="lg" disabled={!enabled} className="rounded-full text-fg" onClick={() => { seek(previous ?? 0); }} />
         <motion.button

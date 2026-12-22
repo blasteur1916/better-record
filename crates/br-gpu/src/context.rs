@@ -203,7 +203,7 @@ impl GpuContext {
 
     /// Submits work to the queue. Threads that share the device must all use
     /// this: fences for another API are attached to the *next* submission
-    /// ([`submit_fenced`](Self::submit_fenced)), which must not be someone else's.
+    /// (`submit_fenced`), which must not be someone else's.
     pub fn submit(&self, commands: wgpu::CommandBuffer) {
         let _one = self.submitting.lock().unwrap_or_else(PoisonError::into_inner);
         self.queue.submit([commands]);

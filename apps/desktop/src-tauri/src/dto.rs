@@ -58,6 +58,34 @@ pub enum SourceRef {
     Window { id: String },
 }
 
+/// Which sounds to record with it.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundSources {
+    /// What the computer plays.
+    pub system: bool,
+    pub microphone: MicrophoneRef,
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum MicrophoneRef {
+    None,
+    /// The one Windows uses by default.
+    Default,
+    Device {
+        id: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MicrophoneSource {
+    pub id: String,
+    pub name: String,
+    pub default: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingStarted {
@@ -72,6 +100,8 @@ pub struct RecordingProgress {
     pub elapsed_ms: u32,
     pub frames: u32,
     pub source_lost: bool,
+    /// Unplugged: silence is recorded until it is back.
+    pub microphone_lost: bool,
 }
 
 /// Sent when a recording ends, whether stopped from the UI or because its
@@ -162,8 +192,40 @@ pub struct ProjectInfo {
     pub recovered: bool,
     pub hardware_decoding: bool,
     pub events: Vec<TimelineEvent>,
+    pub clips: Vec<ClipBlock>,
     pub zooms: Vec<ZoomBlock>,
     pub appearance: Appearance,
+    /// Which sounds were recorded.
+    pub has_system_sound: bool,
+    pub has_microphone: bool,
+    pub sound: SoundSettings,
+}
+
+/// A part of the recording that is kept. Clips are in the order of the
+/// recording and play one after the other.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipBlock {
+    /// A UUID; the page makes one for a new clip.
+    pub id: String,
+    /// Times of the recording.
+    pub start_ms: u32,
+    pub end_ms: u32,
+    /// Percent, 25 to 1600.
+    pub speed: u32,
+}
+
+/// How the recorded sounds are mixed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundSettings {
+    /// Percent, 0 to 200.
+    pub system_volume: u32,
+    /// Percent, 0 to 200.
+    pub microphone_volume: u32,
+    pub noise_reduction: bool,
+    /// How much the computer is lowered while someone speaks. Percent, 0 to 100.
+    pub ducking: u32,
 }
 
 /// A zoom on the timeline.
@@ -337,7 +399,7 @@ pub enum SourceKind {
     Window,
 }
 
-/// Playback position and state, sent on every change and about 15 times a
+/// Playback position and state in the edited video, sent on every change and about 15 times a
 /// second while playing.
 #[derive(Debug, Clone, Copy, Serialize, Type, Event)]
 #[serde(rename_all = "camelCase")]

@@ -13,7 +13,8 @@ use br_engine::{EngineError, recover};
 use br_mux::{Mp4Writer, VideoSample, VideoTrackConfig, h264};
 use br_project::input_log::{Buttons, ClockKind, Header, InputEvent, InputKind, InputLogWriter, Modifiers};
 use br_project::schema::{
-    CaptureGeometry, CaptureSource, ColorInfo, InputTrack, RecordingStatus, Segment, VideoCodec, VideoTrack,
+    AudioTracks, CaptureGeometry, CaptureSource, ColorInfo, InputTrack, RecordingStatus, Segment, VideoCodec,
+    VideoTrack,
 };
 use br_project::{Bundle, BundlePath, Project, SegmentId};
 
@@ -61,6 +62,7 @@ fn segment(id: SegmentId) -> Segment {
             cursors: path(&format!("{id}/cursors/index.json")),
             geometry: path(&format!("{id}/geometry.json")),
         },
+        audio: AudioTracks::default(),
     }
 }
 

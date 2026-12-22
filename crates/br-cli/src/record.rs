@@ -43,6 +43,12 @@ pub(crate) struct RecordArgs {
     /// Use the software H.264 encoder even if a hardware one is available.
     #[arg(long)]
     software_encoder: bool,
+    /// Also record what the computer plays, on its own track.
+    #[arg(long, requires = "out")]
+    system_audio: bool,
+    /// Also record the default microphone, on its own track.
+    #[arg(long, requires = "out")]
+    microphone: bool,
     /// Print the final report as JSON.
     #[arg(long)]
     json: bool,
