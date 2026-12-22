@@ -98,8 +98,9 @@ fn json_round_trip_and_on_disk_shape() {
     assert_eq!(v["segments"][0]["initial_geometry"]["scale"], 1.5);
     assert_eq!(v["segments"][0]["screen"]["color"]["range"], "limited");
     assert_eq!(v["edit"]["canvas"]["aspect"], "16:9");
-    assert_eq!(v["edit"]["canvas"]["background"]["kind"], "linear_gradient");
-    assert_eq!(v["edit"]["canvas"]["background"]["stops"][0]["color"], "#0B0B0F");
+    assert_eq!(v["edit"]["canvas"]["background"]["kind"], "wallpaper");
+    assert_eq!(v["edit"]["canvas"]["background"]["name"], "dusk");
+    assert_eq!(v["edit"]["cursor"]["pack"], "graphite");
     assert_eq!(v["edit"]["clips"][1]["src_in_ns"], 15_200_000_000_i64);
     assert_eq!(v["edit"]["zooms"][0]["target"]["kind"], "follow_cursor");
     // RFC 3339 timestamp.

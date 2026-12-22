@@ -25,15 +25,18 @@ and the versions of the key transitive dependencies).
 | Interop | `wgpu-external-frame` | 0.5.0 | MIT/Apache-2.0 | Uses wgpu 31 and windows 0.62. Candidate for the import path |
 | Audio (Windows) | `wasapi` | 0.28.0 | MIT | |
 | Audio | `rtrb`, `rubato` | 0.4.1, 5.1.1 | MIT/Apache-2.0 | |
+| Images | `zune-jpeg` | 0.5.17 | MIT/Apache-2.0/Zlib | Decodes the embedded wallpapers (ADR 0011) |
 | MP4 | `shiguredo_mp4` | 2026.5.0 | Apache-2.0 | Maintained by a company, MSRV 1.93 |
 | MP4 | `muxide` | 0.5.0 | MIT/Apache-2.0 | Not adopted, see below |
 
 Toolchain: Rust 1.96.1 stable, Node 25, pnpm 10.33, tauri-cli 2.10.1.
 
 Frontend (ADR 0010, exact versions in `apps/desktop/package.json`): React
-19.3, Vite 8.4, Tailwind CSS 4.3, ESLint 10 with `typescript-eslint` 8.77,
+19.3, Vite 8.4, Tailwind CSS 4.3, Vitest 5.1, ESLint 10 with `typescript-eslint` 8.77,
 and **TypeScript 6.0**, not 7: `typescript-eslint` supports TypeScript below
-6.1 only, and its type-aware rules are part of the frontend checks.
+6.1 only, and its type-aware rules are part of the frontend checks. The page
+also uses `motion` (MIT) and the DM Sans font (`@fontsource-variable/dm-sans`,
+OFL-1.1).
 
 ## Consequences
 

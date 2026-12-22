@@ -10,13 +10,22 @@ import type { AppError } from "./bindings";
 export { commands, events } from "./bindings";
 export type {
   AppError,
+  Appearance,
   DisplaySource,
+  Filmstrip,
+  Library,
   PlayerState,
   ProjectInfo,
+  ProjectStatus,
+  ProjectSummary,
   RecordingFinished,
   RecordingProgress,
+  SceneAssets,
+  SceneBackground,
+  SourceKind,
   SourceRef,
   Sources,
+  TimelineEvent,
   WindowSource,
 } from "./bindings";
 

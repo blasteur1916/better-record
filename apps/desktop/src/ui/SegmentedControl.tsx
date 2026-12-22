@@ -14,7 +14,7 @@ type Props<T extends string> = {
 /** One choice among a few, shown side by side (a radio group). */
 export function SegmentedControl<T extends string>({ label, options, value, onChange, disabled = false }: Props<T>) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex h-8 rounded-md border border-line bg-panel p-0.5">
+    <div role="radiogroup" aria-label={label} className="flex h-9 gap-2">
       {options.map((o) => {
         const selected = o.value === value;
         return (
@@ -28,11 +28,11 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
               onChange(o.value);
             }}
             className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-sm text-xs font-medium transition-colors disabled:cursor-not-allowed",
-              selected ? "bg-active text-fg" : "text-fg-subtle hover:text-fg-muted",
+              "flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed",
+              selected ? "bg-accent-soft text-accent-text" : "bg-raised text-fg-muted hover:bg-hover hover:text-fg",
             )}
           >
-            {o.icon && <Icon name={o.icon} size={14} />}
+            {o.icon && <Icon name={o.icon} size={18} />}
             {o.label}
           </button>
         );

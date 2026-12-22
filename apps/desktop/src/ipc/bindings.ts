@@ -14,6 +14,16 @@ export const commands = {
 	/** Stops the recording. `RecordingFinished` is also emitted. */
 	stopRecording: (options?: InvokeOptions) => typedError<RecordingFinished_Serialize, AppError>(__TAURI_INVOKE("stop_recording", undefined, options)),
 	isRecording: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("is_recording", undefined, options),
+	/** The recordings in the recordings folder, newest first. */
+	listProjects: (options?: InvokeOptions) => typedError<Library, AppError>(__TAURI_INVOKE("list_projects", undefined, options)),
+	/** A thumbnail of the recording, as a `data:` URL (cached after the first call). */
+	projectThumbnail: (path: string, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("project_thumbnail", { path }, options)),
+	/** Renames a recording; returns its new path. */
+	renameProject: (path: string, title: string, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("rename_project", { path, title }, options)),
+	/** Moves a recording to the Recycle Bin. */
+	deleteProject: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("delete_project", { path }, options)),
+	/** Shows the bundle in File Explorer. */
+	revealInFolder: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_in_folder", { path }, options)),
 	/** Asks for a `.brec` bundle (a folder). `None` when cancelled. */
 	pickProject: (options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("pick_project", undefined, options)),
 	/**
@@ -22,6 +32,15 @@ export const commands = {
 	 */
 	openProject: (path: string, options?: InvokeOptions) => typedError<ProjectInfo, AppError>(__TAURI_INVOKE("open_project", { path }, options)),
 	closeProject: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_project", undefined, options),
+	/**
+	 * Changes the scene of the open project: shown at the next frame, saved
+	 * shortly after the last change.
+	 */
+	setAppearance: (appearance: Appearance, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_appearance", { appearance }, options)),
+	/** The wallpapers and cursors to choose from. */
+	sceneAssets: (options?: InvokeOptions) => typedError<SceneAssets, AppError>(__TAURI_INVOKE("scene_assets", undefined, options)),
+	/** Frames of the open project for the timeline (cached after the first call). */
+	projectFilmstrip: (options?: InvokeOptions) => typedError<Filmstrip, AppError>(__TAURI_INVOKE("project_filmstrip", undefined, options)),
 	playerPlay: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_play", undefined, options),
 	playerPause: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_pause", undefined, options),
 	/** Moves the playhead to `time_ms` (clamped to the video). */
@@ -37,6 +56,7 @@ export const events = {
 	previewFault: makeEvent<PreviewFault, PreviewFault>("preview-fault"),
 	recordingFinished: makeEvent<RecordingFinished_Serialize, RecordingFinished_Deserialize>("recording-finished"),
 	recordingProgress: makeEvent<RecordingProgress, RecordingProgress>("recording-progress"),
+	saveFailed: makeEvent<SaveFailed, SaveFailed>("save-failed"),
 };
 
 /** Built-in Tauri events */
@@ -85,6 +105,36 @@ export type AppError = {
 	message: string,
 };
 
+/**
+ *  The scene around the recording. Lengths are thousandths of the canvas's
+ *  shorter side, as in `project.json` (fractions there).
+ */
+export type Appearance = {
+	aspect: SceneAspect,
+	background: SceneBackground,
+	/**  0 to 450. */
+	padding: number,
+	/**  0 to 500. */
+	cornerRadius: number,
+	/**  0 to 1000. */
+	shadowOpacity: number,
+	/**  0 to 500. */
+	shadowBlur: number,
+	cursorPack: CursorPackName,
+	/**  Percent of the system cursor's size, 25 to 800. */
+	cursorSize: number,
+};
+
+/**  `CursorPack` of `project.json`. */
+export type CursorPackName = "graphite" | "snow" | "bubble" | "cloud" | "iris" | "sunset" | "ocean" | "mint" | "candy" | "gold" | "glass" | "neon" | "system";
+
+/**  Two cursors of a pack, as `data:image/png` URLs of the same size. */
+export type CursorSample = {
+	pack: CursorPackName,
+	arrow: string,
+	pointer: string,
+};
+
 export type DisplaySource = DisplaySource_Serialize | DisplaySource_Deserialize;
 
 export type DisplaySource_Deserialize = {
@@ -109,6 +159,19 @@ export type DisplaySource_Serialize = {
 	primary: boolean,
 };
 
+/**  Frames of a recording side by side in one image, evenly spaced in time. */
+export type Filmstrip = {
+	/**  `data:image/png` URL. */
+	url: string,
+	frames: number,
+};
+
+export type Library = {
+	/**  The folder new recordings go to. */
+	folder: string,
+	projects: ProjectSummary[],
+};
+
 /**
  *  Playback position and state, sent on every change and about 15 times a
  *  second while playing.
@@ -130,12 +193,43 @@ export type PreviewFault = {
 export type ProjectInfo = {
 	path: string,
 	title: string,
+	/**  RFC 3339. */
+	createdAt: string,
+	/**  What was recorded: a display's name, or a window's title. */
+	source: string,
+	sourceKind: SourceKind,
 	durationMs: number,
 	width: number,
 	height: number,
+	fps: number,
 	/**  The bundle was left recording by a crash and has just been repaired. */
 	recovered: boolean,
 	hardwareDecoding: boolean,
+	events: TimelineEvent[],
+	appearance: Appearance,
+};
+
+export type ProjectStatus = "complete" | 
+/**  Repaired after the app was closed or crashed during the recording. */
+"recovered" | 
+/**  Still marked as recording: repaired when opened. */
+"interrupted" | 
+/**  Being recorded right now (its lock is held): it cannot be opened yet. */
+"recording";
+
+/**  A recording as the library lists it. */
+export type ProjectSummary = {
+	path: string,
+	id: string,
+	title: string,
+	/**  RFC 3339. */
+	createdAt: string,
+	durationMs: number,
+	width: number,
+	height: number,
+	status: ProjectStatus,
+	/**  The scene, to frame the thumbnail like the preview. */
+	appearance: Appearance,
 };
 
 /**
@@ -188,6 +282,45 @@ export type RecordingStarted = {
 	bundle: string,
 };
 
+/**  A change to the scene could not be written to the project. */
+export type SaveFailed = {
+	error: AppError,
+};
+
+/**  The canvas's shape. */
+export type SceneAspect = 
+/**  The recording's own. */
+"source" | 
+/**  16:9 */
+"landscape" | 
+/**  1:1 */
+"square" | 
+/**  9:16 (kept when a project has it). */
+"portrait";
+
+/**  What the scene can be made of. */
+export type SceneAssets = {
+	/**  Names, in display order. */
+	wallpapers: string[],
+	/**  The cursor packs we draw (all but `system`). */
+	cursors: CursorSample[],
+};
+
+export type SceneBackground = { kind: "solid"; color: string } | { kind: "gradient"; stops: SceneStop[]; 
+/**  Degrees, 0 to 359. */
+angle: number } | 
+/**  A picture that comes with the app, by name. */
+{ kind: "wallpaper"; name: string };
+
+export type SceneStop = {
+	/**  `#RRGGBB` or `#RRGGBBAA`. */
+	color: string,
+	/**  Thousandths along the gradient. */
+	position: number,
+};
+
+export type SourceKind = "display" | "window";
+
 /**  What to record. */
 export type SourceRef = { kind: "display"; id: string } | { kind: "window"; id: string };
 
@@ -202,6 +335,16 @@ export type Sources_Serialize = {
 	displays: DisplaySource_Serialize[],
 	windows: WindowSource_Serialize[],
 };
+
+/**  A click or a keyboard shortcut of the recording. */
+export type TimelineEvent = {
+	timeMs: number,
+	kind: TimelineEventKind,
+	/**  "Left click", "Ctrl+Shift+S". */
+	label: string,
+};
+
+export type TimelineEventKind = "click" | "shortcut";
 
 /**
  *  Where the native preview goes: distances in CSS pixels from each edge of

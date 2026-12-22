@@ -88,17 +88,193 @@ pub struct RecordingFinished {
     pub error: Option<AppError>,
 }
 
+/// A recording as the library lists it.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSummary {
+    pub path: String,
+    pub id: String,
+    pub title: String,
+    /// RFC 3339.
+    pub created_at: String,
+    pub duration_ms: u32,
+    pub width: u32,
+    pub height: u32,
+    pub status: ProjectStatus,
+    /// The scene, to frame the thumbnail like the preview.
+    pub appearance: Appearance,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectStatus {
+    Complete,
+    /// Repaired after the app was closed or crashed during the recording.
+    Recovered,
+    /// Still marked as recording: repaired when opened.
+    Interrupted,
+    /// Being recorded right now (its lock is held): it cannot be opened yet.
+    Recording,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Library {
+    /// The folder new recordings go to.
+    pub folder: String,
+    pub projects: Vec<ProjectSummary>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TimelineEventKind {
+    Click,
+    Shortcut,
+}
+
+/// A click or a keyboard shortcut of the recording.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEvent {
+    pub time_ms: u32,
+    pub kind: TimelineEventKind,
+    /// "Left click", "Ctrl+Shift+S".
+    pub label: String,
+}
+
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectInfo {
     pub path: String,
     pub title: String,
+    /// RFC 3339.
+    pub created_at: String,
+    /// What was recorded: a display's name, or a window's title.
+    pub source: String,
+    pub source_kind: SourceKind,
     pub duration_ms: u32,
     pub width: u32,
     pub height: u32,
+    pub fps: u32,
     /// The bundle was left recording by a crash and has just been repaired.
     pub recovered: bool,
     pub hardware_decoding: bool,
+    pub events: Vec<TimelineEvent>,
+    pub appearance: Appearance,
+}
+
+/// The scene around the recording. Lengths are thousandths of the canvas's
+/// shorter side, as in `project.json` (fractions there).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Appearance {
+    pub aspect: SceneAspect,
+    pub background: SceneBackground,
+    /// 0 to 450.
+    pub padding: u32,
+    /// 0 to 500.
+    pub corner_radius: u32,
+    /// 0 to 1000.
+    pub shadow_opacity: u32,
+    /// 0 to 500.
+    pub shadow_blur: u32,
+    pub cursor_pack: CursorPackName,
+    /// Percent of the system cursor's size, 25 to 800.
+    pub cursor_size: u32,
+}
+
+/// The canvas's shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SceneAspect {
+    /// The recording's own.
+    Source,
+    /// 16:9
+    Landscape,
+    /// 1:1
+    Square,
+    /// 9:16 (kept when a project has it).
+    Portrait,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SceneBackground {
+    Solid {
+        color: String,
+    },
+    Gradient {
+        stops: Vec<SceneStop>,
+        /// Degrees, 0 to 359.
+        angle: u32,
+    },
+    /// A picture that comes with the app, by name.
+    Wallpaper {
+        name: String,
+    },
+}
+
+/// `CursorPack` of `project.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CursorPackName {
+    Graphite,
+    Snow,
+    Bubble,
+    Cloud,
+    Iris,
+    Sunset,
+    Ocean,
+    Mint,
+    Candy,
+    Gold,
+    Glass,
+    Neon,
+    System,
+}
+
+/// What the scene can be made of.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneAssets {
+    /// Names, in display order.
+    pub wallpapers: Vec<String>,
+    /// The cursor packs we draw (all but `system`).
+    pub cursors: Vec<CursorSample>,
+}
+
+/// Two cursors of a pack, as `data:image/png` URLs of the same size.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CursorSample {
+    pub pack: CursorPackName,
+    pub arrow: String,
+    pub pointer: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneStop {
+    /// `#RRGGBB` or `#RRGGBBAA`.
+    pub color: String,
+    /// Thousandths along the gradient.
+    pub position: u32,
+}
+
+/// Frames of a recording side by side in one image, evenly spaced in time.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Filmstrip {
+    /// `data:image/png` URL.
+    pub url: String,
+    pub frames: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SourceKind {
+    Display,
+    Window,
 }
 
 /// Playback position and state, sent on every change and about 15 times a
@@ -116,6 +292,13 @@ pub struct PlayerState {
 #[derive(Debug, Clone, Serialize, Type, Event)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewFault {
+    pub error: AppError,
+}
+
+/// A change to the scene could not be written to the project.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveFailed {
     pub error: AppError,
 }
 

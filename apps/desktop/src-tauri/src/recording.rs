@@ -13,7 +13,7 @@ use std::time::Duration;
 use br_codec::EncoderPreference;
 use br_core::ErrorCode;
 use br_engine::session::{RecordingConfig, RecordingSession, SessionSummary};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tauri_specta::Event;
 
 use crate::dto::{RecordingFinished, RecordingProgress, RecordingStarted, SourceRef};
@@ -31,6 +31,14 @@ struct Active {
 pub struct Recorder {
     active: Arc<Mutex<Option<Active>>>,
     monitor: Mutex<Option<(Arc<AtomicBool>, JoinHandle<()>)>>,
+}
+
+impl std::fmt::Debug for Recorder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Recorder")
+            .field("recording", &self.is_recording())
+            .finish()
+    }
 }
 
 impl Recorder {
@@ -153,7 +161,7 @@ fn finished(bundle: String, s: &SessionSummary) -> RecordingFinished {
 /// `Videos\Better Record\Recording 2026-12-22 at 14.03.11.brec`, numbered
 /// if it already exists.
 fn new_bundle_path(app: &AppHandle) -> Result<PathBuf, AppError> {
-    let dir = app.path().video_dir()?.join("Better Record");
+    let dir = crate::library::recordings_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| AppError::new(ErrorCode::Io, format!("{}: {e}", dir.display())))?;
     let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
     let format = time::macros::format_description!("[year]-[month]-[day] at [hour].[minute].[second]");

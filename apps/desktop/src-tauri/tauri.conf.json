@@ -15,15 +15,17 @@
       {
         "label": "main",
         "title": "Better Record",
-        "width": 1280,
-        "height": 800,
+        "width": 1360,
+        "height": 860,
         "minWidth": 960,
         "minHeight": 600,
-        "backgroundColor": "#0A0A0A"
+        "backgroundColor": "#0A0A0A",
+        "theme": "Dark",
+        "decorations": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

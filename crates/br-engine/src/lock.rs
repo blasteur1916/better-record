@@ -108,6 +108,27 @@ impl Drop for BundleLock {
     }
 }
 
+/// Whether a live process holds `bundle_root`'s lock (a recording in
+/// progress, or the bundle open in an editor). Read-only: unlike
+/// [`BundleLock::acquire`] it neither creates nor removes any file, and a
+/// lock left by a dead process does not count.
+pub fn is_held(bundle_root: &Path) -> bool {
+    let Ok(file) = File::open(bundle_root.join(LOCK_FILE)) else {
+        return false;
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
+        Err(TryLockError::WouldBlock) => true,
+        Err(TryLockError::Error(e)) => {
+            tracing::warn!("cannot check the lock of {}: {e}", bundle_root.display());
+            false
+        }
+    }
+}
+
 fn read_owner(path: &Path) -> Option<LockOwner> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
@@ -136,6 +157,22 @@ mod tests {
         assert!(!tmp.path().join(LOCK_FILE).exists());
         let (_again, outcome) = BundleLock::acquire(tmp.path()).unwrap();
         assert_eq!(outcome, LockOutcome::Fresh);
+    }
+
+    #[test]
+    fn checking_a_lock_changes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(!is_held(tmp.path()));
+        let (lock, _) = BundleLock::acquire(tmp.path()).unwrap();
+        assert!(is_held(tmp.path()));
+        // The holder keeps it after the check.
+        assert!(matches!(BundleLock::acquire(tmp.path()), Err(EngineError::Locked(_))));
+        lock.release();
+        assert!(!is_held(tmp.path()));
+        // A dead owner's leftover file is not a live lock, and stays as it was.
+        fs::write(tmp.path().join(LOCK_FILE), b"").unwrap();
+        assert!(!is_held(tmp.path()));
+        assert!(tmp.path().join(LOCK_FILE).exists());
     }
 
     #[test]

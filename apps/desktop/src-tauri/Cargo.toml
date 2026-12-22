@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+name = "br_desktop"
+path = "src/lib.rs"
+
 [[bin]]
 name = "better-record"
 path = "src/main.rs"
@@ -20,6 +24,7 @@ br-gpu = { workspace = true }
 br-platform = { workspace = true }
 br-project = { workspace = true }
 br-render = { workspace = true }
+png = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 specta = { workspace = true }
@@ -44,6 +49,14 @@ windows = { workspace = true, features = [
     "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+br-mux = { workspace = true }
+tempfile = { workspace = true }
+windows = { workspace = true, features = [
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
 ] }
 
 [lints]

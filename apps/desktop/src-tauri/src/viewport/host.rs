@@ -43,6 +43,7 @@ fn win32(e: windows::core::Error) -> AppError {
 }
 
 /// Thread-safe handle kept in Tauri's state.
+#[derive(Debug)]
 pub struct Viewport {
     parent: isize,
     shared: Arc<Shared>,

@@ -1,6 +1,6 @@
 # ADR 0010: Desktop app v0 (`apps/desktop`)
 
-Status: accepted
+Status: accepted. Decision 8 (layout and components) is replaced by ADR 0011.
 
 ## Context
 

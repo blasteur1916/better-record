@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 use br_core::{ErrorCode, MediaTime};
 use br_engine::lock::BundleLock;
 use br_project::input_log::{InputEvent, InputLog};
-use br_project::schema::{CaptureGeometry, Edit, RecordingStatus};
+use br_project::schema::{CaptureGeometry, CaptureSource, Edit, RecordingStatus};
 use br_project::tracks::{CursorIndex, GeometryTrack};
 use br_project::{Bundle, BundlePath};
 use serde::de::DeserializeOwned;
 
+use crate::dto::SourceKind;
 use crate::error::AppError;
 
 /// Everything the preview needs from a bundle, read on a worker thread and
@@ -27,8 +28,13 @@ pub struct LoadedProject {
     pub events: Vec<InputEvent>,
     pub cursors: CursorIndex,
     pub recovered: bool,
+    /// RFC 3339.
+    pub created_at: String,
+    pub source: String,
+    pub source_kind: SourceKind,
+    pub fps: u32,
     /// Released when the project is closed (dropped).
-    pub _lock: BundleLock,
+    pub lock: BundleLock,
 }
 
 impl std::fmt::Debug for LoadedProject {
@@ -62,10 +68,24 @@ pub fn load(path: &Path) -> Result<LoadedProject, AppError> {
             Vec::new()
         }
     };
+    let (source, source_kind) = match &segment.source {
+        CaptureSource::Display { name, .. } => (name.clone(), SourceKind::Display),
+        CaptureSource::Window { title, executable } => (
+            executable
+                .as_ref()
+                .map_or_else(|| title.clone(), |exe| format!("{title} ({exe})")),
+            SourceKind::Window,
+        ),
+    };
     Ok(LoadedProject {
-        title: root
-            .file_stem()
-            .map_or_else(|| root.display().to_string(), |s| s.to_string_lossy().into_owned()),
+        title: crate::library::title_of(&root),
+        created_at: project
+            .created_at
+            .format(&time::format_description::well_known::Rfc3339)
+            .map_err(|e| AppError::internal(e.to_string()))?,
+        source,
+        source_kind,
+        fps: segment.screen.nominal_fps,
         video: bundle.resolve(&segment.screen.path),
         duration: segment.duration.unwrap_or(MediaTime::ZERO),
         initial_geometry: segment.initial_geometry,
@@ -75,7 +95,7 @@ pub fn load(path: &Path) -> Result<LoadedProject, AppError> {
         edit: project.edit.clone(),
         recovered,
         root,
-        _lock: lock,
+        lock,
     })
 }
 

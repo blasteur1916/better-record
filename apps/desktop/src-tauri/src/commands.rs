@@ -8,7 +8,11 @@
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::dto::{PlayerState, ProjectInfo, RecordingFinished, RecordingStarted, SourceRef, Sources, ViewportLayout};
+use crate::appearance::Saver;
+use crate::dto::{
+    Appearance, Filmstrip, Library, PlayerState, ProjectInfo, RecordingFinished, RecordingStarted, SceneAssets,
+    SourceRef, Sources, ViewportLayout,
+};
 use crate::error::AppError;
 use crate::recording::Recorder;
 use crate::viewport::Viewport;
@@ -56,11 +60,52 @@ pub async fn pick_project(app: AppHandle) -> Result<Option<String>, AppError> {
     .await
 }
 
+/// The recordings in the recordings folder, newest first.
+#[tauri::command]
+pub async fn list_projects(app: AppHandle) -> Result<Library, AppError> {
+    blocking(move || {
+        let folder = crate::library::recordings_dir(&app)?;
+        Ok(Library {
+            projects: crate::library::list(&folder)?,
+            folder: folder.display().to_string(),
+        })
+    })
+    .await
+}
+
+/// A thumbnail of the recording, as a `data:` URL (cached after the first call).
+#[tauri::command]
+pub async fn project_thumbnail(app: AppHandle, path: String) -> Result<String, AppError> {
+    blocking(move || crate::thumbnail::data_url(std::path::Path::new(&path), &crate::thumbnail::cache_dir(&app)?)).await
+}
+
+/// Renames a recording; returns its new path.
+#[tauri::command]
+pub async fn rename_project(path: String, title: String) -> Result<String, AppError> {
+    blocking(move || crate::library::rename(std::path::Path::new(&path), &title).map(|p| p.display().to_string())).await
+}
+
+/// Moves a recording to the Recycle Bin.
+#[tauri::command]
+pub async fn delete_project(path: String) -> Result<(), AppError> {
+    blocking(move || crate::library::delete(std::path::Path::new(&path))).await
+}
+
+/// Shows the bundle in File Explorer.
+#[tauri::command]
+pub fn reveal_in_folder(path: String) -> Result<(), AppError> {
+    crate::library::reveal(std::path::Path::new(&path))
+}
+
 /// Opens a bundle in the preview, repairing it first if a crash left it
 /// recording.
 #[tauri::command]
 pub async fn open_project(app: AppHandle, path: String) -> Result<ProjectInfo, AppError> {
     blocking(move || {
+        // The same project may be opened again (the page was reloaded):
+        // release it, and write its last change, before reading it.
+        app.state::<Viewport>().shared().close_and_wait()?;
+        app.state::<Saver>().flush()?;
         let project = crate::project::load(std::path::Path::new(&path))?;
         app.state::<Viewport>().shared().open(project)
     })
@@ -70,6 +115,30 @@ pub async fn open_project(app: AppHandle, path: String) -> Result<ProjectInfo, A
 #[tauri::command]
 pub fn close_project(app: AppHandle) {
     app.state::<Viewport>().shared().close();
+}
+
+/// Changes the scene of the open project: shown at the next frame, saved
+/// shortly after the last change.
+#[tauri::command]
+pub fn set_appearance(app: AppHandle, appearance: Appearance) -> Result<(), AppError> {
+    let (root, edit) = app.state::<Viewport>().shared().set_appearance(&appearance)?;
+    app.state::<Saver>().save(root, edit)
+}
+
+/// The wallpapers and cursors to choose from.
+#[tauri::command]
+pub async fn scene_assets() -> Result<SceneAssets, AppError> {
+    blocking(crate::appearance::scene_assets).await
+}
+
+/// Frames of the open project for the timeline (cached after the first call).
+#[tauri::command]
+pub async fn project_filmstrip(app: AppHandle) -> Result<Filmstrip, AppError> {
+    blocking(move || {
+        let root = app.state::<Viewport>().shared().open_root()?;
+        crate::thumbnail::filmstrip(&root, &crate::thumbnail::cache_dir(&app)?)
+    })
+    .await
 }
 
 #[tauri::command]

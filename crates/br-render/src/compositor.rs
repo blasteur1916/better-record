@@ -66,6 +66,7 @@ struct CursorTexture {
 pub struct Compositor {
     target_format: wgpu::TextureFormat,
     background: wgpu::RenderPipeline,
+    wallpaper: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     video: wgpu::RenderPipeline,
     sprite: wgpu::RenderPipeline,
@@ -75,6 +76,8 @@ pub struct Compositor {
     frame_params: Uniform,
     sprite_params: Uniform,
     cursor_textures: Vec<CursorTexture>,
+    /// The last wallpaper drawn; without a group if it could not be loaded.
+    wallpaper_image: Option<(String, Option<wgpu::BindGroup>)>,
 }
 
 impl std::fmt::Debug for Compositor {
@@ -155,6 +158,10 @@ impl Compositor {
             "br-render background",
             concat!(include_str!("common.wgsl"), include_str!("background.wgsl")),
         );
+        let wallpaper_module = module(
+            "br-render wallpaper",
+            concat!(include_str!("common.wgsl"), include_str!("wallpaper.wgsl")),
+        );
         let frame_module = module(
             "br-render frame",
             concat!(include_str!("common.wgsl"), include_str!("frame.wgsl")),
@@ -211,6 +218,14 @@ impl Compositor {
                 &uniforms_only,
                 None,
             ),
+            wallpaper: pipeline(
+                "br-render wallpaper",
+                &wallpaper_module,
+                "vs_full",
+                "fs_wallpaper",
+                &with_image,
+                None,
+            ),
             shadow: pipeline(
                 "br-render shadow",
                 &frame_module,
@@ -239,6 +254,7 @@ impl Compositor {
                 label: Some("br-render linear"),
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
                 ..Default::default()
@@ -248,6 +264,7 @@ impl Compositor {
             sprite_params: uniform("br-render sprite", SPRITE_SIZE),
             image_layout,
             cursor_textures: Vec::new(),
+            wallpaper_image: None,
         })
     }
 
@@ -315,6 +332,10 @@ impl Compositor {
             ]),
         );
         let video_group = self.image_group(device, scene.video);
+        let wallpaper = match scene.background {
+            Background::Wallpaper { name } => self.wallpaper_group(gpu, name),
+            Background::Solid { .. } | Background::LinearGradient { .. } => None,
+        };
         let cursor = match &scene.cursor {
             Some(cursor) => {
                 let image = &cursor.image;
@@ -383,8 +404,13 @@ impl Compositor {
             );
             pass.set_viewport(x, y, w, h, 0.0, 1.0);
             pass.set_scissor_rect(region.x, region.y, region.width, region.height);
-            pass.set_pipeline(&self.background);
             pass.set_bind_group(0, &self.background_params.group, &[]);
+            if let Some(group) = &wallpaper {
+                pass.set_pipeline(&self.wallpaper);
+                pass.set_bind_group(1, group, &[]);
+            } else {
+                pass.set_pipeline(&self.background);
+            }
             pass.draw(0..3, 0..1);
             if layout.shadow_opacity > 0.0 {
                 pass.set_pipeline(&self.shadow);
@@ -422,6 +448,66 @@ impl Compositor {
                 },
             ],
         })
+    }
+
+    /// The wallpaper `name` on the GPU, kept until another one is drawn.
+    fn wallpaper_group(&mut self, gpu: &GpuContext, name: &str) -> Option<wgpu::BindGroup> {
+        if let Some((current, group)) = &self.wallpaper_image
+            && current == name
+        {
+            return group.clone();
+        }
+        let group = match crate::wallpapers::decode(name) {
+            Some(Ok(levels)) => Some(self.upload_wallpaper(gpu, &levels)),
+            Some(Err(e)) => {
+                tracing::error!("wallpaper {name}: {e}");
+                None
+            }
+            None => {
+                tracing::warn!("there is no wallpaper {name:?}; drawing black");
+                None
+            }
+        };
+        self.wallpaper_image = Some((name.to_owned(), group.clone()));
+        group
+    }
+
+    fn upload_wallpaper(&self, gpu: &GpuContext, levels: &[crate::wallpapers::Level]) -> wgpu::BindGroup {
+        let extent = |l: &crate::wallpapers::Level| wgpu::Extent3d {
+            width: l.width,
+            height: l.height,
+            depth_or_array_layers: 1,
+        };
+        let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("br-render wallpaper"),
+            size: levels.first().map(extent).unwrap_or_default(),
+            mip_level_count: u32::try_from(levels.len()).unwrap_or(1),
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        for (mip_level, level) in (0..).zip(levels) {
+            gpu.queue().write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    mip_level,
+                    ..texture.as_image_copy()
+                },
+                &level.rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(level.width * 4),
+                    rows_per_image: Some(level.height),
+                },
+                extent(level),
+            );
+        }
+        self.image_group(
+            gpu.device(),
+            &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+        )
     }
 
     /// The GPU copy of a cursor image, uploaded once per image.
@@ -484,6 +570,8 @@ fn floats(values: &[f32]) -> Vec<u8> {
 fn background_bytes(background: &Background, canvas: [f32; 2], origin: [f32; 2]) -> Vec<u8> {
     let (stops, angle): (Vec<(br_project::color::Color, f64)>, f64) = match background {
         Background::Solid { color } => (vec![(*color, 0.0)], 0.0),
+        // Only its placement is read, or black shows if it cannot be loaded.
+        Background::Wallpaper { .. } => (Vec::new(), 0.0),
         Background::LinearGradient { stops, angle_deg } => {
             let mut s: Vec<_> = stops.iter().map(|s| (s.color, s.position.clamp(0.0, 1.0))).collect();
             s.sort_by(|a, b| a.1.total_cmp(&b.1));

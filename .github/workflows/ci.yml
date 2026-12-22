@@ -94,7 +94,7 @@ jobs:
       - run: cargo doc --workspace --exclude br-desktop --no-deps --locked
 
   frontend:
-    name: frontend (tsc, eslint, build)
+    name: frontend (tsc, eslint, vitest, build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -111,6 +111,8 @@ jobs:
         run: pnpm typecheck
       - name: Lint
         run: pnpm lint
+      - name: Unit tests
+        run: pnpm test
       - name: Build
         run: pnpm build
 

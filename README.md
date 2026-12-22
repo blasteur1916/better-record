@@ -24,7 +24,9 @@ Status: early development (Phase 1, Windows first). Nothing is usable yet.
 | `crates/br-render` | WGSL compositor shared by preview and export |
 | `crates/br-engine` | Recording, playback and export orchestration |
 | `crates/br-cli` | `br`, a headless CLI used by integration tests |
+| `apps/desktop` | Desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
 | `assets/windows` | Application manifest shared by Windows executables (DPI, long paths) |
+| `tools/wallpapers` | Generator of the built-in wallpapers |
 | `docs/adr` | Architecture decision records |
 | `spikes` | Throwaway experiments, outside the workspace |
 
@@ -38,6 +40,14 @@ cargo build --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny check          # cargo install cargo-deny --locked
+```
+
+The desktop app (Windows only for now) also needs Node 25 and pnpm:
+
+```sh
+pnpm --dir apps/desktop install
+pnpm --dir apps/desktop tauri dev
+pnpm --dir apps/desktop check   # types, lint, unit tests
 ```
 
 Every third-party version is pinned in the root `Cargo.toml`

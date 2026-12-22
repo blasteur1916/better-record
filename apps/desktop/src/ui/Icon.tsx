@@ -1,62 +1,174 @@
-import type { SVGProps } from "react";
+import type { ReactNode } from "react";
 
-/**
- * Line icons drawn for this app on a 16 px grid, 1.5 px strokes. Decorative
- * by default (`aria-hidden`); label the control that holds them instead.
- */
-const paths = {
+/** A closed rounded rectangle, to combine with others in one even-odd path. */
+const box = (x: number, y: number, w: number, h: number, r: number) =>
+  `M${x} ${y + r}a${r} ${r} 0 0 1 ${r} ${-r}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}z`;
+const disc = (x: number, y: number, r: number) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
+
+/** A solid shape; the parts after the first are cut out of it. */
+const solid = (...parts: string[]) => <path d={parts.join("")} />;
+/** A thick rounded line. */
+const line = (d: string, width = 3.4) => <path d={d} fill="none" stroke="currentColor" strokeWidth={width} />;
+/** A solid shape whose corners are rounded by its own outline. */
+const soft = (d: string, width: number) => <path d={d} stroke="currentColor" strokeWidth={width} />;
+
+const teeth = Array.from({ length: 8 }, (_, i) => {
+  const a = (i * Math.PI) / 4;
+  const at = (r: number) => `${(12 + r * Math.cos(a)).toFixed(2)} ${(12 + r * Math.sin(a)).toFixed(2)}`;
+  return `M${at(7)}L${at(8.7)}`;
+}).join("");
+
+const skip = (
+  <>
+    {soft("M5.8 7.6v8.8L12.6 12z", 3.6)}
+    {solid(box(16.6, 4.8, 3.8, 14.4, 1.9))}
+  </>
+);
+const lens = (
+  <>
+    <circle cx="10.5" cy="10.5" r="6.6" fill="none" stroke="currentColor" strokeWidth="3.4" />
+    {line("M15.9 15.9l4.1 4.1", 3.8)}
+  </>
+);
+
+/** Drawn for this app on a 24 px grid: heavy, solid, rounded. */
+const glyphs = {
+  home: solid(
+    "M9.8 3.05a3.5 3.5 0 0 1 4.4 0l5 4.05a3.8 3.8 0 0 1 1.4 2.95v7.05a3.9 3.9 0 0 1-3.9 3.9H7.3a3.9 3.9 0 0 1-3.9-3.9v-7.05A3.8 3.8 0 0 1 4.8 7.1z",
+    box(8.1, 15.3, 7.8, 1.9, 0.95),
+  ),
+  settings: (
+    <>
+      <circle cx="12" cy="12" r="5.7" fill="none" stroke="currentColor" strokeWidth="5" />
+      {line(teeth, 4.4)}
+    </>
+  ),
   display: (
     <>
-      <rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.25" />
-      <path d="M5.5 13.25h5M8 11.25v2" />
+      {solid(box(1.8, 2.8, 20.4, 14.6, 4.2))}
+      {solid(box(7, 18.8, 10, 2.8, 1.4))}
     </>
   ),
-  window: (
+  window: solid(box(2, 3, 20, 18, 5), box(5.8, 6.7, 6.4, 2.3, 1.15)),
+  folder: solid(
+    "M2 7.6A4.1 4.1 0 0 1 6.1 3.5h2.7c1 0 2 .4 2.7 1.1l.8.8c.4.4.9.6 1.4.6h4.2A4.1 4.1 0 0 1 22 10.1v6.3a4.1 4.1 0 0 1-4.1 4.1H6.1A4.1 4.1 0 0 1 2 16.4z",
+    box(5.6, 9.6, 12.8, 1.9, 0.95),
+  ),
+  refresh: line("M18.6 14.4a7 7 0 1 1-1.4-7.2l1.9 1.9M19.4 4.2v5h-5", 3.2),
+  play: soft("M8.2 6.2v11.6L17.8 12z", 5),
+  pause: solid(box(4.6, 3.6, 5.8, 16.8, 2.3), box(13.6, 3.6, 5.8, 16.8, 2.3)),
+  previous: <g transform="matrix(-1 0 0 1 24 0)">{skip}</g>,
+  next: skip,
+  record: (
     <>
-      <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.25" />
-      <path d="M1.75 5.75h12.5" />
+      <circle cx="12" cy="12" r="8.7" fill="none" stroke="currentColor" strokeWidth="3" />
+      <circle cx="12" cy="12" r="4.7" />
     </>
   ),
-  folder: <path d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.5h5.5c.69 0 1.25.56 1.25 1.25v6c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25z" />,
-  refresh: <path d="M13.25 8a5.25 5.25 0 1 1-1.54-3.71M13.25 2.75v2.5h-2.5" />,
-  play: <path d="M4.75 3.1v9.8a.5.5 0 0 0 .76.43l7.84-4.9a.5.5 0 0 0 0-.86L5.51 2.67a.5.5 0 0 0-.76.43z" fill="currentColor" />,
-  pause: (
+  stop: solid(box(4, 4, 16, 16, 4.8)),
+  close: line("M6.4 6.4l11.2 11.2M17.6 6.4L6.4 17.6", 3.6),
+  minimize: line("M5.5 12h13", 3.4),
+  maximize: line(box(5.4, 5.4, 13.2, 13.2, 3.6), 3.2),
+  scene: solid(
+    box(2, 3, 20, 18, 5.2),
+    disc(8, 8.8, 2),
+    "M5.6 16.3l2.9-2.9a1.4 1.4 0 0 1 2 0l1.4 1.4 3-3.4a1.4 1.4 0 0 1 2.1 0l1.7 1.9v2.1a1.7 1.7 0 0 1-1.7 1.7H6.2a.75.75 0 0 1-.6-.8z",
+  ),
+  auto: line("M4 8.6V7.4A3.4 3.4 0 0 1 7.4 4h1.2M15.4 4h1.2A3.4 3.4 0 0 1 20 7.4v1.2M20 15.4v1.2a3.4 3.4 0 0 1-3.4 3.4h-1.2M8.6 20H7.4A3.4 3.4 0 0 1 4 16.6v-1.2", 3.4),
+  wide: solid(box(1.6, 5.4, 20.8, 13.2, 4)),
+  square: solid(box(3.6, 3.6, 16.8, 16.8, 4.6)),
+  tall: solid(box(6, 1.8, 12, 20.4, 4)),
+  search: lens,
+  zoomOut: (
     <>
-      <rect x="4" y="3" width="2.5" height="10" rx="0.5" fill="currentColor" stroke="none" />
-      <rect x="9.5" y="3" width="2.5" height="10" rx="0.5" fill="currentColor" stroke="none" />
+      {lens}
+      {line("M8.7 10.5h3.6", 2.4)}
     </>
   ),
-  record: <circle cx="8" cy="8" r="4.25" fill="currentColor" stroke="none" />,
-  stop: <rect x="4" y="4" width="8" height="8" rx="1.25" fill="currentColor" stroke="none" />,
-  close: <path d="M4 4l8 8M12 4l-8 8" />,
-  alert: (
+  info: solid(disc(12, 12, 10), disc(12, 7.5, 1.7), box(10.5, 10.6, 3, 7.4, 1.5)),
+  click: soft("M6 5.6l12.8 4.9-5.4 2.5-2.5 5.4z", 4),
+  events: solid(
+    disc(4.6, 5.6, 2.2),
+    box(9, 3.9, 13, 3.4, 1.7),
+    disc(4.6, 12, 2.2),
+    box(9, 10.3, 13, 3.4, 1.7),
+    disc(4.6, 18.4, 2.2),
+    box(9, 16.7, 8.6, 3.4, 1.7),
+  ),
+  keyboard: solid(
+    box(1.2, 4.4, 21.6, 15.2, 4.6),
+    box(5, 8, 2.6, 2.6, 0.9),
+    box(8.8, 8, 2.6, 2.6, 0.9),
+    box(12.6, 8, 2.6, 2.6, 0.9),
+    box(16.4, 8, 2.6, 2.6, 0.9),
+    box(7, 13.2, 10, 2.6, 1.3),
+  ),
+  alert: solid(
+    "M8.9 3.9a3.6 3.6 0 0 1 6.2 0l6.8 11.8a3.6 3.6 0 0 1-3.1 5.4H5.2a3.6 3.6 0 0 1-3.1-5.4z",
+    box(10.6, 7.6, 2.8, 6.4, 1.4),
+    disc(12, 16.9, 1.6),
+  ),
+  rename: (
+    <g transform="rotate(45 12 12)">
+      {solid(box(8, 0.6, 8, 4.6, 2.1))}
+      {soft("M9.3 8.1h5.4v8.5L12 20.7l-2.7-4.1z", 2.6)}
+    </g>
+  ),
+  trash: (
     <>
-      <path d="M8 1.75 14.5 13.5h-13z" />
-      <path d="M8 6.25v3.25M8 11.5v.01" />
+      {solid(box(7.8, 1.6, 8.4, 5, 2.2))}
+      {solid(box(2.6, 4.2, 18.8, 3.6, 1.8))}
+      {solid("M4.6 9.3h14.8l-.8 9.3a3.9 3.9 0 0 1-3.9 3.6H9.3a3.9 3.9 0 0 1-3.9-3.6z", box(8.6, 12, 2.2, 6.6, 1.1), box(13.2, 12, 2.2, 6.6, 1.1))}
     </>
   ),
-} as const;
+  check: line("M5.4 12.6l4.4 4.4 8.8-9.8", 4),
+  select: solid(
+    box(2.6, 2.6, 18.8, 18.8, 5.4),
+    "M6.77 13.16L10.73 17l6.66-7.29a1.2 1.2 0 0 0-1.78-1.62L10.67 13.6 8.43 11.44a1.2 1.2 0 0 0-1.66 1.72z",
+  ),
+  calendar: (
+    <>
+      {solid(box(2.6, 3.8, 18.8, 17.6, 5), box(6, 9, 12, 2.3, 1.15))}
+      {solid(box(6.4, 1.4, 3.2, 5, 1.6), box(14.4, 1.4, 3.2, 5, 1.6))}
+    </>
+  ),
+  name: line("M5 19.2L12 4.8l7 14.4M8 14.6h8", 3.6),
+  timer: (
+    <>
+      {solid(disc(12, 13.4, 9), box(10.6, 8.4, 2.8, 6.4, 1.4))}
+      {solid(box(8.6, 0.9, 6.8, 3, 1.5))}
+    </>
+  ),
+  chevronDown: line("M5.8 9l6.2 6.2L18.2 9", 4),
+  arrowDown: line("M12 4.6v14.6M5.6 13l6.4 6.4 6.4-6.4", 3.6),
+  sparkle: (
+    <>
+      {soft("M10 3.8c.9 4.4 2.8 6.3 7.2 7.2-4.4.9-6.3 2.8-7.2 7.2-.9-4.4-2.8-6.3-7.2-7.2 4.4-.9 6.3-2.8 7.2-7.2z", 2.4)}
+      {soft("M18.8 16c.35 1.7 1.1 2.45 2.8 2.8-1.7.35-2.45 1.1-2.8 2.8-.35-1.7-1.1-2.45-2.8-2.8 1.7-.35 2.45-1.1 2.8-2.8z", 1.4)}
+    </>
+  ),
+} as const satisfies Record<string, ReactNode>;
 
-export type IconName = keyof typeof paths;
+export type IconName = keyof typeof glyphs;
 
-type Props = { name: IconName; size?: number } & Omit<SVGProps<SVGSVGElement>, "children">;
+type Props = { name: IconName; size?: number; className?: string };
 
-export function Icon({ name, size = 16, ...rest }: Props) {
+/** Decorative (`aria-hidden`): label the control that holds it instead. */
+export function Icon({ name, size = 20, className }: Props) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      fillRule="evenodd"
       strokeLinecap="round"
       strokeLinejoin="round"
+      className={className}
       aria-hidden="true"
       focusable="false"
-      {...rest}
     >
-      {paths[name]}
+      {glyphs[name]}
     </svg>
   );
 }

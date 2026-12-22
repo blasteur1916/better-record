@@ -25,7 +25,7 @@ export function IconButton({ icon, label, size = "md", className, type = "button
       )}
       {...rest}
     >
-      <Icon name={icon} size={size === "lg" ? 18 : 16} />
+      <Icon name={icon} size={size === "sm" ? 16 : size === "md" ? 21 : 25} />
     </button>
   );
 }

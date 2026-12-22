@@ -12,6 +12,7 @@
 //! a ~60 ms hitch after restoring the window on hybrid laptops.
 
 use std::num::NonZeroIsize;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -19,11 +20,13 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use br_core::{ErrorCode, MediaTime, PhysicalSize};
+use br_engine::lock::BundleLock;
 use br_engine::playback::{OUTPUT_FORMAT, VideoPlayback};
 use br_gpu::{AdapterRequest, GpuContext, wgpu};
+use br_project::schema::Edit;
 use br_render::compositor::Region;
 use br_render::cursor::CursorTrack;
-use br_render::cursors::{CursorArt, CursorSet, cursor_at};
+use br_render::cursors::{CursorSet, cursor_at};
 use br_render::layout::Layout;
 use br_render::mapping::CaptureMapping;
 use br_render::{Compositor, Scene};
@@ -31,7 +34,7 @@ use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, Wi
 use tauri::AppHandle;
 use tauri_specta::Event;
 
-use crate::dto::{PlayerState, PreviewFault, ProjectInfo, ms};
+use crate::dto::{Appearance, PlayerState, PreviewFault, ProjectInfo, ms};
 use crate::error::AppError;
 use crate::project::LoadedProject;
 
@@ -39,6 +42,8 @@ use crate::project::LoadedProject;
 const ALLOC_GRANULARITY: u32 = 256;
 /// How long opening a project may take before the command gives up waiting.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the open project may take to close.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Player state events while playing.
 const STATE_PERIOD: Duration = Duration::from_millis(66);
 /// The app background (#0A0A0A) in linear light, around the canvas.
@@ -51,13 +56,13 @@ const CLEAR: wgpu::Color = wgpu::Color {
 
 /// What the UI thread wants on screen. Sizes are physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Target {
-    pub width: u32,
-    pub height: u32,
-    pub scale: f64,
-    pub visible: bool,
+pub(super) struct Target {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) scale: f64,
+    pub(super) visible: bool,
     /// `HMONITOR` of the window: a change re-sizes the swapchain.
-    pub monitor: isize,
+    pub(super) monitor: isize,
 }
 
 impl Target {
@@ -76,6 +81,13 @@ impl Target {
 
 type OpenReply = SyncSender<Result<ProjectInfo, AppError>>;
 
+/// The open bundle and its edit, as last changed from the UI.
+struct Document {
+    root: PathBuf,
+    edit: Arc<Edit>,
+    video: PhysicalSize,
+}
+
 struct State {
     target: Target,
     /// Bumped whenever `target` changes.
@@ -86,6 +98,7 @@ struct State {
     open: Option<(LoadedProject, OpenReply)>,
     close: bool,
     loaded: bool,
+    document: Option<Document>,
     playing: bool,
     /// The position while paused; while playing, the position at `anchor`.
     position: MediaTime,
@@ -119,9 +132,19 @@ impl State {
     }
 }
 
+/// The preview's state shared between the UI thread and the render thread:
+/// the target to draw into, and the player.
 pub struct Shared {
     state: Mutex<State>,
     changed: Condvar,
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shared")
+            .field("player", &self.state())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Shared {
@@ -137,7 +160,7 @@ impl Shared {
     }
 
     /// Publishes a new target and returns its generation.
-    pub fn request(&self, target: Target) -> u64 {
+    pub(super) fn request(&self, target: Target) -> u64 {
         self.update(|s| {
             if s.target != target {
                 s.target = target;
@@ -150,7 +173,7 @@ impl Shared {
     /// Blocks until `generation` has been presented, the deadline passes or
     /// the renderer shuts down. `idle` runs between short waits so that the
     /// caller can service cross-thread sent messages.
-    pub fn wait_presented(&self, generation: u64, timeout: Duration, mut idle: impl FnMut()) {
+    pub(super) fn wait_presented(&self, generation: u64, timeout: Duration, mut idle: impl FnMut()) {
         const SLICE: Duration = Duration::from_millis(2);
         let deadline = Instant::now() + timeout;
         loop {
@@ -192,6 +215,43 @@ impl Shared {
 
     pub fn close(&self) {
         self.update(|s| s.close = true);
+    }
+
+    /// Closes the open project, if any, and waits until its bundle is
+    /// released (its lock, its files).
+    pub fn close_and_wait(&self) -> Result<(), AppError> {
+        self.close();
+        let (s, timeout) = self
+            .changed
+            .wait_timeout_while(self.lock(), CLOSE_TIMEOUT, |s| (s.close || s.loaded) && !s.shutdown)
+            .unwrap_or_else(PoisonError::into_inner);
+        drop(s);
+        if timeout.timed_out() {
+            return Err(AppError::internal("the open project did not close in time"));
+        }
+        Ok(())
+    }
+
+    /// Changes the open project's scene; returns what to save.
+    pub fn set_appearance(&self, appearance: &Appearance) -> Result<(PathBuf, Edit), AppError> {
+        self.update(|s| {
+            let document = s.document.as_mut().ok_or_else(no_project)?;
+            let mut changed = Edit::clone(&document.edit);
+            appearance.apply(&mut changed, document.video)?;
+            document.edit = Arc::new(changed.clone());
+            let root = document.root.clone();
+            s.changed();
+            Ok((root, changed))
+        })
+    }
+
+    /// The open bundle.
+    pub fn open_root(&self) -> Result<PathBuf, AppError> {
+        self.lock()
+            .document
+            .as_ref()
+            .map(|d| d.root.clone())
+            .ok_or_else(no_project)
     }
 
     pub fn play(&self) {
@@ -243,26 +303,30 @@ impl Shared {
     }
 }
 
+fn no_project() -> AppError {
+    AppError::new(ErrorCode::SourceNotFound, "no project is open")
+}
+
 /// The child window, moved onto the render thread.
 #[derive(Clone, Copy)]
-pub struct SurfaceHandle(NonZeroIsize);
+pub(super) struct SurfaceHandle(NonZeroIsize);
 
 impl SurfaceHandle {
     /// # Safety
     /// `hwnd` must be a valid window that outlives the renderer using it.
-    pub unsafe fn new(hwnd: NonZeroIsize) -> Self {
+    pub(super) unsafe fn new(hwnd: NonZeroIsize) -> Self {
         Self(hwnd)
     }
 }
 
-pub struct Renderer {
+pub(super) struct Renderer {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
     exited: Arc<AtomicBool>,
 }
 
 impl Renderer {
-    pub fn spawn(handle: SurfaceHandle, app: AppHandle) -> Result<Self, AppError> {
+    pub(super) fn spawn(handle: SurfaceHandle, app: AppHandle) -> Result<Self, AppError> {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 target: Target::HIDDEN,
@@ -272,6 +336,7 @@ impl Renderer {
                 open: None,
                 close: false,
                 loaded: false,
+                document: None,
                 playing: false,
                 position: MediaTime::ZERO,
                 anchor: None,
@@ -298,13 +363,13 @@ impl Renderer {
         })
     }
 
-    pub fn shared(&self) -> &Arc<Shared> {
+    pub(super) fn shared(&self) -> &Arc<Shared> {
         &self.shared
     }
 
     /// Stops the render thread; `idle` is pumped while waiting. A thread that
     /// does not exit within `timeout` is detached rather than joined.
-    pub fn shutdown(mut self, timeout: Duration, mut idle: impl FnMut()) {
+    pub(super) fn shutdown(mut self, timeout: Duration, mut idle: impl FnMut()) {
         self.shared.begin_shutdown();
         let deadline = Instant::now() + timeout;
         while !self.exited.load(Ordering::Acquire) {
@@ -339,9 +404,8 @@ struct Preview {
     track: CursorTrack,
     mapping: CaptureMapping,
     cursors: CursorSet,
-    project: LoadedProject,
-    /// Width and height of the canvas's aspect ratio.
-    aspect: (u32, u32),
+    /// Keeps other processes out of the bundle while it is open.
+    _lock: BundleLock,
 }
 
 impl Preview {
@@ -352,24 +416,30 @@ impl Preview {
             .ok_or_else(|| AppError::internal("the video has no size"))?;
         let last_frame = playback.frame_times().last().copied().unwrap_or(MediaTime::ZERO);
         let duration = project.duration.max(last_frame);
-        let canvas = &project.edit.canvas;
-        let aspect = canvas.aspect.ratio().unwrap_or((size.width.max(1), size.height.max(1)));
+        let mapping = CaptureMapping::new(project.initial_geometry, &project.geometry, size);
         let info = ProjectInfo {
             path: project.root.display().to_string(),
             title: project.title.clone(),
+            created_at: project.created_at.clone(),
+            source: project.source.clone(),
+            source_kind: project.source_kind,
             duration_ms: ms(duration),
             width: size.width,
             height: size.height,
+            fps: project.fps,
             recovered: project.recovered,
             hardware_decoding: playback.hardware_decoding().unwrap_or(false),
+            events: crate::events::timeline(&project.events, |e| {
+                mapping.to_video(e.time, f64::from(e.x), f64::from(e.y)).inside
+            }),
+            appearance: Appearance::of(&project.edit),
         };
         let preview = Self {
             track: CursorTrack::new(&project.events),
-            mapping: CaptureMapping::new(project.initial_geometry, &project.geometry, size),
-            cursors: CursorSet::load(&project.cursors, &project.root, CursorArt::Substitute),
+            mapping,
+            cursors: CursorSet::load(&project.cursors, &project.root),
             playback,
-            project,
-            aspect,
+            _lock: project.lock,
         };
         Ok((preview, info, duration))
     }
@@ -553,7 +623,7 @@ impl RenderThread {
 
     fn run(mut self, shared: &Shared) {
         loop {
-            let (open, close, target, generation, changes, time) = {
+            let (open, close, target, generation, changes, time, edit) = {
                 let drawn = self.drawn;
                 let s = shared.lock();
                 let s = shared
@@ -584,6 +654,7 @@ impl RenderThread {
                     s.generation,
                     s.player_changes,
                     s.time().min(s.duration),
+                    s.document.as_ref().map(|d| Arc::clone(&d.edit)),
                 )
             };
 
@@ -597,13 +668,13 @@ impl RenderThread {
                 }
                 continue;
             }
-            if self.preview.is_none() || !target.drawable() {
+            let Some(edit) = edit.filter(|_| self.preview.is_some() && target.drawable()) else {
                 self.drawn = (generation, changes);
                 shared.mark_presented(generation);
                 continue;
-            }
+            };
 
-            let drawn = match self.draw(&target, time) {
+            let drawn = match self.draw(&target, time, &edit) {
                 Ok(d) => {
                     self.fault_reported = false;
                     d
@@ -633,11 +704,18 @@ impl RenderThread {
     fn open(&mut self, shared: &Shared, project: LoadedProject) -> Result<ProjectInfo, AppError> {
         // The previous project goes first: its lock, its decoder.
         self.close(shared);
+        let (root, edit) = (project.root.clone(), Arc::new(project.edit.clone()));
         let (preview, info, duration) = Preview::open(project)?;
+        let document = Document {
+            root,
+            edit,
+            video: PhysicalSize::new(info.width, info.height),
+        };
         self.preview = Some(preview);
         self.drawn = (u64::MAX, u64::MAX);
         shared.update(|s| {
             s.loaded = true;
+            s.document = Some(document);
             s.playing = false;
             s.anchor = None;
             s.position = MediaTime::ZERO;
@@ -654,6 +732,7 @@ impl RenderThread {
         }
         shared.update(|s| {
             s.loaded = false;
+            s.document = None;
             s.playing = false;
             s.anchor = None;
             s.position = MediaTime::ZERO;
@@ -683,7 +762,7 @@ impl RenderThread {
         }
     }
 
-    fn draw(&mut self, target: &Target, time: MediaTime) -> Result<Drawn, AppError> {
+    fn draw(&mut self, target: &Target, time: MediaTime, edit: &Edit) -> Result<Drawn, AppError> {
         // A lost device must be fully released before the playback rebuilds
         // on the same adapter (one D3D12 device per adapter and process).
         if self.surface.as_ref().is_some_and(|s| s.gpu.is_lost()) {
@@ -728,13 +807,16 @@ impl RenderThread {
             }
         };
 
-        let region = canvas_region(visible, preview.aspect);
         let video_size = preview
             .playback
             .size()
             .ok_or_else(|| AppError::internal("the video has no size"))?;
+        let aspect = edit.canvas.aspect.ratio();
+        let region = canvas_region(
+            visible,
+            aspect.unwrap_or((video_size.width.max(1), video_size.height.max(1))),
+        );
         let canvas = PhysicalSize::new(region.width, region.height);
-        let edit = &preview.project.edit;
         let layout = Layout::new(canvas, video_size, &edit.canvas.frame);
         let cursor = cursor_at(
             time,
@@ -742,7 +824,7 @@ impl RenderThread {
             &preview.mapping,
             &layout,
             &mut preview.cursors,
-            edit.cursor.scale,
+            &edit.cursor,
         );
         let scene = Scene {
             layout,

@@ -21,11 +21,11 @@ use br_gpu::{AdapterRequest, GpuContext, wgpu};
 use br_project::BundlePath;
 use br_project::color::Color;
 use br_project::input_log::{Buttons, InputEvent, InputKind, Modifiers};
-use br_project::schema::{Background, CaptureGeometry, Frame, GradientStop, Shadow};
+use br_project::schema::{Background, CaptureGeometry, CursorPack, CursorStyle, Frame, GradientStop, Shadow};
 use br_project::tracks::{CursorIndex, CursorKind, CursorShape, GeometryChange, GeometryTrack};
 use br_render::compositor::Region;
 use br_render::cursor::CursorTrack;
-use br_render::cursors::{CursorArt, CursorSet, cursor_at};
+use br_render::cursors::{CursorSet, cursor_at};
 use br_render::layout::Layout;
 use br_render::mapping::CaptureMapping;
 use br_render::{Compositor, CursorDraw, Scene};
@@ -214,7 +214,16 @@ fn dot_cursor(root: &Path, size: u32, scale: f64, kind: CursorKind) -> CursorSet
             scale: ScaleFactor::new(scale).unwrap(),
         }],
     };
-    CursorSet::load(&index, root, CursorArt::Captured)
+    CursorSet::load(&index, root)
+}
+
+/// Cursors at their own size.
+fn natural(pack: CursorPack) -> CursorStyle {
+    CursorStyle {
+        pack,
+        scale: 1.0,
+        ..CursorStyle::default()
+    }
 }
 
 fn pointer(time: MediaTime, x: f32, y: f32) -> Vec<InputEvent> {
@@ -371,7 +380,15 @@ fn the_cursor_hotspot_lands_within_one_physical_pixel() {
             CursorKind::Custom,
         );
         let track = CursorTrack::new(&pointer(MediaTime::ZERO, case.at.0, case.at.1));
-        let cursor = cursor_at(case.time, &track, &mapping, &layout, &mut set, 1.0).expect(case.name);
+        let cursor = cursor_at(
+            case.time,
+            &track,
+            &mapping,
+            &layout,
+            &mut set,
+            &natural(CursorPack::System),
+        )
+        .expect(case.name);
         let video = solid_video(&gpu, encoded, [0, 0, 0]);
         let scene = Scene {
             layout,
@@ -416,7 +433,7 @@ fn vector_cursors_replace_standard_shapes_at_their_hotspot() {
                 scale: ScaleFactor::new(scale).unwrap(),
             }],
         };
-        let mut set = CursorSet::load(&index, tmp.path(), CursorArt::Substitute);
+        let mut set = CursorSet::load(&index, tmp.path());
         let size = PhysicalSize::new(320, 200);
         let layout = Layout::new(size, size, &plain_frame());
         let mapping = CaptureMapping::new(
@@ -428,9 +445,17 @@ fn vector_cursors_replace_standard_shapes_at_their_hotspot() {
             size,
         );
         let track = CursorTrack::new(&pointer(MediaTime::ZERO, 100.0, 60.0));
-        let cursor = cursor_at(ms(1), &track, &mapping, &layout, &mut set, 1.0).unwrap();
-        // Drawn at 32 x scale pixels, from our vector art.
-        assert_eq!(cursor.image.width, (32.0 * scale) as u32);
+        let cursor = cursor_at(
+            ms(1),
+            &track,
+            &mapping,
+            &layout,
+            &mut set,
+            &natural(CursorPack::Graphite),
+        )
+        .unwrap();
+        // Drawn at 32 x scale pixels, from our vector art, plus its margin.
+        assert_eq!(cursor.image.width, (40.0 * scale) as u32);
         let video = solid_video(&gpu, size, [90, 90, 90]);
         let scene = Scene {
             layout,
@@ -440,16 +465,21 @@ fn vector_cursors_replace_standard_shapes_at_their_hotspot() {
         };
         let rgba = render(&gpu, &mut compositor, &scene);
         let grey = pixel(&rgba, size, 10, 10);
+        let shaded = |x, y| {
+            let p = pixel(&rgba, size, x, y);
+            p[0] <= grey[0] && grey[0] - p[0] < 25
+        };
         // The hotspot pixel is the arrow's tip: covered (outline), while the
-        // pixels up and left of it, beyond the outline, are untouched.
+        // pixels up and left of it, beyond the white outline, have at most a
+        // little of its shadow.
         assert_ne!(
             pixel(&rgba, size, 100, 60),
             grey,
             "scale {scale}: tip not at the hotspot"
         );
-        assert_eq!(pixel(&rgba, size, 97, 57), grey, "scale {scale}");
-        assert_eq!(pixel(&rgba, size, 100, 56), grey, "scale {scale}");
-        assert_eq!(pixel(&rgba, size, 96, 60), grey, "scale {scale}");
+        assert!(shaded(97, 57), "scale {scale}");
+        assert!(shaded(100, 56), "scale {scale}");
+        assert!(shaded(96, 60), "scale {scale}");
         // Body of the arrow, black, below and right of the tip.
         let body = pixel(&rgba, size, 100 + (3.0 * scale) as u32, 60 + (10.0 * scale) as u32);
         assert!(body.iter().all(|&c| c < 20), "scale {scale}: body {body:?}");
@@ -663,4 +693,44 @@ fn a_canvas_drawn_into_part_of_a_larger_target() {
     assert_eq!(pixel(&rgba, target, 50 + 11, 40 + 20), [0, 0, 0]);
     assert_eq!(pixel(&rgba, target, 50 + 199, 40 + 99), [0, 0, 0]);
     assert_eq!(pixel(&rgba, target, 50 + 200, 40 + 99), [64, 64, 64]);
+}
+
+#[test]
+fn a_wallpaper_covers_the_canvas() {
+    let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(gpu) = gpu() else { return };
+    let mut compositor = Compositor::new(gpu.device(), TARGET).unwrap();
+    let tiny = PhysicalSize::new(2, 2);
+    let video = solid_video(&gpu, tiny, [255, 0, 0]);
+    let frame = Frame {
+        padding: 0.49,
+        ..plain_frame()
+    };
+    let mut draw = |canvas, name: &str| {
+        let background = Background::Wallpaper { name: name.into() };
+        let scene = Scene {
+            layout: Layout::new(canvas, tiny, &frame),
+            background: &background,
+            video: &video,
+            cursor: None,
+        };
+        render(&gpu, &mut compositor, &scene)
+    };
+
+    let wide = PhysicalSize::new(640, 360);
+    let picture = draw(wide, "coast");
+    // Pale sky at the top, deep blue at the bottom.
+    let (top, bottom) = (pixel(&picture, wide, 320, 4), pixel(&picture, wide, 320, 355));
+    assert!(top.iter().all(|&c| c > 180), "top {top:?}");
+    assert!(bottom[2] > bottom[0] + 60, "bottom {bottom:?}");
+
+    // On a square canvas of the same height, the middle of the same picture.
+    let square = PhysicalSize::new(360, 360);
+    let middle = draw(square, "coast");
+    for (x, y) in [(5, 20), (100, 300), (354, 200)] {
+        let (a, b) = (pixel(&middle, square, x, y), pixel(&picture, wide, x + 140, y));
+        assert!((0..3).all(|c| a[c].abs_diff(b[c]) <= 3), "({x}, {y}): {a:?} and {b:?}");
+    }
+
+    assert_eq!(pixel(&draw(wide, "no-such-picture"), wide, 5, 5), [0, 0, 0]);
 }

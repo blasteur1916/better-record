@@ -14,3 +14,4 @@ mod host;
 mod renderer;
 
 pub use host::Viewport;
+pub use renderer::Shared;

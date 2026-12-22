@@ -8,7 +8,8 @@
 //! - [`cursor_art`] and [`cursors`]: vector re-drawings of standard cursors,
 //!   captured bitmaps for the others, premultiplied in linear light.
 //! - [`layout`]: the video on the canvas (padding, corner radius, shadow).
-//! - [`compositor`]: background gradient, analytic shadow, rounded video and
+//! - [`wallpapers`]: the pictures that come with the app.
+//! - [`compositor`]: background, analytic shadow, rounded video and
 //!   cursor, on any sRGB target (off-screen texture or swapchain).
 //!
 //! The video frame comes in as RGBA from the playback pipeline, where NV12
@@ -22,6 +23,7 @@ pub mod cursor_art;
 pub mod cursors;
 pub mod layout;
 pub mod mapping;
+pub mod wallpapers;
 
 use br_core::ErrorCode;
 

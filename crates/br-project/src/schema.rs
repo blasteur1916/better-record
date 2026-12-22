@@ -172,19 +172,7 @@ impl Default for Canvas {
                 height: 1080,
                 fps: 60,
             },
-            background: Background::LinearGradient {
-                stops: vec![
-                    GradientStop {
-                        color: Color::rgb(0x0B, 0x0B, 0x0F),
-                        position: 0.0,
-                    },
-                    GradientStop {
-                        color: Color::rgb(0x1E, 0x2A, 0x44),
-                        position: 1.0,
-                    },
-                ],
-                angle_deg: 135.0,
-            },
+            background: Background::Wallpaper { name: "dusk".into() },
             frame: Frame::default(),
         }
     }
@@ -225,8 +213,18 @@ pub struct OutputFormat {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Background {
-    Solid { color: Color },
-    LinearGradient { stops: Vec<GradientStop>, angle_deg: f64 },
+    Solid {
+        color: Color,
+    },
+    LinearGradient {
+        stops: Vec<GradientStop>,
+        angle_deg: f64,
+    },
+    /// One of the pictures that come with the app (`br_render::wallpapers`),
+    /// covering the canvas. Black in a version that does not have it.
+    Wallpaper {
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -345,6 +343,9 @@ pub enum ZoomOrigin {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CursorStyle {
+    /// How standard shapes are drawn.
+    #[serde(default)]
+    pub pack: CursorPack,
     pub scale: f64,
     /// 0.0 follows the raw path, 1.0 is the smoothest.
     pub smoothing: f64,
@@ -358,6 +359,7 @@ pub struct CursorStyle {
 impl Default for CursorStyle {
     fn default() -> Self {
         Self {
+            pack: CursorPack::default(),
             scale: 1.4,
             smoothing: 0.65,
             hide_when_idle_ms: Some(2_000),
@@ -365,6 +367,51 @@ impl Default for CursorStyle {
             click_effect: ClickEffect::Ring,
         }
     }
+}
+
+/// A set of cursor drawings (`br_render::cursor_art`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorPack {
+    /// Black with a white outline.
+    #[default]
+    Graphite,
+    /// White with a dark outline.
+    Snow,
+    /// Rounded, black.
+    Bubble,
+    /// Rounded, white.
+    Cloud,
+    Iris,
+    Sunset,
+    Ocean,
+    Mint,
+    Candy,
+    Gold,
+    /// Translucent.
+    Glass,
+    /// Dark with a glowing outline.
+    Neon,
+    /// The cursors as they were on screen.
+    System,
+}
+
+impl CursorPack {
+    pub const ALL: [Self; 13] = [
+        Self::Graphite,
+        Self::Snow,
+        Self::Bubble,
+        Self::Cloud,
+        Self::Iris,
+        Self::Sunset,
+        Self::Ocean,
+        Self::Mint,
+        Self::Candy,
+        Self::Gold,
+        Self::Glass,
+        Self::Neon,
+        Self::System,
+    ];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -478,6 +525,14 @@ impl Project {
 
         match &c.background {
             Background::Solid { .. } => {}
+            Background::Wallpaper { name } => v.check(
+                (1..=64).contains(&name.len())
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                "edit.canvas.background",
+                "a wallpaper name is made of a-z, 0-9 and -",
+            ),
             Background::LinearGradient { stops, angle_deg } => {
                 v.check(
                     stops.len() >= 2,

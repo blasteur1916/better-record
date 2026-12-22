@@ -40,6 +40,7 @@ libc = "0.2.192"
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
 tempfile = "3.27.0"
 png = "0.18.1"
+zune-jpeg = "0.5.17"
 
 # App shell (ADR 0001). tauri-specta and specta are pre-releases: exact pins.
 tauri = { version = "2.13.1", features = [] }
