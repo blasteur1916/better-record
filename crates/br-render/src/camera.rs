@@ -16,15 +16,22 @@ use br_project::schema::{SpringParams, Zoom, ZoomTarget};
 
 use crate::cursor::CursorTrack;
 use crate::mapping::CaptureMapping;
+use crate::typing::TypingTrack;
 
 const STEP: i64 = 1_000_000_000 / 120;
 const STEP_S: f64 = 1.0 / 120.0;
 /// How long a zoom takes to arrive: it opens on where the pointer is then,
 /// and follows it only from there.
 pub const ENTRY: MediaTime = MediaTime::from_nanos(800_000_000);
-/// The pointer moves freely in this part of the view before the camera
-/// follows it.
+/// The pointer (or the text caret) moves freely in this part of the view
+/// before the camera follows it.
 const FREE_ZONE: f64 = 0.5;
+/// A zoom on text opens with the caret this far left of the middle (in
+/// fractions of the view), leaving room for what is about to be typed.
+const TEXT_ROOM: f64 = 0.2;
+/// However early the camera leaves for the next line, the caret stays this
+/// close to the middle.
+const TEXT_REACH: f64 = 0.3;
 /// Enlargements below this cannot be seen: the camera is at rest.
 const REST: f64 = 1e-4;
 /// A camera that has not come to rest this long after its last zoom is cut.
@@ -102,22 +109,28 @@ pub struct Camera {
 }
 
 impl Camera {
-    /// The camera of `segment`, whose pointer is `track` seen through
-    /// `mapping`.
-    pub fn new(zooms: &[Zoom], segment: SegmentId, track: &CursorTrack, mapping: &CaptureMapping) -> Self {
+    /// The camera of `segment`. It follows the pointer of `track`, or the text
+    /// of `typing` while there is some, both seen through `mapping`.
+    pub fn new(
+        zooms: &[Zoom],
+        segment: SegmentId,
+        track: &CursorTrack,
+        typing: &TypingTrack,
+        mapping: &CaptureMapping,
+    ) -> Self {
         let mut zooms: Vec<Zoom> = zooms
             .iter()
             .filter(|z| z.segment == segment && z.start < z.end && z.scale > 1.0)
             .copied()
             .collect();
         zooms.sort_by_key(|z| z.start);
-        let pointer = |time| pointer_in_video(track, mapping, time);
+        let watched = |time| watched(track, typing, mapping, time);
         let mut spans: Vec<Span> = Vec::new();
         let mut rest_from = i64::MIN;
         for (i, zoom) in zooms.iter().enumerate() {
             // Otherwise the previous span went on into this zoom.
             if zoom.start.as_nanos() >= rest_from {
-                let span = simulate(&zooms[i..], &pointer);
+                let span = simulate(&zooms[i..], &watched);
                 rest_from = span.start + STEP * i64::try_from(span.views.len()).unwrap_or(i64::MAX / STEP);
                 spans.push(span);
             }
@@ -149,13 +162,28 @@ impl Camera {
     }
 }
 
-/// The pointer in fractions of the video, or `None` outside of it.
-fn pointer_in_video(track: &CursorTrack, mapping: &CaptureMapping, time: MediaTime) -> Option<[f64; 2]> {
-    let p = track.at(time)?;
-    let v = mapping.to_video(time, p.x, p.y);
+/// What the camera looks at.
+#[derive(Debug, Clone, Copy)]
+struct Watched {
+    /// Fractions of the video.
+    at: [f64; 2],
+    text: bool,
+}
+
+/// The text being typed, else the pointer; `None` outside the video.
+fn watched(track: &CursorTrack, typing: &TypingTrack, mapping: &CaptureMapping, time: MediaTime) -> Option<Watched> {
     let size = mapping.encoded_size();
-    v.inside
-        .then(|| [v.x / f64::from(size.width.max(1)), v.y / f64::from(size.height.max(1))])
+    let in_video = |(x, y): (f64, f64), text| {
+        let v = mapping.to_video(time, x, y);
+        v.inside.then(|| Watched {
+            at: [v.x / f64::from(size.width.max(1)), v.y / f64::from(size.height.max(1))],
+            text,
+        })
+    };
+    typing
+        .at(time)
+        .and_then(|caret| in_video(caret, true))
+        .or_else(|| track.at(time).and_then(|p| in_video((p.x, p.y), false)))
 }
 
 /// The focus closest to `focus` for which an enlarged view stays in the video.
@@ -171,19 +199,19 @@ fn frequencies(motion: &SpringParams) -> (f64, f64) {
 
 /// Runs the springs from the start of `zooms[0]` through every zoom that
 /// begins before they are at rest.
-fn simulate(zooms: &[Zoom], pointer: &impl Fn(MediaTime) -> Option<[f64; 2]>) -> Span {
+fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>) -> Span {
     let start = zooms[0].start.as_nanos();
     let mut views = Vec::new();
     let mut scale = Spring::at(1.0);
     let mut pan = [Spring::default(); 2];
     let mut current = 0;
-    let mut focus = opening_focus(&zooms[0], pointer);
+    let mut focus = opening_focus(&zooms[0], watched);
     let mut pan_target = [0.0; 2];
     let mut t = start;
     loop {
         while zooms.get(current + 1).is_some_and(|z| z.start.as_nanos() <= t) {
             current += 1;
-            focus = opening_focus(&zooms[current], pointer);
+            focus = opening_focus(&zooms[current], watched);
         }
         let zoom = &zooms[current];
         let active = t < zoom.end.as_nanos();
@@ -196,12 +224,17 @@ fn simulate(zooms: &[Zoom], pointer: &impl Fn(MediaTime) -> Option<[f64; 2]>) ->
                 let lead = ((2.0 / pan_frequency).min(0.4) * 1e9) as i64;
                 let ahead = t + lead;
                 if ahead >= zoom.start.as_nanos() + ENTRY.as_nanos()
-                    && let Some(p) = pointer(MediaTime::from_nanos(ahead))
+                    && let Some(p) = watched(MediaTime::from_nanos(ahead))
                 {
                     let free = FREE_ZONE * 0.5 / zoom.scale;
-                    for axis in 0..2 {
-                        let followed = focus[axis].clamp(p[axis] - free, p[axis] + free);
-                        focus[axis] = inside(followed, zoom.scale);
+                    for (focus, at) in focus.iter_mut().zip(p.at) {
+                        *focus = inside(focus.clamp(at - free, at + free), zoom.scale);
+                    }
+                    if let Some(now) = watched(MediaTime::from_nanos(t)).filter(|w| w.text) {
+                        let reach = TEXT_REACH / zoom.scale;
+                        for (focus, at) in focus.iter_mut().zip(now.at) {
+                            *focus = inside(focus.clamp(at - reach, at + reach), zoom.scale);
+                        }
                     }
                 }
             }
@@ -233,12 +266,16 @@ fn simulate(zooms: &[Zoom], pointer: &impl Fn(MediaTime) -> Option<[f64; 2]>) ->
     Span { start, views }
 }
 
-fn opening_focus(zoom: &Zoom, pointer: &impl Fn(MediaTime) -> Option<[f64; 2]>) -> [f64; 2] {
+fn opening_focus(zoom: &Zoom, watched: &impl Fn(MediaTime) -> Option<Watched>) -> [f64; 2] {
     let focus = match zoom.target {
         ZoomTarget::Fixed { center } => center,
         ZoomTarget::FollowCursor => {
             let arrival = zoom.start.as_nanos() + ENTRY.as_nanos();
-            pointer(MediaTime::from_nanos(arrival.min(zoom.end.as_nanos()))).unwrap_or([0.5, 0.5])
+            match watched(MediaTime::from_nanos(arrival.min(zoom.end.as_nanos()))) {
+                Some(Watched { at: [x, y], text: true }) => [x + TEXT_ROOM / zoom.scale, y],
+                Some(w) => w.at,
+                None => [0.5, 0.5],
+            }
         }
     };
     focus.map(|f| inside(f, zoom.scale))
@@ -291,6 +328,10 @@ mod tests {
     }
 
     fn camera(zooms: &[Zoom], track: &CursorTrack) -> Camera {
+        camera_with_text(zooms, track, &TypingTrack::default())
+    }
+
+    fn camera_with_text(zooms: &[Zoom], track: &CursorTrack, typing: &TypingTrack) -> Camera {
         let mapping = CaptureMapping::new(
             CaptureGeometry {
                 rect: PhysicalRect::new(0, 0, VIDEO.width, VIDEO.height),
@@ -299,7 +340,7 @@ mod tests {
             &GeometryTrack::default(),
             VIDEO,
         );
-        Camera::new(zooms, SegmentId::from_index(0), track, &mapping)
+        Camera::new(zooms, SegmentId::from_index(0), track, typing, &mapping)
     }
 
     fn layout() -> Layout {
@@ -387,6 +428,55 @@ mod tests {
             let (x, _) = l.with_view(&c.view(ms(t))).video_to_canvas(f64::from(at(t)), 250.0);
             assert!((60.0..1140.0).contains(&x), "{t} ms: pointer at {x}");
         }
+    }
+
+    #[test]
+    fn typed_text_stays_in_view_with_room_for_more() {
+        // Two lines typed from left to right, the pointer resting elsewhere.
+        let place = |t: i64| match t {
+            ..4000 => (100.0 + (t - 1000) as f32 * 0.25, 200.0),
+            _ => (100.0 + (t - 4000) as f32 * 0.25, 230.0),
+        };
+        let events: Vec<_> = (0..50)
+            .map(|i| 1000 + i * 120)
+            .map(|t| InputEvent {
+                time: ms(t),
+                kind: InputKind::Caret,
+                buttons: Buttons::default(),
+                modifiers: Modifiers::default(),
+                cursor_id: 0,
+                x: place(t).0,
+                y: place(t).1,
+                data: 0,
+            })
+            .collect();
+        let pointer = track([(0, 900.0, 450.0)].into_iter());
+        let c = camera_with_text(
+            &[zoom(200, 8000, 2.0, ZoomTarget::FollowCursor)],
+            &pointer,
+            &TypingTrack::new(&events),
+        );
+        let l = layout();
+        // The canvas is 1200 px wide, the picture in it from 120 to 1080.
+        let caret = |t: i64| {
+            let (x, y) = place(t);
+            l.with_view(&c.view(ms(t))).video_to_canvas(f64::from(x), f64::from(y))
+        };
+        assert!(caret(1100).0 < 600.0, "no room to the right: {:?}", caret(1100));
+        for t in 1100..6900 {
+            // The caret has 0.4 s to come back after a new line.
+            if (4000..4400).contains(&t) {
+                continue;
+            }
+            let (x, y) = caret(t);
+            assert!(
+                (120.0..1080.0).contains(&x) && (60.0..540.0).contains(&y),
+                "{t} ms: ({x}, {y})"
+            );
+        }
+        // Once the typing is over, the pointer counts again.
+        let (x, _) = l.with_view(&c.view(ms(7990))).video_to_canvas(900.0, 450.0);
+        assert!(x < 1140.0, "pointer at {x}");
     }
 
     #[test]

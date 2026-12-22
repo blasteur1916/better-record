@@ -1,6 +1,7 @@
 //! The recording's clicks and shortcuts, as the timeline and the events
 //! panel show them.
 
+use br_core::MediaTime;
 use br_project::input_log::{InputEvent, InputKind, Modifiers};
 
 use crate::dto::{TimelineEvent, TimelineEventKind, ms};
@@ -25,6 +26,17 @@ pub fn timeline(events: &[InputEvent], in_picture: impl Fn(&InputEvent) -> bool)
             _ => None,
         })
         .collect()
+}
+
+/// `events` (in time order) with the texts typed in `typing`.
+pub fn with_typing(mut events: Vec<TimelineEvent>, typing: &[(MediaTime, MediaTime)]) -> Vec<TimelineEvent> {
+    events.extend(typing.iter().map(|(start, _)| TimelineEvent {
+        time_ms: ms(*start),
+        kind: TimelineEventKind::Typing,
+        label: "Typing".to_owned(),
+    }));
+    events.sort_by_key(|e| e.time_ms);
+    events
 }
 
 fn button_name(code: i32) -> &'static str {

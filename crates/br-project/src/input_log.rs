@@ -119,6 +119,9 @@ pub enum InputKind {
     Shortcut = 6,
     /// The cursor shape changed to `cursor_id`.
     CursorShape = 7,
+    /// The text caret moved while typing: its centre is `x`, `y`. Sampled a
+    /// few times a second; says nothing of what was typed.
+    Caret = 8,
 }
 
 impl InputKind {
@@ -131,6 +134,7 @@ impl InputKind {
             5 => Self::HorizontalWheel,
             6 => Self::Shortcut,
             7 => Self::CursorShape,
+            8 => Self::Caret,
             _ => return None,
         })
     }

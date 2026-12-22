@@ -5,7 +5,8 @@
 //! a hook whose callback is slow (`LowLevelHooksTimeout`). They therefore only
 //! read QPC, filter, and push a `Copy` event into a preallocated lock-free
 //! ring: no allocation, no lock, no I/O. Key presses that are not shortcuts
-//! are dropped inside the callback and never leave it.
+//! are dropped inside the callback and never leave it: only the fact that some
+//! key was pressed does, as a flag for the caret thread.
 //!
 //! UIPI: hooks of a normal process are not called for input going to an
 //! elevated (Administrator) window. While one has focus, clicks and
@@ -13,7 +14,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 
 use br_core::{PhysicalRect, ScaleFactor};
@@ -53,6 +54,8 @@ pub(crate) enum RawKind {
     Shortcut {
         key: u16,
     },
+    /// The text caret moved (from the caret thread, not from a hook).
+    Caret,
     Cursor {
         handle: usize,
         visible: bool,
@@ -79,6 +82,8 @@ pub(crate) struct RawEvent {
 struct HookState {
     ring: rtrb::Producer<RawEvent>,
     dropped: Arc<AtomicU64>,
+    /// Set when a key that is not a shortcut is pressed.
+    typed: Arc<AtomicBool>,
     modifiers: ModifierState,
     position: (i32, i32),
     /// Key of the shortcut being held, to ignore keyboard auto-repeat.
@@ -205,7 +210,9 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
                     return;
                 }
                 // Only shortcuts leave this callback; typed text is discarded here.
-                if s.held_shortcut != Some(key) && is_shortcut(s.modifiers, key) {
+                if !is_shortcut(s.modifiers, key) {
+                    s.typed.store(true, Ordering::Release);
+                } else if s.held_shortcut != Some(key) {
                     s.held_shortcut = Some(key);
                     s.push(now, RawKind::Shortcut { key });
                 }
@@ -260,6 +267,7 @@ fn poll_cursor() {
 pub(crate) fn run(
     ring: rtrb::Producer<RawEvent>,
     dropped: Arc<AtomicU64>,
+    typed: Arc<AtomicBool>,
     geometry_source: Option<GeometrySource>,
     ready: &SyncSender<Result<u32, String>>,
 ) {
@@ -267,6 +275,7 @@ pub(crate) fn run(
         *cell.borrow_mut() = Some(HookState {
             ring,
             dropped,
+            typed,
             modifiers: ModifierState::default(),
             position: (0, 0),
             held_shortcut: None,

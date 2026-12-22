@@ -1,5 +1,5 @@
 //! Global pointer and shortcut tracking behind the `InputTracker` trait, with cursor
-//! shape capture. Text typing is never recorded.
+//! shape capture. Typed text is never recorded, only where on the screen it goes.
 //!
 //! Only the Windows backend exists so far (the `win` module). It writes a
 //! segment's `input.bin`, `cursors/` and `geometry.json` (see `br-project`).
@@ -77,6 +77,8 @@ pub struct InputStats {
     pub cursor_shapes: u64,
     pub cursor_images: u64,
     pub geometry_changes: u64,
+    /// Places of the text caret while typing.
+    pub caret_moves: u64,
     pub flushes: u64,
 }
 

@@ -31,6 +31,7 @@ use br_render::cursor::CursorTrack;
 use br_render::cursors::{CursorSet, cursor_at};
 use br_render::layout::Layout;
 use br_render::mapping::CaptureMapping;
+use br_render::typing::TypingTrack;
 use br_render::{Compositor, Scene};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
 use tauri::AppHandle;
@@ -431,6 +432,7 @@ impl Drop for Renderer {
 struct Preview {
     playback: VideoPlayback,
     track: CursorTrack,
+    typing: TypingTrack,
     mapping: CaptureMapping,
     cursors: CursorSet,
     segment: SegmentId,
@@ -469,14 +471,18 @@ impl Preview {
             fps: project.fps,
             recovered: project.recovered,
             hardware_decoding: playback.hardware_decoding().unwrap_or(false),
-            events: crate::events::timeline(&project.events, |e| {
-                mapping.to_video(e.time, f64::from(e.x), f64::from(e.y)).inside
-            }),
+            events: crate::events::with_typing(
+                crate::events::timeline(&project.events, |e| {
+                    mapping.to_video(e.time, f64::from(e.x), f64::from(e.y)).inside
+                }),
+                &zooms::typing_in(&project.events, &mapping),
+            ),
             zooms: zooms.blocks(&project.edit),
             appearance: Appearance::of(&project.edit),
         };
         let preview = Self {
             track: CursorTrack::new(&project.events),
+            typing: TypingTrack::new(&project.events),
             mapping,
             cursors: CursorSet::load(&project.cursors, &project.root),
             segment: project.segment,
@@ -491,7 +497,7 @@ impl Preview {
     /// Simulates the camera again if the zooms changed.
     fn follow(&mut self, zooms: &[Zoom]) {
         if self.zooms != zooms {
-            self.camera = Camera::new(zooms, self.segment, &self.track, &self.mapping);
+            self.camera = Camera::new(zooms, self.segment, &self.track, &self.typing, &self.mapping);
             self.zooms = zooms.to_vec();
         }
     }
@@ -642,6 +648,51 @@ fn canvas_region(visible: (u32, u32), aspect: (u32, u32)) -> Region {
     }
 }
 
+/// Evens out the times at which frames are drawn while playing. A frame is
+/// asked for a little earlier or later than the screen shows it, depending on
+/// how long the previous one took; drawn at those times, a steady movement
+/// would shake.
+#[derive(Debug, Default)]
+struct FrameClock {
+    /// The last measured time, and the time drawn for it (ns).
+    last: Option<(i64, i64)>,
+    /// Measured time between frames, averaged over `frames`.
+    period: f64,
+    frames: u32,
+}
+
+impl FrameClock {
+    fn next(&mut self, measured: MediaTime) -> MediaTime {
+        let now = measured.as_nanos();
+        #[expect(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            reason = "differences of a few frames"
+        )]
+        let drawn = match self.last {
+            Some((before, drawn)) if now > before => {
+                let elapsed = (now - before) as f64;
+                let ahead = (now - drawn) as f64 - self.period;
+                if ahead.abs() < self.period / 2.0 {
+                    // Quick to learn the rhythm, then hard to disturb.
+                    self.frames = self.frames.saturating_add(1);
+                    let share = 1.0 / f64::from(self.frames);
+                    self.period += (elapsed - self.period) * share.max(0.02);
+                    drawn + (self.period + ahead * share.max(0.1)) as i64
+                } else {
+                    // A skipped frame, a seek, or the first frames.
+                    self.period = elapsed.clamp(2e6, 50e6);
+                    self.frames = 1;
+                    now
+                }
+            }
+            _ => now,
+        };
+        self.last = Some((now, drawn));
+        MediaTime::from_nanos(drawn)
+    }
+}
+
 enum Drawn {
     Presented,
     /// Nothing reached the screen this time (occluded, outdated, rebuilding).
@@ -658,6 +709,7 @@ struct RenderThread {
     last_state: Option<(Instant, PlayerState)>,
     /// The fault already reported for the current state, to report it once.
     fault_reported: bool,
+    clock: FrameClock,
 }
 
 impl RenderThread {
@@ -670,12 +722,13 @@ impl RenderThread {
             drawn: (u64::MAX, u64::MAX),
             last_state: None,
             fault_reported: false,
+            clock: FrameClock::default(),
         }
     }
 
     fn run(mut self, shared: &Shared) {
         loop {
-            let (open, close, target, generation, changes, time, edit) = {
+            let (open, close, target, generation, changes, time, playing, edit) = {
                 let drawn = self.drawn;
                 let s = shared.lock();
                 let s = shared
@@ -706,6 +759,7 @@ impl RenderThread {
                     s.generation,
                     s.player_changes,
                     s.time().min(s.duration),
+                    s.playing.then_some(s.duration),
                     s.document.as_ref().map(|d| Arc::clone(&d.edit)),
                 )
             };
@@ -726,6 +780,12 @@ impl RenderThread {
                 continue;
             };
 
+            let time = if let Some(end) = playing {
+                self.clock.next(time).min(end)
+            } else {
+                self.clock = FrameClock::default();
+                time
+            };
             let drawn = match self.draw(&target, time, &edit) {
                 Ok(d) => {
                     self.fault_reported = false;
@@ -901,6 +961,27 @@ impl RenderThread {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_times_are_even_and_follow_seeks() {
+        const FRAME: i64 = 16_666_667;
+        let mut clock = FrameClock::default();
+        let mut at = |t: i64| clock.next(MediaTime::from_nanos(t)).as_nanos();
+        let mut last = 0;
+        for i in 0..600 {
+            // Up to 3 ms early or late.
+            let late = [0, 2_000_000, -3_000_000, 1_000_000, 3_000_000][usize::try_from(i % 5).unwrap()];
+            let drawn = at(5_000_000 + i * FRAME + late);
+            assert!((drawn - (5_000_000 + i * FRAME)).abs() < 5_000_000, "frame {i}");
+            if i > 60 {
+                assert!((drawn - last - FRAME).abs() < 1_000_000, "frame {i}: {}", drawn - last);
+            }
+            last = drawn;
+        }
+        // A seek is followed at once, forward and back.
+        assert_eq!(at(60_000_000_000), 60_000_000_000);
+        assert_eq!(at(1_000_000_000), 1_000_000_000);
+    }
 
     #[test]
     fn canvas_is_fitted_and_centred() {

@@ -25,24 +25,26 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use br_core::{MonotonicClock, PhysicalRect, WindowId};
-use br_input::win::InputRecorder;
+use br_input::win::{CaretFinder, InputRecorder};
 use br_input::{GeometrySource, HIDDEN_CURSOR, InputOptions, InputPaths};
 use br_platform::SystemClock;
 use br_project::input_log::{InputKind, InputLog, Modifiers, MouseButton};
 use br_project::tracks::{CursorIndex, CursorKind, GeometryTrack};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSE_EVENT_FLAGS,
     MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK,
-    MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY,
+    MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, SetFocus, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetMessageW,
-    GetSystemMetrics, GetWindowLongPtrW, HCURSOR, IDC_HAND, IDC_IBEAM, LoadCursorW, MSG, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetCursor, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_SETCURSOR,
-    WNDCLASSEXW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_PASSWORD, GWLP_USERDATA, GetCursorPos,
+    GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowThreadProcessId, HCURSOR, IDC_HAND,
+    IDC_IBEAM, LoadCursorW, MSG, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetCursor, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_SETCURSOR,
+    WNDCLASSEXW, WS_CHILD, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 use windows::core::w;
 
@@ -186,6 +188,59 @@ fn mouse(dx: i32, dy: i32, data: i32, flags: MOUSE_EVENT_FLAGS) -> INPUT {
                 dwExtraInfo: 0,
             },
         },
+    }
+}
+
+/// A text field filling `parent`, with the focus. Made and pumped by the
+/// calling thread, whose input is attached to the window's.
+struct TextField {
+    hwnd: HWND,
+}
+
+impl TextField {
+    fn new(parent: &TestWindow, password: bool) -> Self {
+        let style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(if password { ES_PASSWORD as u32 } else { 0 });
+        unsafe {
+            let thread = GetWindowThreadProcessId(parent.handle(), None);
+            AttachThreadInput(GetCurrentThreadId(), thread, true).unwrap();
+            let hwnd = CreateWindowExW(
+                Default::default(),
+                w!("EDIT"),
+                None,
+                style,
+                20,
+                30,
+                400,
+                40,
+                Some(parent.handle()),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            SetFocus(Some(hwnd)).unwrap();
+            Self { hwnd }
+        }
+    }
+
+    fn pump(duration: Duration) {
+        let end = std::time::Instant::now() + duration;
+        while std::time::Instant::now() < end {
+            let mut msg = MSG::default();
+            while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+                unsafe {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl Drop for TextField {
+    fn drop(&mut self) {
+        let _ = unsafe { DestroyWindow(self.hwnd) };
     }
 }
 
@@ -372,6 +427,71 @@ fn records_pointer_clicks_shortcuts_and_never_text() {
     geometry.validate().unwrap();
     assert_eq!(geometry.changes.first().unwrap().rect, b);
     assert_eq!(geometry.changes.last().unwrap().rect, moved);
+}
+
+#[test]
+fn typing_records_where_the_text_goes_and_nothing_else() {
+    let _input = exclusive_input();
+    if !inject_enabled() {
+        eprintln!("skipped: set BR_TEST_INJECT_INPUT=1 to inject real input");
+        return;
+    }
+    for password in [false, true] {
+        let window = TestWindow::open(320, 280, 480, 200);
+        TextField::pump(Duration::from_millis(200));
+        let field = TextField::new(&window, password);
+        let tmp = tempfile::tempdir().unwrap();
+        let (opts, paths) = options(tmp.path(), Some(GeometrySource::Window(window.id())));
+        let recorder = InputRecorder::start(opts).unwrap();
+        for _ in 0..6 {
+            if unsafe { GetForegroundWindow() } != window.handle() {
+                eprintln!("skipped: the test window is not in the foreground");
+                return;
+            }
+            press(&[VK_A]);
+            TextField::pump(Duration::from_millis(150));
+        }
+        TextField::pump(Duration::from_millis(300));
+        let stats = recorder.stop().unwrap();
+        let elsewhere = TestWindow::open(900, 280, 300, 200);
+        let mut finder = CaretFinder::new();
+        let other = finder.find(Some(&GeometrySource::Window(elsewhere.id())));
+        drop(elsewhere);
+        drop(field);
+
+        let log = InputLog::open(&paths.events).unwrap();
+        let carets: Vec<_> = log.events.iter().filter(|e| e.kind == InputKind::Caret).collect();
+        eprintln!("password {password}: {stats:?}, {carets:?}");
+        assert!(!log.events.iter().any(|e| e.kind == InputKind::Shortcut));
+        assert!(carets.iter().all(|e| e.data == 0 && e.modifiers.0 == 0));
+        if password {
+            assert!(carets.is_empty());
+            continue;
+        }
+        assert!(carets.len() >= 3, "{carets:?}");
+        assert!(carets.windows(2).all(|c| c[0].x < c[1].x && c[0].y == c[1].y));
+        let b = window.bounds();
+        assert!(carets.iter().all(|c| {
+            let (x, y) = (c.x as i32 - b.x, c.y as i32 - b.y);
+            (0..b.width as i32).contains(&x) && (0..b.height as i32).contains(&y)
+        }));
+        // The empty window has no text field of its own.
+        assert_eq!(other, None);
+    }
+}
+
+/// Where the caret of the application in use is, for a few seconds: run by
+/// hand to try an application (`--ignored --nocapture caret_probe`).
+#[test]
+#[ignore = "manual"]
+fn caret_probe() {
+    let mut finder = CaretFinder::new();
+    for _ in 0..20 {
+        let t = std::time::Instant::now();
+        let found = finder.find(None);
+        eprintln!("{found:?} in {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+        thread::sleep(Duration::from_millis(250));
+    }
 }
 
 #[test]

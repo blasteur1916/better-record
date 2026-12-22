@@ -4,8 +4,10 @@
 //! hook thread (hooks + cursor poll) ──lock-free ring──► writer thread ──► input.bin
 //!                                                           ├──► cursors/*.png, cursors/index.json
 //!                                                           └──► geometry.json
+//! caret thread (place of the text being typed) ──channel──► writer thread
 //! ```
 
+mod caret;
 mod cursors;
 mod hooks;
 
@@ -13,7 +15,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::sync_channel;
+use std::sync::mpsc::{Receiver, channel, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -26,6 +28,7 @@ use br_project::tracks::{GeometryChange, GeometryTrack};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
 
+pub use self::caret::CaretFinder;
 use self::cursors::CursorCache;
 use self::hooks::{RawEvent, RawKind};
 use crate::merge::Merger;
@@ -74,12 +77,13 @@ impl InputRecorder {
         let (producer, consumer) = rtrb::RingBuffer::new(RING_CAPACITY);
         let dropped = Arc::new(AtomicU64::new(0));
         let (ready_tx, ready_rx) = sync_channel(1);
+        let typed = Arc::new(AtomicBool::new(false));
         let hook_thread = std::thread::Builder::new()
             .name("input-hooks".into())
             .spawn({
-                let dropped = Arc::clone(&dropped);
+                let (dropped, typed) = (Arc::clone(&dropped), Arc::clone(&typed));
                 let geometry = options.geometry.clone();
-                move || hooks::run(producer, dropped, geometry, &ready_tx)
+                move || hooks::run(producer, dropped, typed, geometry, &ready_tx)
             })
             .map_err(|e| InputError::Thread(e.to_string()))?;
         let hook_thread_id = ready_rx
@@ -88,11 +92,21 @@ impl InputRecorder {
             .map_err(InputError::Hooks)?;
 
         let stop = Arc::new(AtomicBool::new(false));
+        // Never joined: it may be waiting for another application's answer.
+        // It holds nothing of the recording and ends at its next step.
+        let (caret_tx, carets) = channel();
+        let caret_thread = std::thread::Builder::new().name("input-caret".into()).spawn({
+            let (stop, source) = (Arc::clone(&stop), options.geometry.clone());
+            move || caret::run(&typed, &stop, source.as_ref(), &caret_tx)
+        });
+        if let Err(e) = caret_thread {
+            return Err(InputError::Thread(e.to_string()));
+        }
         let writer = std::thread::Builder::new()
             .name("input-writer".into())
             .spawn({
                 let stop = Arc::clone(&stop);
-                move || Writer::new(options, log, consumer, dropped).run(&stop)
+                move || Writer::new(options, log, consumer, dropped, carets).run(&stop)
             })
             .map_err(|e| InputError::Thread(e.to_string()))?;
         Ok(Self {
@@ -137,6 +151,7 @@ struct Writer {
     log: InputLogWriter<BufWriter<File>>,
     ring: rtrb::Consumer<RawEvent>,
     ring_dropped: Arc<AtomicU64>,
+    carets: Receiver<RawEvent>,
     merger: Merger,
     cursors: CursorCache,
     geometry: GeometryTrack,
@@ -152,6 +167,7 @@ impl Writer {
         log: InputLogWriter<BufWriter<File>>,
         ring: rtrb::Consumer<RawEvent>,
         ring_dropped: Arc<AtomicU64>,
+        carets: Receiver<RawEvent>,
     ) -> Self {
         let cursors = CursorCache::new(
             options.paths.cursor_dir.clone(),
@@ -162,6 +178,7 @@ impl Writer {
             log,
             ring,
             ring_dropped,
+            carets,
             merger: Merger::new(MERGE_WINDOW, MERGE_CAPACITY),
             cursors,
             geometry: GeometryTrack::default(),
@@ -205,6 +222,11 @@ impl Writer {
                 self.merger.push(event);
             }
         }
+        while let Ok(raw) = self.carets.try_recv() {
+            if let Some(event) = self.convert(&raw)? {
+                self.merger.push(event);
+            }
+        }
         Ok(())
     }
 
@@ -238,6 +260,10 @@ impl Writer {
                 i32::from(delta),
             ),
             RawKind::Shortcut { key } => (InputKind::Shortcut, crate::keys::hid_usage(key)),
+            RawKind::Caret => {
+                self.stats.caret_moves += 1;
+                (InputKind::Caret, 0)
+            }
             RawKind::Geometry { rect, scale } => {
                 self.record_geometry(time, rect, scale);
                 return Ok(None);

@@ -33,14 +33,15 @@ future export must show the same picture at the same time of the recording.
    the enlarged size, in steps of a quarter of an octave.
 
 5. **Cursor smoothing without delay** (`CursorTrack::smoothed`). The path is
-   averaged over a window centred on the frame's time (at most 250 ms on each
-   side). The window closes towards each press and stays closed until the
-   release: clicks and drags are exactly where they were made.
+   averaged over a window centred on the frame's time (at most 380 ms on each
+   side), narrower next to a click. What the average misses a click by is
+   added back around it, fading over 350 ms, so the pointer glides through
+   the exact place. While a button is held the recorded path is shown.
 
 6. **An unused pointer fades out** after `hide_when_idle_ms`, and is back
    before it moves again. Clicks and scrolling count as use.
 
-7. **Automatic zooms** (`br-render::autozoom`).
+7. **Automatic zooms** (`br-render::autozoom`), from clicks and typing.
    - The camera has arrived when the click happens, and leaves 1.6 s after
      the last one. Clicks less than 2.5 s apart share a zoom, as do zooms
      that would leave less than 1.2 s between them.
@@ -53,16 +54,40 @@ future export must show the same picture at the same time of the recording.
    validated and applied as a whole or not at all, and saved like the scene.
    In the app, zooms do not overlap.
 
+9. **Typing** (`br-render::typing`, `br-input::win::caret`). While text is
+   typed, zooms that follow the pointer follow the text caret.
+   - A zoom opens with the caret at 30 % of the view, which leaves room for
+     the text to come. The camera moves once the caret passes 75 %, and
+     never leaves for the next line before the current one is finished.
+   - The caret's place comes from the application: the system caret, else the
+     one published for magnifiers (browsers and Electron applications), else
+     UI Automation. A small field without a caret stands for it. The requests
+     run on a thread of their own, at most every 120 ms.
+   - **Privacy.** The keyboard hook only tells that thread that some key was
+     pressed. `input.bin` gets places and times (`InputKind::Caret`), never
+     keys. A caret outside the recorded area is dropped, as are Win32 password
+     fields and those UI Automation reports. A browser's password field is not
+     recognized; its caret then shows no more than the video does.
+   - Older recordings have no caret places: their zooms use clicks only.
+
+10. **Even frame times** (`FrameClock`). While playing, the preview draws at
+    times spaced by the measured frame period instead of the moment each frame
+    was started, which varied by some milliseconds and made motion shake.
+
 ## Tests
 
 - Camera: no overshoot, no jump, never inside its frame's edges with an
   erratic pointer and chained zooms, pointer kept in view.
 - Cursor: exact at clicks, during drags and when still; no jump.
+- Typing: the caret stays in the picture over two lines; places recorded from
+  a real text field, none from a password field.
 - On the GPU: the enlarged video and its cursor land within 0.6 px of where
   the layout says.
 - Bundles: zooms made once, kept when changed, not recreated when deleted.
 
 ## Not verified
 
+- Typing in applications other than a Win32 text field; Edge was checked by
+  hand for the caret's place only.
 - The feel of the motion on long, real recordings.
 - Zooms triggered by the pointer settling without a click are not made.

@@ -1,5 +1,5 @@
 //! The zooms of the open recording, as the timeline edits them, and the ones
-//! made from its clicks.
+//! made from its clicks and its typing.
 
 use std::path::Path;
 
@@ -9,6 +9,7 @@ use br_project::schema::{Edit, SpringParams, Zoom, ZoomOrigin, ZoomTarget};
 use br_project::{ItemId, SegmentId};
 use br_render::autozoom;
 use br_render::mapping::CaptureMapping;
+use br_render::typing::TypingTrack;
 
 use crate::dto::{ZoomBlock, ZoomFocus, ms};
 use crate::error::AppError;
@@ -23,22 +24,24 @@ const MAX_ZOOMS: usize = 2000;
 pub struct Track {
     pub segment: SegmentId,
     pub duration: MediaTime,
-    /// Clicks inside the picture, in time order.
-    pub clicks: Vec<MediaTime>,
+    /// Clicks and typing inside the picture: first and last time, in order.
+    pub moments: Vec<(MediaTime, MediaTime)>,
 }
 
 impl Track {
     pub fn new(segment: SegmentId, duration: MediaTime, events: &[InputEvent], mapping: &CaptureMapping) -> Self {
-        let clicks = events
+        let mut moments: Vec<_> = events
             .iter()
             .filter(|e| e.kind == InputKind::Press)
             .filter(|e| mapping.to_video(e.time, f64::from(e.x), f64::from(e.y)).inside)
-            .map(|e| e.time)
+            .map(|e| (e.time, e.time))
             .collect();
+        moments.extend(typing_in(events, mapping));
+        moments.sort_unstable();
         Self {
             segment,
             duration,
-            clicks,
+            moments,
         }
     }
 
@@ -101,12 +104,13 @@ impl Track {
         Ok(())
     }
 
-    /// Replaces the generated zooms by new ones made from the clicks. Those
+    /// Replaces the generated zooms by new ones made from the clicks and
+    /// the typing. Those
     /// the user made or changed stay, and no other overlaps them.
     pub fn suggest(&self, edit: &mut Edit) {
         edit.zooms
             .retain(|z| z.segment != self.segment || z.origin == ZoomOrigin::Manual);
-        for (start, end) in autozoom::spans(&self.clicks, self.duration) {
+        for (start, end) in autozoom::spans(&self.moments, self.duration) {
             let taken = edit
                 .zooms
                 .iter()
@@ -126,6 +130,19 @@ impl Track {
         }
         edit.zooms.sort_by_key(|z| (z.segment, z.start));
     }
+}
+
+/// First and last time of each text typed inside the picture.
+pub fn typing_in(events: &[InputEvent], mapping: &CaptureMapping) -> Vec<(MediaTime, MediaTime)> {
+    TypingTrack::new(events)
+        .bursts()
+        .iter()
+        .filter(|b| {
+            let (x, y) = b.first_place();
+            mapping.to_video(b.start(), x, y).inside
+        })
+        .map(|b| (b.start(), b.end()))
+        .collect()
 }
 
 fn block(z: &Zoom) -> ZoomBlock {
@@ -155,7 +172,7 @@ fn invalid(message: &str) -> AppError {
     AppError::new(ErrorCode::InvalidData, message)
 }
 
-/// Gives `project` its first zooms, from its clicks.
+/// Gives `project` its first zooms, from its clicks and typing.
 pub fn first_zooms(project: &mut LoadedProject) {
     let mapping = CaptureMapping::new(project.initial_geometry, &project.geometry, project.video_size);
     Track::new(project.segment, project.duration, &project.events, &mapping).suggest(&mut project.edit);
@@ -181,10 +198,9 @@ mod tests {
         Track {
             segment: SegmentId::from_index(0),
             duration: MediaTime::from_nanos(20_000_400_000),
-            clicks: vec![
-                MediaTime::from_nanos(3_000_000_123),
-                MediaTime::from_nanos(12_000_000_000),
-            ],
+            moments: [3_000_000_123, 12_000_000_000]
+                .map(|t| (MediaTime::from_nanos(t), MediaTime::from_nanos(t)))
+                .to_vec(),
         }
     }
 

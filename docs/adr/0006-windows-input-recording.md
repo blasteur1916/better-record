@@ -49,6 +49,9 @@ All of it on the capture clock, in `input.bin`, `cursors/` and
    - Enter and Tab alone (their rhythm can reveal password or chat input);
    - auto-repeat.
 
+   Since ADR 0012 the callback also sets a flag when any other key is pressed,
+   so that the place of the text caret (not the text) can be sampled.
+
    Keys are stored as USB HID usages, following the active layout, so
    Ctrl+Z on AZERTY is Z.
 

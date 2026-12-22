@@ -348,7 +348,7 @@ export type Sources_Serialize = {
 	windows: WindowSource_Serialize[],
 };
 
-/**  A click or a keyboard shortcut of the recording. */
+/**  A click, a keyboard shortcut or a typed text of the recording. */
 export type TimelineEvent = {
 	timeMs: number,
 	kind: TimelineEventKind,
@@ -356,7 +356,9 @@ export type TimelineEvent = {
 	label: string,
 };
 
-export type TimelineEventKind = "click" | "shortcut";
+export type TimelineEventKind = "click" | "shortcut" | 
+/**  Where a text begins to be typed. */
+"typing";
 
 /**
  *  Where the native preview goes: distances in CSS pixels from each edge of

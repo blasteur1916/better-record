@@ -2,9 +2,10 @@
 //! between samples, or smoothed), shape, and whether it is in use.
 //!
 //! Smoothing averages the recorded path over a window centred on the frame's
-//! time, so the pointer does not trail behind. The window closes towards
-//! every press and stays closed until the release: clicks land exactly where
-//! they were made, and a drag stays with what it drags.
+//! time, so the pointer does not trail behind. What the average is off by at a
+//! click is added back around it, fading in and out: the pointer glides
+//! through the exact place of every click. While a button is held the recorded
+//! path is shown, so a drag stays with what it drags.
 
 use br_core::MediaTime;
 use br_project::input_log::{InputEvent, InputKind};
@@ -16,10 +17,16 @@ use br_project::tracks::HIDDEN_CURSOR;
 /// would drift towards where it goes next before it moved.
 pub const MAX_INTERPOLATION_GAP: MediaTime = MediaTime::from_nanos(25_000_000);
 
-/// Half the smoothing window at full strength.
-const MAX_RADIUS: f64 = 250e6;
-/// Samples of the path on each side of the window's centre.
-const TAPS: i32 = 16;
+/// Half the smoothing window at full strength (ns).
+const MAX_RADIUS: f64 = 380e6;
+/// Half the window next to a click: enough to take the tremor out while the
+/// pointer still slows down for the click as the hand did.
+const CLICK_RADIUS: f64 = 60e6;
+/// How far from a click its correction reaches.
+const REACH: f64 = 350e6;
+/// Samples of the path on each side of the window's centre: at most 4 ms
+/// apart, closer than the recorded ones, so that none is skipped.
+const TAPS: i32 = 95;
 
 /// An unused pointer fades out in this time, and is back this long before it
 /// moves again.
@@ -73,7 +80,7 @@ impl CursorTrack {
                 }
                 _ => {}
             }
-            if !matches!(e.kind, InputKind::CursorShape | InputKind::Shortcut) {
+            if !matches!(e.kind, InputKind::CursorShape | InputKind::Shortcut | InputKind::Caret) {
                 track.active.push(t);
             }
             match e.kind {
@@ -83,7 +90,7 @@ impl CursorTrack {
                     y: f64::from(e.y),
                 }),
                 InputKind::CursorShape => track.shapes.push((e.time, e.cursor_id)),
-                InputKind::Wheel | InputKind::HorizontalWheel | InputKind::Shortcut => {}
+                InputKind::Wheel | InputKind::HorizontalWheel | InputKind::Shortcut | InputKind::Caret => {}
             }
         }
         track.positions.sort_by_key(|p| p.time);
@@ -135,34 +142,70 @@ impl CursorTrack {
     /// recorded path, 1 the smoothest.
     pub fn smoothed(&self, time: MediaTime, strength: f64) -> Option<PointerAt> {
         let mut pointer = self.at(time)?;
-        #[expect(clippy::cast_precision_loss, reason = "a window of at most 250 ms")]
-        let to_click = self.time_to_click(time).min(1_000_000_000) as f64;
-        let radius = (strength.clamp(0.0, 1.0) * MAX_RADIUS).min(to_click);
-        if radius < 1e6 {
+        let strength = strength.clamp(0.0, 1.0);
+        let t = time.as_nanos();
+        let i = self.held.partition_point(|h| h.0 <= t);
+        let before = i.checked_sub(1).map(|i| self.held[i]);
+        let after = self.held.get(i).copied();
+        if strength <= 0.0 || before.is_some_and(|h| t <= h.1) {
             return Some(pointer);
         }
+        let average = self.average(t, before, after, strength)?;
+        (pointer.x, pointer.y) = average;
+        // The corrections of both neighbours, each gone where the other rules.
+        #[expect(clippy::cast_precision_loss, reason = "distances within a recording")]
+        let distance = |a: i64, b: i64| (b - a) as f64;
+        let reach = match (before, after) {
+            (Some(b), Some(a)) => REACH.min(distance(b.1, a.0)),
+            _ => REACH,
+        };
+        for (click, from) in [
+            before.map(|h| (h.1, distance(h.1, t))),
+            after.map(|h| (h.0, distance(t, h.0))),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if from < reach {
+                let exact = self.at(MediaTime::from_nanos(click))?;
+                let drawn = self.average(click, before, after, strength)?;
+                let weight = 1.0 - smoothstep(from / reach);
+                pointer.x += (exact.x - drawn.0) * weight;
+                pointer.y += (exact.y - drawn.1) * weight;
+            }
+        }
+        Some(pointer)
+    }
+
+    /// The path averaged around `t`, which is between the holds `before` and
+    /// `after`: less widely the closer it is to one of them.
+    fn average(
+        &self,
+        t: i64,
+        before: Option<(i64, i64)>,
+        after: Option<(i64, i64)>,
+        strength: f64,
+    ) -> Option<(f64, f64)> {
+        let to_click = before
+            .map_or(i64::MAX, |h| t - h.1)
+            .min(after.map_or(i64::MAX, |h| h.0 - t));
+        let widest = strength * MAX_RADIUS;
+        let narrowest = widest.min(CLICK_RADIUS);
+        #[expect(clippy::cast_precision_loss, reason = "saturates far beyond the window")]
+        let open = smoothstep(to_click as f64 / (1.5 * widest));
+        let radius = narrowest + (widest - narrowest) * open;
         let (mut x, mut y, mut sum) = (0.0, 0.0, 0.0);
         for i in -TAPS..=TAPS {
             let u = f64::from(i) / f64::from(TAPS + 1);
             // Hann window: no step where a sample enters or leaves it.
             let weight = 1.0 + (std::f64::consts::PI * u).cos();
             #[expect(clippy::cast_possible_truncation, reason = "within the window")]
-            let p = self.at(MediaTime::from_nanos(time.as_nanos() + (u * radius) as i64))?;
+            let p = self.at(MediaTime::from_nanos(t + (u * radius) as i64))?;
             x += p.x * weight;
             y += p.y * weight;
             sum += weight;
         }
-        (pointer.x, pointer.y) = (x / sum, y / sum);
-        Some(pointer)
-    }
-
-    /// Nanoseconds to the nearest time a button is down, 0 while one is.
-    fn time_to_click(&self, time: MediaTime) -> i64 {
-        let t = time.as_nanos();
-        let i = self.held.partition_point(|h| h.0 <= t);
-        let before = i.checked_sub(1).map_or(i64::MAX, |i| (t - self.held[i].1).max(0));
-        let after = self.held.get(i).map_or(i64::MAX, |h| h.0 - t);
-        before.min(after)
+        Some((x / sum, y / sum))
     }
 
     /// How visible the pointer is when it is hidden after `idle` without use.
@@ -189,6 +232,12 @@ impl CursorTrack {
             .or_else(|| self.shapes.first().map(|s| s.1))
             .filter(|&id| id != HIDDEN_CURSOR)
     }
+}
+
+/// 0 to 1 with no slope at either end.
+fn smoothstep(v: f64) -> f64 {
+    let v = v.clamp(0.0, 1.0);
+    v * v * (3.0 - 2.0 * v)
 }
 
 #[cfg(test)]
@@ -260,10 +309,16 @@ mod tests {
         }
         assert!((smooth(2000).x - at(&track, 2000).x).abs() < 1e-9);
         // Between clicks: on the way, without the jags and without delay.
-        for t in 300..700 {
-            assert!((smooth(t).x - t as f64).abs() < 2.0, "{t} ms: {}", smooth(t).x);
+        for t in 400..450 {
+            assert!((smooth(t).x - t as f64).abs() < 1.0, "{t} ms: {}", smooth(t).x);
         }
-        // Never a jump, also where the window closes on a click.
+        // Never a jump, nor a tremor on the way to a click (the recorded path
+        // turns by 6 px per ms and more).
+        for t in 500..799 {
+            let turn = smooth(t + 1).x - 2.0 * smooth(t).x + smooth(t - 1).x;
+            // Half a pixel cannot be seen.
+            assert!(turn.abs() < 0.5, "{t} ms: {turn}");
+        }
         for t in 200..1800 {
             let step = (smooth(t).x - smooth(t - 1).x).abs();
             // The recorded path itself moves by up to 7 px per ms.

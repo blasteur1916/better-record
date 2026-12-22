@@ -25,7 +25,7 @@ const focuses = [
 /** The zooms of the recording, or the settings of the selected one. */
 export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd, onRemove, onSuggest }: Props) {
   const zoom = project.zooms.find((z) => z.id === selected);
-  const clicks = project.events.some((e) => e.kind === "click");
+  const suggestable = project.events.some((e) => e.kind !== "shortcut");
   if (zoom) {
     const { focus } = zoom;
     const set = (change: Partial<ZoomBlock>) => {
@@ -89,10 +89,12 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
         <Button variant="primary" icon="zoomIn" disabled={onAdd === null} onClick={() => onAdd?.()}>
           Add at playhead
         </Button>
-        <Button icon="sparkle" disabled={!clicks} onClick={onSuggest}>
-          Zoom on my clicks
+        <Button icon="sparkle" disabled={!suggestable} onClick={onSuggest}>
+          Zoom automatically
         </Button>
-        {!clicks && <p className="text-xs text-fg-subtle">There are no clicks in this recording.</p>}
+        <p className="text-xs text-fg-subtle">
+          {suggestable ? "Zooms on your clicks and on the text you type." : "There are no clicks or typing in this recording."}
+        </p>
       </div>
       <ol className="-mx-2 mt-4 flex flex-col gap-0.5">
         {project.zooms.map((z) => (

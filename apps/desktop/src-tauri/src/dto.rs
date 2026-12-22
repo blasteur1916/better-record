@@ -130,9 +130,11 @@ pub struct Library {
 pub enum TimelineEventKind {
     Click,
     Shortcut,
+    /// Where a text begins to be typed.
+    Typing,
 }
 
-/// A click or a keyboard shortcut of the recording.
+/// A click, a keyboard shortcut or a typed text of the recording.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineEvent {
