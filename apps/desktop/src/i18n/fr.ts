@@ -170,8 +170,8 @@ const fr = {
   "Ascending": "Croissant",
   "Loading recordings": "Chargement des enregistrements",
   "No recording matches.": "Aucun enregistrement ne correspond.",
-  "They will be moved to the Recycle Bin.": "Ils iront dans la Corbeille.",
-  "\"{title}\" will be moved to the Recycle Bin.": "« {title} » ira dans la Corbeille.",
+  "They will be moved to the trash.": "Ils iront dans la Corbeille.",
+  "\"{title}\" will be moved to the trash.": "« {title} » ira dans la Corbeille.",
   "Recording": "Enregistrement",
   "{title}, recording": "{title}, en cours d'enregistrement",
   "Options for {title}": "Options de {title}",
@@ -273,6 +273,14 @@ const fr = {
   "Next": "Suivant",
   "Remove from the video": "Retirer de la vidéo",
   "Show in the video again": "Remettre dans la vidéo",
+  "Recording shortcut": "Raccourci d'enregistrement",
+  "Starts and stops a recording from any app": "Lance et arrête un enregistrement depuis n'importe quelle app",
+  "Press the keys": "Appuie sur les touches",
+  "None": "Aucun",
+  "another app already uses this shortcut": "une autre app utilise déjà ce raccourci",
+  "Add a circle zoom": "Ajouter un zoom en cercle",
+  "Circle size": "Taille du cercle",
+  "Paused while recording": "En pause pendant l'enregistrement",
 } as const;
 
 /** Every text of the interface, in English. */

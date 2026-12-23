@@ -300,6 +300,7 @@ fn options(dir: &Path, geometry: Option<GeometrySource>) -> (InputOptions, Input
         geometry,
         flush_interval: Duration::from_millis(250),
         synthetic_shortcuts: true,
+        own_shortcut: None,
     };
     (options, paths)
 }

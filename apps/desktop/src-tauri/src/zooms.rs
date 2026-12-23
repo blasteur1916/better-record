@@ -17,6 +17,8 @@ use crate::project::LoadedProject;
 
 /// Percent. Below, a zoom would hardly show; above, the video is mush.
 const SCALES: std::ops::RangeInclusive<u32> = 110..=500;
+/// Percent of the shorter side.
+const SIZES: std::ops::RangeInclusive<u32> = 30..=120;
 const MAX_ZOOMS: usize = 2000;
 
 /// What zooms are placed on: the recorded segment.
@@ -68,6 +70,9 @@ impl Track {
             if !SCALES.contains(&b.scale) {
                 return Err(invalid("a zoom's scale is out of range"));
             }
+            if !SIZES.contains(&b.size) {
+                return Err(invalid("the size of a magnifying glass is out of range"));
+            }
             let old = edit.zooms.iter().find(|z| z.id == id);
             let time = |value: u32, old: Option<MediaTime>| {
                 old.filter(|t| ms(*t) == value)
@@ -99,6 +104,7 @@ impl Track {
                     ZoomLook::Camera => ZoomStyle::Camera,
                     ZoomLook::Lens => ZoomStyle::Lens,
                 },
+                glass: f64::from(b.size) / 100.0,
                 motion: old.map_or_else(SpringParams::default, |z| z.motion),
                 origin: if b.auto { ZoomOrigin::Auto } else { ZoomOrigin::Manual },
             });
@@ -128,6 +134,7 @@ impl Track {
                     scale: autozoom::SCALE,
                     target: ZoomTarget::FollowCursor,
                     style: ZoomStyle::Camera,
+                    glass: br_project::schema::GLASS,
                     motion: SpringParams::default(),
                     origin: ZoomOrigin::Auto,
                 });
@@ -173,6 +180,7 @@ fn block(z: &Zoom) -> ZoomBlock {
             ZoomStyle::Camera => ZoomLook::Camera,
             ZoomStyle::Lens => ZoomLook::Lens,
         },
+        size: int(z.glass * 100.0, f64::from(*SIZES.start()), f64::from(*SIZES.end())),
         auto: z.origin == ZoomOrigin::Auto,
     }
 }
@@ -248,7 +256,8 @@ mod tests {
         track.suggest(&mut edit);
         let before = edit.clone();
         let good = track.blocks(&edit);
-        let changes: [fn(&mut Vec<ZoomBlock>); 7] = [
+        let changes: [fn(&mut Vec<ZoomBlock>); 8] = [
+            |b| b[0].size = 121,
             |b| b[0].id = "x".into(),
             |b| b[1].id = b[0].id.clone(),
             |b| b[0].scale = 100,

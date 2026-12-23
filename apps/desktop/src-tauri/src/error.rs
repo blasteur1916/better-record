@@ -44,7 +44,6 @@ from_coded!(
     br_render::RenderError,
 );
 
-#[cfg(windows)]
 from_coded!(
     br_audio::AudioError,
     br_engine::EngineError,

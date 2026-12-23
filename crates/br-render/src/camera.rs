@@ -411,6 +411,7 @@ mod tests {
             scale,
             target,
             style: ZoomStyle::Camera,
+            glass: br_project::schema::GLASS,
             motion: SpringParams::default(),
             origin: ZoomOrigin::Manual,
         }

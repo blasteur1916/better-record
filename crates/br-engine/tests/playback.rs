@@ -671,10 +671,16 @@ fn an_export_holds_every_frame_and_replaces_only_when_complete() {
     );
     assert_eq!(std::fs::read(&destination).unwrap(), b"before");
 
+    // It waits while something is recorded, and then goes on.
     let control = ExportControl::default();
-    let summary = export(&source, &edit, settings, &destination, &control)
-        .unwrap()
-        .unwrap();
+    control.set_paused(true);
+    let summary = std::thread::scope(|scope| {
+        let work = scope.spawn(|| export(&source, &edit, settings, &destination, &control));
+        std::thread::sleep(Duration::from_millis(800));
+        assert_eq!((control.progress().0, work.is_finished()), (0, false));
+        control.set_paused(false);
+        work.join().unwrap().unwrap().unwrap()
+    });
     eprintln!("{summary:?}");
     assert_eq!(control.progress(), (90, 90));
     assert_eq!(summary.mux.frames, 90);

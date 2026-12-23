@@ -28,12 +28,15 @@ pub struct Glass {
     pub open: f64,
     /// Enlargement when open.
     pub scale: f64,
+    /// Diameter when open, in parts of the shorter side of the canvas.
+    pub size: f64,
 }
 
 #[derive(Debug, Clone)]
 struct Span {
     start: i64,
     scale: f64,
+    size: f64,
     /// Place and opening, `STEP` apart.
     steps: Vec<[f32; 3]>,
 }
@@ -80,6 +83,7 @@ impl Lenses {
             Span {
                 start,
                 scale: zoom.scale,
+                size: zoom.glass,
                 steps,
             }
         });
@@ -101,6 +105,7 @@ impl Lenses {
             at: [x, y],
             open,
             scale: span.scale,
+            size: span.size,
         })
     }
 }
@@ -123,6 +128,7 @@ mod tests {
             scale: 2.0,
             target: ZoomTarget::FollowCursor,
             style: ZoomStyle::Lens,
+            glass: br_project::schema::GLASS,
             motion: SpringParams::default(),
             origin: ZoomOrigin::Manual,
         };
@@ -143,6 +149,7 @@ mod tests {
         assert_eq!(lenses.at(ms(5000)), None);
         let camera = Zoom {
             style: ZoomStyle::Camera,
+            glass: br_project::schema::GLASS,
             ..zoom
         };
         assert_eq!(Lenses::new(&[camera], zoom.segment, watched).at(ms(1900)), None);

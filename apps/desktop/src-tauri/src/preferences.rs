@@ -11,7 +11,7 @@ use crate::error::AppError;
 
 const FILE: &str = "settings.json";
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Values {
     /// `None`: `Better Record` in the user's videos.
@@ -19,6 +19,18 @@ pub struct Values {
     /// The page is drawn by the GPU: smoother on fast screens, for about
     /// 70 MB more.
     pub smooth_animations: bool,
+    /// The keys that start and stop a recording; empty for none.
+    pub record_shortcut: String,
+}
+
+impl Default for Values {
+    fn default() -> Self {
+        Self {
+            recordings_folder: None,
+            smooth_animations: false,
+            record_shortcut: crate::shortcut::DEFAULT.into(),
+        }
+    }
 }
 
 #[derive(Debug)]

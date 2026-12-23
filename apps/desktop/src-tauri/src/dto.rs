@@ -331,6 +331,9 @@ pub struct ZoomBlock {
     pub scale: u32,
     pub focus: ZoomFocus,
     pub style: ZoomLook,
+    /// The diameter of the magnifying glass, in percent of the shorter side
+    /// of the video: 30 to 120.
+    pub size: u32,
     /// Made from the clicks, and replaced when they are used again.
     pub auto: bool,
 }
@@ -571,7 +574,13 @@ pub struct ExportProgress {
     pub percent: u32,
     /// Estimated; not known at first.
     pub remaining_ms: Option<u32>,
+    /// Waiting for the end of a recording.
+    pub paused: bool,
 }
+
+/// The keys that start a recording were pressed.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub struct RecordShortcutPressed;
 
 /// Sent once when an export ends, in any way.
 #[derive(Debug, Clone, Serialize, Type, Event)]

@@ -82,7 +82,7 @@ pub fn title_of(path: &Path) -> String {
         .map_or_else(|| path.display().to_string(), |s| s.to_string_lossy().into_owned())
 }
 
-/// Shows `path` selected in File Explorer.
+/// Shows `path` selected in the file manager.
 pub fn reveal(path: &Path) -> Result<(), AppError> {
     if !path.exists() {
         return Err(AppError::new(
@@ -99,7 +99,39 @@ pub fn reveal(path: &Path) -> Result<(), AppError> {
             .spawn()
             .map_err(|e| AppError::new(ErrorCode::Os, format!("cannot open File Explorer: {e}")))?;
     }
+    #[cfg(target_os = "macos")]
+    run(std::process::Command::new("open").arg("-R").arg(path))?;
+    #[cfg(target_os = "linux")]
+    {
+        // Not every file manager can select something.
+        let uri = tauri::Url::from_file_path(path).map_err(|()| AppError::internal("not a whole path"))?;
+        let selected = run(std::process::Command::new("dbus-send").args([
+            "--session",
+            "--print-reply",
+            "--reply-timeout=3000",
+            "--dest=org.freedesktop.FileManager1",
+            "/org/freedesktop/FileManager1",
+            "org.freedesktop.FileManager1.ShowItems",
+            &format!("array:string:{}", uri.as_str().replace(',', "%2C")),
+            "string:",
+        ]));
+        if selected.is_err() {
+            run(std::process::Command::new("xdg-open").arg(path.parent().unwrap_or(path)))?;
+        }
+    }
     Ok(())
+}
+
+/// Runs a program of the system that ends at once.
+#[cfg(not(windows))]
+fn run(command: &mut std::process::Command) -> Result<(), AppError> {
+    let failed = |detail: String| AppError::new(ErrorCode::Os, format!("cannot open the file manager: {detail}"));
+    let output = command.output().map_err(|e| failed(e.to_string()))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(failed(String::from_utf8_lossy(&output.stderr).trim().to_owned()))
+    }
 }
 
 /// Renames the bundle at `path` to `title` in the same folder; returns its
@@ -145,7 +177,7 @@ fn unused_bundle(path: &Path) -> Result<PathBuf, AppError> {
     Ok(path)
 }
 
-/// Whether `title` can be a folder name on Windows.
+/// Whether `title` can be a folder name on every system.
 fn check_title(title: &str) -> Result<(), AppError> {
     const RESERVED: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
     let invalid = |message: &str| Err(AppError::new(ErrorCode::InvalidData, message));
@@ -169,6 +201,37 @@ fn check_title(title: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn recycle(path: &Path) -> Result<(), AppError> {
+    use gtk::gio::prelude::FileExt;
+    gtk::gio::File::for_path(path)
+        .trash(gtk::gio::Cancellable::NONE)
+        .map_err(|e| {
+            AppError::new(
+                ErrorCode::Os,
+                format!("the recording could not be moved to the trash: {e}"),
+            )
+        })
+}
+
+#[cfg(target_os = "macos")]
+fn recycle(path: &Path) -> Result<(), AppError> {
+    use objc2_foundation::{NSFileManager, NSURL};
+    let url = NSURL::from_directory_path(path).ok_or_else(|| AppError::internal("not a whole path"))?;
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|e| {
+            AppError::new(
+                ErrorCode::Os,
+                format!(
+                    "the recording could not be moved to the trash: {}",
+                    e.localizedDescription()
+                ),
+            )
+        })
+}
+
+#[cfg(windows)]
 fn recycle(path: &Path) -> Result<(), AppError> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::UI::Shell::{

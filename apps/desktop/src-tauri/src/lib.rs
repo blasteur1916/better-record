@@ -1,12 +1,10 @@
-//! Better Record: the desktop app (Phase 1, Windows).
+//! Better Record: the desktop app.
 //!
 //! The web UI (React, `apps/desktop/src`) drives recording, the library and
 //! playback through typed commands (`ipc`); the preview is a native child
 //! window rendered by `br-render` on the process's single GPU device
 //! (`viewport`). The binary only calls [`run`]; the modules are a library so
 //! that integration tests can exercise them without a window.
-
-#![cfg(windows)]
 
 pub mod appearance;
 pub mod commands;
@@ -18,12 +16,15 @@ pub mod events;
 pub mod export;
 pub mod ipc;
 pub mod library;
+#[cfg(target_os = "linux")]
+mod linux;
 pub mod log;
 pub mod picture;
 pub mod pill;
 pub mod preferences;
 pub mod project;
 pub mod recording;
+pub mod shortcut;
 pub mod sources;
 pub mod thumbnail;
 pub mod viewport;
@@ -56,6 +57,8 @@ pub fn run() {
 
     log::start();
     tracing::info!("Better Record {}", env!("CARGO_PKG_VERSION"));
+    #[cfg(target_os = "linux")]
+    linux::prepare();
     if let Err(e) = br_platform::ensure_dpi_awareness() {
         tracing::warn!("DPI awareness: {e}");
     }
@@ -67,6 +70,7 @@ pub fn run() {
             show_main_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(recording::Recorder::default())
         .manage(export::Exporter::default())
         .manage(countdown::Countdown::default())
@@ -86,7 +90,8 @@ pub fn run() {
             // What this run started with: a change applies to the next one.
             app.manage(webview::Gpu(preferences.get().smooth_animations));
             app.manage(preferences);
-            let viewport = viewport::Viewport::attach(app.handle(), window.hwnd()?)?;
+            shortcut::start(app.handle());
+            let viewport = viewport::Viewport::attach(app.handle(), &window)?;
             app.manage(viewport);
             let handle = app.handle().clone();
             app.manage(appearance::Saver::spawn(SAVE_AFTER, move |error| {
@@ -102,6 +107,12 @@ pub fn run() {
                 && let Some(window) = window.app_handle().get_webview_window("main")
             {
                 webview::set_low_memory(&window, !focused);
+            }
+            if window.label() == "main"
+                && let tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } = event
+                && let Some(viewport) = window.try_state::<viewport::Viewport>()
+            {
+                viewport.follow();
             }
             // Closing the window while recording finishes the bundle cleanly
             // (bounded, see `RecordingSession::stop`) instead of leaving it
@@ -121,6 +132,7 @@ pub fn run() {
                 if let Err(e) = app.state::<appearance::Saver>().flush() {
                     tracing::error!("saving the project on close: {e}");
                 }
+                app.state::<viewport::Viewport>().shutdown();
             }
         })
         .build(tauri::generate_context!());
@@ -130,6 +142,7 @@ pub fn run() {
             // Everything was stopped and saved when the window closed.
             if let tauri::RunEvent::Exit = event {
                 tracing::info!("closed");
+                #[cfg(windows)]
                 br_platform::terminate(0);
             }
         }),

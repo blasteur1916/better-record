@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { chooseLanguage, chosenLanguage, languages, t, type Language } from "../../i18n";
 import { call, commands, describe } from "../../ipc";
 import { Button, Callout, Icon, Menu, SegmentedControl, Toggle, type IconName } from "../../ui";
+import { ShortcutField } from "./ShortcutField";
 import type { Settings } from "./useSettings";
 
 type Props = {
@@ -119,6 +120,9 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
         <Group title={t("Recording")}>
           <Row icon="timer" title={t("Countdown")} detail={t("Before a recording starts")}>
             <Choice label={t("Countdown")} name="countdown" options={countdowns} settings={settings} />
+          </Row>
+          <Row icon="keyboard" title={t("Recording shortcut")} detail={t("Starts and stops a recording from any app")}>
+            <ShortcutField onError={failed} />
           </Row>
           <Row icon="record" title={t("Frame rate")} detail={t("Images recorded per second")}>
             <Choice label={t("Frame rate")} name="recordingRate" options={rates} settings={settings} />

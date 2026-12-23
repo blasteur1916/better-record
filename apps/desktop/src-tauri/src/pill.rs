@@ -18,11 +18,36 @@ const MARGIN: f64 = 64.0;
 
 /// Shows it at the bottom of the display being recorded. A recording goes on
 /// without it: the main window has the same controls.
+///
+/// Linux cannot leave a window out of the picture of a display: there, it goes
+/// to another display, or is not shown.
 pub fn show(app: &AppHandle, source: &SourceRef) {
+    #[cfg(target_os = "linux")]
+    let source = &match away_from(source) {
+        Ok(Some(elsewhere)) => elsewhere,
+        Ok(None) => return,
+        Err(e) => {
+            tracing::warn!("the controls are not shown: {e:?}");
+            return;
+        }
+    };
     if let Err(e) = open(app, source) {
         tracing::warn!("the controls cannot be shown: {e:?}");
         crate::show_main_window(app);
     }
+}
+
+/// Where the controls are not in the picture. A window is recorded without
+/// what is over it.
+#[cfg(target_os = "linux")]
+fn away_from(source: &SourceRef) -> Result<Option<SourceRef>, AppError> {
+    let SourceRef::Display { id } = source else {
+        return Ok(Some(source.clone()));
+    };
+    let other = br_platform::list_displays()?.into_iter().find(|d| d.id.as_str() != id);
+    Ok(other.map(|d| SourceRef::Display {
+        id: d.id.as_str().to_owned(),
+    }))
 }
 
 pub fn hide(app: &AppHandle) {

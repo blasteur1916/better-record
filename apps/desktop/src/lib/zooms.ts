@@ -10,6 +10,9 @@ export const ARRIVAL_MS = 800;
 /** The scales the app accepts, percent. */
 export const SCALE = { min: 110, max: 500, initial: 180 } as const;
 
+/** The size of the magnifying glass, percent of the shorter side of the video. */
+export const GLASS = { min: 30, max: 120, initial: 94 } as const;
+
 /** Changes one zoom, which then belongs to the user. */
 export function changeZoom(zooms: readonly ZoomBlock[], id: string, change: Partial<Omit<ZoomBlock, "id" | "auto">>): ZoomBlock[] {
   return zooms.map((z) => (z.id === id ? { ...z, ...change, auto: false } : z));
@@ -39,6 +42,7 @@ export const addZoom = (zooms: readonly ZoomBlock[], id: string, timeMs: number,
     scale: SCALE.initial,
     focus: { kind: "cursor" },
     style: "camera",
+    size: GLASS.initial,
     auto: false,
   }));
 

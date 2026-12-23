@@ -62,8 +62,10 @@ export function ExportPanel({ exporting, initial, enabled, silent, onReveal }: P
           <div className="flex flex-col gap-3">
             <div className="flex justify-between text-xs font-medium text-fg tabular">
               <span>{state.cancelling ? t("Cancelling") : `${state.percent.toString()}%`}</span>
-              {!state.cancelling && state.remainingMs !== null && (
-                <span className="text-fg-subtle">{t("{time} left", { time: formatDuration(state.remainingMs) })}</span>
+              {!state.cancelling && (state.paused || state.remainingMs !== null) && (
+                <span className="text-fg-subtle">
+                  {state.paused ? t("Paused while recording") : t("{time} left", { time: formatDuration(state.remainingMs ?? 0) })}
+                </span>
               )}
             </div>
             <ProgressBar label={t("Export")} value={state.percent} />

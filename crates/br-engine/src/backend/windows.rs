@@ -25,6 +25,7 @@ pub(crate) fn prepare(config: &RecordingConfig, display: Option<&DisplayInfo>) -
     let mut device = D3D11Device::create(&selection).or_else(|_| D3D11Device::create(&AdapterSelection::Default))?;
     let refresh = display.and_then(|d| d.refresh_hz);
     let open = |device: &Arc<D3D11Device>, fps: u32| -> Result<Prepared, EngineError> {
+        device.go_first();
         let interval = frame_interval(refresh, Some(fps));
         let capture = Capture::prepare(
             Arc::clone(device),

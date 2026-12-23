@@ -139,6 +139,7 @@ fn start(args: &RecordArgs, out: &Path) -> Result<RecordingSession, EngineError>
             system: args.system_audio,
             microphone: args.microphone.then_some(MicrophoneChoice::Default),
         },
+        own_shortcut: None,
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
     })
 }

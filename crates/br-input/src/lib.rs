@@ -75,6 +75,31 @@ pub struct InputOptions {
     /// and not by a keyboard. They were not pressed, so a recording leaves
     /// them out; the tests need them. Only Windows tells them apart.
     pub synthetic_shortcuts: bool,
+    /// Left out: the app's own shortcut.
+    pub own_shortcut: Option<Chord>,
+}
+
+/// A key and what is held with it, on either side of the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chord {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub meta: bool,
+    /// USB HID usage (page 0x07).
+    pub key: i32,
+}
+
+impl Chord {
+    fn is(self, modifiers: u16, key: i32) -> bool {
+        use br_project::input_log::Modifiers as M;
+        let held = |bits: u16| modifiers & bits != 0;
+        self.key == key
+            && self.ctrl == held(M::LEFT_CTRL | M::RIGHT_CTRL)
+            && self.shift == held(M::LEFT_SHIFT | M::RIGHT_SHIFT)
+            && self.alt == held(M::LEFT_ALT | M::RIGHT_ALT)
+            && self.meta == held(M::LEFT_META | M::RIGHT_META)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]

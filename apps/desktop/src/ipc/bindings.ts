@@ -30,6 +30,12 @@ export const commands = {
 	/** Pauses the recording, or goes on. */
 	setRecordingPaused: (paused: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_recording_paused", { paused }, options)),
 	isRecording: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("is_recording", undefined, options),
+	/** The keys that start and stop a recording, e.g. `Ctrl+Shift+F9`. */
+	recordShortcut: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("record_shortcut", undefined, options),
+	/** Chooses them; `None` for no shortcut. */
+	setRecordShortcut: (keys: string | null, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_record_shortcut", { keys }, options)),
+	/** While other keys are being chosen, until `set_record_shortcut`. */
+	ignoreRecordShortcut: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("ignore_record_shortcut", undefined, options)),
 	/** The recordings in the recordings folder, newest first. */
 	listProjects: (options?: InvokeOptions) => typedError<Library, AppError>(__TAURI_INVOKE("list_projects", undefined, options)),
 	/** A thumbnail of the recording, as a `data:` URL (cached after the first call). */
@@ -113,6 +119,7 @@ export const events = {
 	exportProgress: makeEvent<ExportProgress_Serialize, ExportProgress_Deserialize>("export-progress"),
 	playerState: makeEvent<PlayerState, PlayerState>("player-state"),
 	previewFault: makeEvent<PreviewFault, PreviewFault>("preview-fault"),
+	recordShortcutPressed: makeEvent<RecordShortcutPressed, RecordShortcutPressed>("record-shortcut-pressed"),
 	recordingFinished: makeEvent<RecordingFinished_Serialize, RecordingFinished_Deserialize>("recording-finished"),
 	recordingProgress: makeEvent<RecordingProgress, RecordingProgress>("recording-progress"),
 	saveFailed: makeEvent<SaveFailed, SaveFailed>("save-failed"),
@@ -313,6 +320,8 @@ export type ExportProgress_Deserialize = {
 	percent: number,
 	/**  Estimated; not known at first. */
 	remainingMs?: number | null,
+	/**  Waiting for the end of a recording. */
+	paused: boolean,
 };
 
 /**  Sent several times a second during an export. */
@@ -320,6 +329,8 @@ export type ExportProgress_Serialize = {
 	percent: number,
 	/**  Estimated; not known at first. */
 	remainingMs: number | null,
+	/**  Waiting for the end of a recording. */
+	paused: boolean,
 };
 
 export type ExportResolution = 
@@ -419,6 +430,9 @@ export type ProjectSummary = {
 	/**  The scene, to frame the thumbnail like the preview. */
 	appearance: Appearance,
 };
+
+/**  The keys that start a recording were pressed. */
+export type RecordShortcutPressed = null;
 
 /**
  *  Sent when a recording ends, whether stopped from the UI or because its
@@ -655,6 +669,11 @@ export type ZoomBlock = {
 	scale: number,
 	focus: ZoomFocus,
 	style: ZoomLook,
+	/**
+	 *  The diameter of the magnifying glass, in percent of the shorter side
+	 *  of the video: 30 to 120.
+	 */
+	size: number,
 	/**  Made from the clicks, and replaced when they are used again. */
 	auto: boolean,
 };

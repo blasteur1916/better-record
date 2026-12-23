@@ -171,7 +171,7 @@ export function ProjectCard({ project, index = 0, onOpen, selected = null, onTog
       <ConfirmDialog
         open={deleting}
         title={t("Delete this recording?")}
-        detail={t('"{title}" will be moved to the Recycle Bin.', { title: project.title })}
+        detail={t('"{title}" will be moved to the trash.', { title: project.title })}
         confirm={t("Delete")}
         onCancel={() => {
           setDeleting(false);

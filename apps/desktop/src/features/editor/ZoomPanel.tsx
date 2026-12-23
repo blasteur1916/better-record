@@ -4,7 +4,7 @@ import type { Appearance, Filmstrip, ProjectInfo, ZoomBlock } from "../../ipc";
 import { toOutput } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
 import { stillStyle } from "./still";
-import { changeZoom, formatScale, SCALE } from "../../lib/zooms";
+import { changeZoom, formatScale, GLASS, SCALE } from "../../lib/zooms";
 import { Button, cn, Icon, Panel, SegmentedControl, Slider, Toggle } from "../../ui";
 import { t } from "../../i18n";
 
@@ -15,7 +15,7 @@ type Props = {
   onSelect: (id: string | null) => void;
   onChange: (zooms: ZoomBlock[]) => void;
   /** Adds one at the playhead; `null` when there is no room. */
-  onAdd: (() => void) | null;
+  onAdd: ((style: ZoomBlock["style"]) => void) | null;
   onRemove: (id: string) => void;
   onSuggest: () => void;
   onAppearance: (appearance: Appearance) => void;
@@ -71,6 +71,17 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
             display={formatScale(zoom.scale)}
             onChange={(scale) => { set({ scale }); }}
           />
+          {zoom.style === "lens" && (
+            <Slider
+              label={t("Circle size")}
+              value={zoom.size}
+              min={GLASS.min}
+              max={GLASS.max}
+              step={2}
+              display={`${zoom.size.toString()}%`}
+              onChange={(size) => { set({ size }); }}
+            />
+          )}
           <section aria-label={t("Follow")} className="flex flex-col gap-3">
             <h3 className="text-xs font-medium text-fg">{t("Follow")}</h3>
             <SegmentedControl
@@ -108,8 +119,11 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
       action={<span className="text-xs text-fg-subtle tabular">{project.zooms.length}</span>}
     >
       <div className="flex flex-col gap-2.5">
-        <Button variant="primary" icon="zoomIn" disabled={onAdd === null} onClick={() => onAdd?.()}>
+        <Button variant="primary" icon="zoomIn" disabled={onAdd === null} onClick={() => onAdd?.("camera")}>
           {t("Add at playhead")}
+        </Button>
+        <Button icon="lens" disabled={onAdd === null} onClick={() => onAdd?.("lens")}>
+          {t("Add a circle zoom")}
         </Button>
         <Button icon="sparkle" disabled={!suggestable} onClick={onSuggest}>
           {t("Zoom automatically")}

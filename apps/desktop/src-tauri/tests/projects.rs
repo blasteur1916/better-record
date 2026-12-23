@@ -2,18 +2,25 @@
 //! H.264 video made by our encoder and muxer (red, then blue), with an input
 //! log. No window, and nothing from the screen.
 
-#![cfg(windows)]
 // Test helpers outside `#[test]` functions are not covered by clippy.toml's test exemptions.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::sync::Arc;
+use std::sync::OnceLock;
 use std::sync::mpsc::channel;
-use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use br_capture::wgc::{AdapterSelection, D3D11Device};
+#[cfg(windows)]
 use br_codec::mf::MfH264Encoder;
-use br_codec::{EncoderConfig, Submitted};
+#[cfg(target_os = "linux")]
+use br_codec::openh264::OpenH264Encoder as Encoder;
+#[cfg(target_os = "macos")]
+use br_codec::videotoolbox::VideoToolboxEncoder as Encoder;
+use br_codec::{EncodedPacket, EncoderConfig};
 use br_core::{DisplayId, ErrorCode, MediaTime, MonoTime, PhysicalRect, PhysicalSize, ScaleFactor};
 use br_desktop::appearance::Saver;
 use br_desktop::dto::{Appearance, ProjectStatus, SceneBackground};
@@ -26,9 +33,11 @@ use br_project::schema::{
     VideoTrack,
 };
 use br_project::{Bundle, BundlePath, Project, SegmentId};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 
 const SIZE: PhysicalSize = PhysicalSize::new(640, 360);
@@ -49,7 +58,26 @@ fn video() -> &'static [u8] {
     })
 }
 
-fn encode(path: &Path) {
+/// The packets of the test video, and its parameter sets if the encoder gives
+/// them apart.
+#[cfg(not(windows))]
+fn encoded() -> (Vec<EncodedPacket>, Option<Vec<u8>>) {
+    let mut encoder = Encoder::new(&EncoderConfig::new(SIZE, 60), MonoTime::from_nanos(0)).unwrap();
+    let mut packets = Vec::new();
+    for n in 0..FRAMES {
+        let color = if n < FRAMES / 2 { RED } else { BLUE };
+        let px = color.repeat((SIZE.width * SIZE.height) as usize);
+        let time = MediaTime::from_nanos(i64::from(n) * FRAME_NS);
+        let queued = encoder.encode_waiting(&px, SIZE.width as usize * 4, SIZE, time, &|| false);
+        assert!(queued.unwrap());
+        packets.extend(encoder.packets());
+    }
+    packets.extend(encoder.finish().unwrap().0);
+    (packets, None)
+}
+
+#[cfg(windows)]
+fn encoded() -> (Vec<EncodedPacket>, Option<Vec<u8>>) {
     let device = D3D11Device::create(&AdapterSelection::Default).unwrap();
     let origin = MonoTime::from_nanos(10_000_000_000);
     let mut encoder = MfH264Encoder::new(Arc::clone(&device), &EncoderConfig::new(SIZE, 60), origin).unwrap();
@@ -81,7 +109,7 @@ fn encode(path: &Path) {
         let offset = u64::try_from(i64::from(n) * FRAME_NS).unwrap();
         let pts = MonoTime::from_nanos(origin.as_nanos() + offset);
         let deadline = Instant::now() + Duration::from_secs(5);
-        while encoder.encode(&texture, SIZE, pts).unwrap() != Submitted::Queued {
+        while encoder.encode(&texture, SIZE, pts).unwrap() != br_codec::Submitted::Queued {
             assert!(Instant::now() < deadline, "frame {n} not queued");
             packets.extend(encoder.packets());
             std::thread::sleep(Duration::from_millis(2));
@@ -90,6 +118,11 @@ fn encode(path: &Path) {
     }
     let avcc = encoder.avcc();
     packets.extend(encoder.finish().unwrap().0);
+    (packets, avcc)
+}
+
+fn encode(path: &Path) {
+    let (packets, avcc) = encoded();
     let avcc = avcc.unwrap_or_else(|| {
         let (sps, pps) = br_mux::h264::parameter_sets(&packets[0].data).unwrap();
         br_mux::h264::avc_decoder_configuration_record(sps, pps).unwrap()

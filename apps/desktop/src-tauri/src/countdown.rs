@@ -28,6 +28,10 @@ pub struct Countdown {
 }
 
 impl Countdown {
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::Acquire)
+    }
+
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
     }

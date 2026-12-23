@@ -12,10 +12,27 @@ const PREVIOUS: &str = "better-record.old.log";
 /// A larger file is set aside when the app starts.
 const LARGEST: u64 = 2 * 1024 * 1024;
 
+fn folder(variable: &str) -> Option<PathBuf> {
+    std::env::var_os(variable).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
 /// `%LOCALAPPDATA%\Better Record\logs`.
+#[cfg(windows)]
 pub fn dir() -> Option<PathBuf> {
-    let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?;
-    Some(Path::new(&local).join("Better Record").join("logs"))
+    Some(folder("LOCALAPPDATA")?.join("Better Record").join("logs"))
+}
+
+/// `~/Library/Logs/Better Record`.
+#[cfg(target_os = "macos")]
+pub fn dir() -> Option<PathBuf> {
+    Some(folder("HOME")?.join("Library/Logs/Better Record"))
+}
+
+/// `~/.local/state/better-record/logs`.
+#[cfg(target_os = "linux")]
+pub fn dir() -> Option<PathBuf> {
+    let state = folder("XDG_STATE_HOME").or_else(|| Some(folder("HOME")?.join(".local/state")))?;
+    Some(state.join("better-record").join("logs"))
 }
 
 /// Starts writing; panics are written too.

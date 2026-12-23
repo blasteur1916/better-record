@@ -162,9 +162,9 @@ export function EditorView({
   const added = project && ready ? addZoom(project.zooms, "", toSource(clips, timeMs), project.durationMs) : null;
   const add =
     added &&
-    (() => {
+    ((style: ZoomBlock["style"]) => {
       const id = crypto.randomUUID();
-      onZooms(added.map((z) => (z.id === "" ? { ...z, id } : z)));
+      onZooms(added.map((z) => (z.id === "" ? { ...z, id, style } : z)));
       setSelected(id);
     });
 

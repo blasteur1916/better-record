@@ -232,6 +232,9 @@ impl<S: CursorSource> Writer<S> {
                 },
                 i32::from(delta),
             ),
+            RawKind::Shortcut { key } if self.options.own_shortcut.is_some_and(|c| c.is(raw.modifiers, key)) => {
+                return Ok(None);
+            }
             RawKind::Shortcut { key } => (InputKind::Shortcut, key),
             RawKind::Caret => {
                 self.stats.caret_moves += 1;

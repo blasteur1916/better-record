@@ -86,6 +86,7 @@ fn sample_project() -> Project {
         scale: 2.2,
         target: ZoomTarget::FollowCursor,
         style: br_project::schema::ZoomStyle::Camera,
+        glass: 0.8,
         motion: SpringParams::default(),
         origin: ZoomOrigin::Auto,
     }];

@@ -198,7 +198,7 @@ export function LibraryView({ library, onOpen, onOpenOther, onNewRecording, onEr
       <ConfirmDialog
         open={deleting}
         title={chosen.length === 1 ? t("Delete this recording?") : t("Delete {n} recordings?", { n: chosen.length })}
-        detail={t("They will be moved to the Recycle Bin.")}
+        detail={t("They will be moved to the trash.")}
         confirm={t("Delete")}
         onCancel={() => {
           setDeleting(false);

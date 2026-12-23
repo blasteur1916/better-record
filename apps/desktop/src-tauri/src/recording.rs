@@ -84,6 +84,7 @@ impl Recorder {
             encoder: EncoderPreference::HardwareFirst,
             adapter: None,
             webcam,
+            own_shortcut: crate::shortcut::chord(app),
             sound: SoundConfig {
                 system: sound.system,
                 microphone: match &sound.microphone {
@@ -233,6 +234,13 @@ fn finish(active: Active, app: &AppHandle, reason: Option<AppError>) -> Recordin
 
 fn finished(bundle: String, s: &SessionSummary, error: Option<AppError>) -> RecordingFinished {
     let dropped = s.capture.dropped_backpressure + s.encoder.dropped_no_slot;
+    tracing::info!(
+        "{} pictures recorded, {dropped} dropped ({} by the encoder)",
+        s.encoder.packets,
+        s.encoder.dropped_no_slot
+    );
+    // Fewer than one in a hundred cannot be seen.
+    let dropped = if dropped * 100 < s.encoder.packets { 0 } else { dropped };
     RecordingFinished {
         bundle,
         duration_ms: crate::dto::ms(s.duration),

@@ -9,7 +9,7 @@ const zoom = (id: string, startMs: number, endMs: number): ZoomBlock => ({
   endMs,
   scale: 180,
   focus: { kind: "cursor" },
-  style: "camera",
+  style: "camera", size: 94,
   auto: true,
 });
 const zooms = [zoom("a", 1000, 3000), zoom("b", 5000, 6000), zoom("c", 8000, 10_000)];

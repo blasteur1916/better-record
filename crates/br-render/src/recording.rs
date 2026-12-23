@@ -42,8 +42,6 @@ const SHORTCUT_OUT: i64 = 260_000_000;
 /// shorter side.
 const SHORTCUT_SIZE: f64 = 0.034;
 const SHORTCUT_BOTTOM: f64 = 0.06;
-/// The radius of the magnifying glass, in parts of the shorter side.
-const GLASS: f64 = 0.37;
 
 /// One frame, but for the video itself and the background.
 #[derive(Debug, Clone)]
@@ -153,7 +151,7 @@ impl Recording {
             LensDraw {
                 x: at.0,
                 y: at.1,
-                radius: GLASS * f64::from(canvas.width.min(canvas.height)) * glass.open,
+                radius: glass.size / 2.0 * f64::from(canvas.width.min(canvas.height)) * glass.open,
                 layout,
                 shutter,
                 cursor: self.cursor(time, &|t| through(t).0, style),
@@ -505,6 +503,7 @@ mod tests {
             scale: 2.0,
             target: ZoomTarget::FollowCursor,
             style: ZoomStyle::Lens,
+            glass: br_project::schema::GLASS,
             motion: SpringParams::default(),
             origin: ZoomOrigin::Manual,
         });
@@ -512,7 +511,7 @@ mod tests {
         let lens = p.extras.lens.unwrap();
         assert_eq!(p.layout.zoom, 1.0);
         assert!((lens.layout.scale() / p.layout.scale() - 2.0).abs() < 0.01);
-        assert!((lens.radius - 185.0).abs() < 3.0, "{}", lens.radius);
+        assert!((lens.radius - 235.0).abs() < 3.0, "{}", lens.radius);
         let (outside, inside) = (p.cursor.unwrap(), lens.cursor.unwrap());
         // The glass is on the cursor, up to the movements it ignores.
         assert!((outside.x - inside.x).hypot(outside.y - inside.y) < 14.0);

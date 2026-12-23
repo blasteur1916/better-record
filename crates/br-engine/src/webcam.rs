@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_
 use std::time::Duration;
 
 use br_capture::wgc::{AdapterSelection, D3D11Device};
+pub use br_codec::mf::WebcamInfo;
 use br_codec::mf::{MfH264Encoder, PictureSource, open_webcam};
 use br_codec::{EncoderConfig, EncoderPreference};
 use br_core::{MonoTime, MonotonicClock, PhysicalSize};
@@ -21,6 +22,11 @@ use crate::video_file::VideoFile;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
 /// A webcam that stopped answering is left behind after this.
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The webcams plugged in and the virtual cameras. Does not turn them on.
+pub fn webcams() -> Result<Vec<WebcamInfo>, EngineError> {
+    Ok(br_codec::mf::webcams()?)
+}
 
 /// What the project says of the track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

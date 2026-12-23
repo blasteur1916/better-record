@@ -1,9 +1,11 @@
 //! The web view that draws the page, kept small in memory.
 
 use tauri::WebviewWindow;
+#[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19,
 };
+#[cfg(windows)]
 use windows::core::Interface;
 
 /// The first ones are what the web view library sets when nothing is given.
@@ -16,7 +18,8 @@ const ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenPro
 #[derive(Debug, Clone, Copy)]
 pub struct Gpu(pub bool);
 
-/// What the browser is started with. The same for every window: they share it.
+/// What the browser is started with (on Windows; the web views of the other
+/// systems take nothing). The same for every window: they share it.
 /// Without the GPU it needs about 70 MB less, and leaves the GPU to the
 /// recording and the preview, which do not go through it.
 pub fn arguments(gpu: bool) -> String {
@@ -29,6 +32,7 @@ pub fn arguments(gpu: bool) -> String {
 
 /// Asks the browser to give back what it can while nobody uses the window
 /// (`low`), and to draw nothing while it is not on the screen.
+#[cfg(windows)]
 pub fn set_low_memory(window: &WebviewWindow, low: bool) {
     let hidden = low && window.is_minimized().unwrap_or(false);
     let asked = window.with_webview(move |webview| {
@@ -56,3 +60,7 @@ pub fn set_low_memory(window: &WebviewWindow, low: bool) {
         tracing::debug!("memory level of the web view: {e}");
     }
 }
+
+/// Only the web view of Windows can be asked.
+#[cfg(not(windows))]
+pub fn set_low_memory(_window: &WebviewWindow, _low: bool) {}

@@ -172,8 +172,8 @@ const pt: Dictionary = {
   "Ascending": "Crescente",
   "Loading recordings": "Carregando gravações",
   "No recording matches.": "Nenhuma gravação corresponde.",
-  "They will be moved to the Recycle Bin.": "Serão movidas para a Reciclagem.",
-  "\"{title}\" will be moved to the Recycle Bin.": "\"{title}\" será movida para a Reciclagem.",
+  "They will be moved to the trash.": "Serão movidas para a Reciclagem.",
+  "\"{title}\" will be moved to the trash.": "\"{title}\" será movida para a Reciclagem.",
   "Recording": "Gravação",
   "{title}, recording": "{title}, gravando",
   "Options for {title}": "Opções de {title}",
@@ -275,6 +275,14 @@ const pt: Dictionary = {
   "Next": "Seguinte",
   "Remove from the video": "Remover do vídeo",
   "Show in the video again": "Mostrar de novo no vídeo",
+  "Recording shortcut": "Atalho de gravação",
+  "Starts and stops a recording from any app": "Inicia e para uma gravação em qualquer app",
+  "Press the keys": "Prima as teclas",
+  "None": "Nenhum",
+  "another app already uses this shortcut": "outra app já usa este atalho",
+  "Add a circle zoom": "Adicionar um zoom em círculo",
+  "Circle size": "Tamanho do círculo",
+  "Paused while recording": "Em pausa durante a gravação",
 };
 
 export default pt;

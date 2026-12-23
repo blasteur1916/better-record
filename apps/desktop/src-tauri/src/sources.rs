@@ -2,7 +2,10 @@
 
 use br_capture::CaptureTarget;
 use br_core::{DisplayId, ErrorCode, WindowId};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::AppHandle;
+#[cfg(windows)]
+use tauri::{Manager, WebviewWindow};
+#[cfg(windows)]
 use windows::Win32::Graphics::Dwm::DwmFlush;
 
 use crate::dto::{DisplaySource, MicrophoneSource, SourceRef, Sources, WebcamSource, WindowSource};
@@ -80,9 +83,11 @@ pub fn preview(source: &SourceRef, width: u32) -> Result<String, AppError> {
 }
 
 /// While it exists, the app's window is on the screen but not in pictures of it.
+#[cfg(windows)]
 #[derive(Debug)]
 pub struct OutOfPictures(WebviewWindow);
 
+#[cfg(windows)]
 impl OutOfPictures {
     pub fn new(app: &AppHandle) -> Option<Self> {
         let window = app.get_webview_window("main")?;
@@ -99,6 +104,19 @@ impl OutOfPictures {
     }
 }
 
+/// macOS leaves the app out by itself; Linux cannot.
+#[cfg(not(windows))]
+#[derive(Debug)]
+pub struct OutOfPictures;
+
+#[cfg(not(windows))]
+impl OutOfPictures {
+    pub fn new(_app: &AppHandle) -> Option<Self> {
+        None
+    }
+}
+
+#[cfg(windows)]
 impl Drop for OutOfPictures {
     fn drop(&mut self) {
         if let Err(e) = self.0.set_content_protected(false) {
@@ -120,8 +138,7 @@ pub fn microphones() -> Result<Vec<MicrophoneSource>, AppError> {
 
 /// The webcams plugged in; this does not turn them on.
 pub fn webcams() -> Result<Vec<WebcamSource>, AppError> {
-    Ok(br_codec::mf::webcams()
-        .map_err(br_engine::EngineError::from)?
+    Ok(br_engine::webcam::webcams()?
         .into_iter()
         .map(|w| WebcamSource { id: w.id, name: w.name })
         .collect())

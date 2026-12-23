@@ -11,11 +11,13 @@ use std::time::{Duration, Instant};
 use br_core::ErrorCode;
 use br_engine::export::{ExportControl, ExportSettings, ExportSource, export};
 use br_project::schema::Edit;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
+use crate::countdown::Countdown;
 use crate::dto::{ExportFinished, ExportProgress};
 use crate::error::AppError;
+use crate::recording::Recorder;
 
 const PROGRESS_PERIOD: Duration = Duration::from_millis(150);
 /// How long closing the app waits for the export to stop and clean up.
@@ -99,8 +101,15 @@ fn run(app: &AppHandle, job: &ExportJob, control: &ExportControl) {
         .inspect_err(|e| tracing::warn!("the computer may go to sleep: {e}"));
     let outcome = std::thread::scope(|scope| {
         let work = scope.spawn(|| export(&job.source, &job.edit, job.settings, &job.destination, control));
+        let mut waited = Duration::ZERO;
         while !work.is_finished() {
-            report(app, control, start);
+            // Both would want the graphics card: the recording goes first.
+            let pause = app.state::<Countdown>().is_running() || app.state::<Recorder>().is_recording();
+            control.set_paused(pause);
+            if pause {
+                waited += PROGRESS_PERIOD;
+            }
+            report(app, control, start.elapsed().saturating_sub(waited));
             std::thread::sleep(PROGRESS_PERIOD);
         }
         work.join()
@@ -124,9 +133,8 @@ fn run(app: &AppHandle, job: &ExportJob, control: &ExportControl) {
     }
 }
 
-fn report(app: &AppHandle, control: &ExportControl, start: Instant) {
+fn report(app: &AppHandle, control: &ExportControl, elapsed: Duration) {
     let (frames, total) = control.progress();
-    let elapsed = start.elapsed();
     // An estimate from the first moments would jump around.
     let remaining_ms = (frames > 0 && elapsed > Duration::from_secs(1)).then(|| {
         let left = elapsed.as_millis() * u128::from(total.saturating_sub(frames)) / u128::from(frames);
@@ -136,6 +144,7 @@ fn report(app: &AppHandle, control: &ExportControl, start: Instant) {
     let progress = ExportProgress {
         percent: u32::try_from(percent).unwrap_or(100),
         remaining_ms,
+        paused: control.is_paused(),
     };
     if let Err(e) = progress.emit(app) {
         tracing::warn!("could not send the export's progress: {e}");

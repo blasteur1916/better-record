@@ -10,7 +10,7 @@ use std::num::NonZeroIsize;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tauri::AppHandle;
+use tauri::{AppHandle, WebviewWindow};
 use windows::Win32::Foundation::{
     ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
 };
@@ -26,9 +26,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use super::renderer::{Renderer, Shared, SurfaceHandle, Target};
 use crate::dto::ViewportLayout;
 use crate::error::AppError;
+use crate::viewport::renderer::{Renderer, Shared, SurfaceHandle, Target};
 
 const CLASS_NAME: PCWSTR = w!("BetterRecordPreview");
 const SUBCLASS_ID: usize = 0x4252_5650; // "BRVP"
@@ -51,7 +51,8 @@ pub struct Viewport {
 
 impl Viewport {
     /// Creates the child window and its render thread. Main thread only.
-    pub fn attach(app: &AppHandle, parent: HWND) -> Result<Self, AppError> {
+    pub fn attach(app: &AppHandle, window: &WebviewWindow) -> Result<Self, AppError> {
+        let parent = window.hwnd()?;
         // SAFETY: plain query of this module's handle.
         let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }.map_err(win32)?.into();
         register_class(hinstance)?;
@@ -115,6 +116,12 @@ impl Viewport {
     pub fn shared(&self) -> &Arc<Shared> {
         &self.shared
     }
+
+    /// The subclass follows the window by itself.
+    pub fn follow(&self) {}
+
+    /// The subclass stops drawing when the window goes away.
+    pub fn shutdown(&self) {}
 
     pub fn set_layout(&self, app: &AppHandle, layout: ViewportLayout) -> Result<(), AppError> {
         let layout = layout.validate()?;

@@ -7,6 +7,7 @@ import { usePlayer } from "./features/editor/usePlayer";
 import { useProject } from "./features/editor/useProject";
 import { LibraryView } from "./features/library/LibraryView";
 import { useLibrary } from "./features/library/useLibrary";
+import { currentChoice } from "./features/recording/lastChoice";
 import { NewRecordingView } from "./features/recording/NewRecordingView";
 import { useRecorder } from "./features/recording/useRecorder";
 import { SettingsView } from "./features/settings/SettingsView";
@@ -14,7 +15,7 @@ import { useSettings } from "./features/settings/useSettings";
 import { Titlebar } from "./features/shell/Titlebar";
 import { TopNav, type Page } from "./features/shell/TopNav";
 import { useSources } from "./features/sources/useSources";
-import { call, commands, describe, type RecordingFinished } from "./ipc";
+import { call, commands, describe, events, useEvent, type RecordingFinished } from "./ipc";
 import { t, translated } from "./i18n";
 import { appear, Callout, Logo } from "./ui";
 
@@ -63,6 +64,23 @@ export function App() {
     frameRate: settings.recordingRate,
     minimize: settings.minimize,
     automaticZooms: settings.automaticZooms,
+  });
+  const { status, start, clearError } = recorder;
+  const { close } = project;
+  useEvent(events.recordShortcutPressed, () => {
+    if (status !== "idle") return;
+    currentChoice()
+      .then((choice) => {
+        if (!choice) return;
+        // As with the button: the editor leaves the graphics card.
+        close();
+        clearError();
+        setView("record");
+        start(choice.source, choice.sound, choice.webcam);
+      })
+      .catch((e: unknown) => {
+        setNotice(describe(e));
+      });
   });
   const exporting = useExport((f) => {
     // In the editor, the export panel says it.

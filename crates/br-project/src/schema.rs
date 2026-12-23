@@ -519,8 +519,19 @@ pub struct Zoom {
     pub target: ZoomTarget,
     #[serde(default)]
     pub style: ZoomStyle,
+    /// The diameter of the magnifying glass, 1.0 being the shorter side of
+    /// the video.
+    #[serde(default = "default_glass")]
+    pub glass: f64,
     pub motion: SpringParams,
     pub origin: ZoomOrigin,
+}
+
+/// Large, and still with something of the video around it.
+pub const GLASS: f64 = 0.94;
+
+fn default_glass() -> f64 {
+    GLASS
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

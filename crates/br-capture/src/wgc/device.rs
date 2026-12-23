@@ -17,7 +17,8 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIAdapter1, IDXGIDevice3, IDXGIFactory1,
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIAdapter1, IDXGIDevice, IDXGIDevice3,
+    IDXGIFactory1,
 };
 use windows::core::Interface;
 
@@ -148,6 +149,19 @@ impl D3D11Device {
             context,
             adapter,
         }))
+    }
+
+    /// Its work goes before that of other devices on the same card: what is
+    /// recorded cannot wait, a preview or an export can.
+    pub fn go_first(&self) {
+        let set = self
+            .device
+            .cast::<IDXGIDevice>()
+            // SAFETY: plain setter on a valid interface, within its range.
+            .and_then(|d| unsafe { d.SetGPUThreadPriority(7) });
+        if let Err(e) = set {
+            tracing::info!("the graphics card gives the recording no priority: {e}");
+        }
     }
 
     pub fn device(&self) -> &ID3D11Device {

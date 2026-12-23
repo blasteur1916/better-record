@@ -64,6 +64,8 @@ pub struct RecordingConfig {
     pub sound: SoundConfig,
     /// From `br_codec::mf::webcams`.
     pub webcam: Option<String>,
+    /// The shortcut that stops the recording: not part of it.
+    pub own_shortcut: Option<br_input::Chord>,
     pub app_version: String,
 }
 
@@ -342,6 +344,7 @@ impl RecordingSession {
             geometry: Some(geometry_source),
             flush_interval: INPUT_FLUSH,
             synthetic_shortcuts: false,
+            own_shortcut: config.own_shortcut,
         })?;
         capture.begin()?;
         sounds.begin(origin);

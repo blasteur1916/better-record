@@ -9,7 +9,8 @@ use tauri_specta::{Builder, ErrorHandlingMode, collect_commands, collect_events}
 
 use crate::commands;
 use crate::dto::{
-    ExportFinished, ExportProgress, PlayerState, PreviewFault, RecordingFinished, RecordingProgress, SaveFailed,
+    ExportFinished, ExportProgress, PlayerState, PreviewFault, RecordShortcutPressed, RecordingFinished,
+    RecordingProgress, SaveFailed,
 };
 
 pub fn builder() -> Builder<tauri::Wry> {
@@ -24,6 +25,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::stop_recording,
             commands::set_recording_paused,
             commands::is_recording,
+            commands::record_shortcut,
+            commands::set_record_shortcut,
+            commands::ignore_record_shortcut,
             commands::list_projects,
             commands::project_thumbnail,
             commands::rename_project,
@@ -56,7 +60,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::set_viewport_layout,
         ])
         .events(collect_events![
-            RecordingProgress,
+            RecordShortcutPressed, RecordingProgress,
             RecordingFinished,
             PlayerState,
             PreviewFault,

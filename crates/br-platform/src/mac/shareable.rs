@@ -96,9 +96,22 @@ pub fn find_source(source: &Source) -> Result<(Retained<SCContentFilter>, String
                     operation: "SCShareableContent",
                     detail: format!("display {number} is missing"),
                 })?;
-            // SAFETY: a display that was just listed, and no window to leave out.
+            // Not our own windows, the ones to come included: the controls of
+            // the recording are over the display.
+            // SAFETY: plain accessors of immutable objects.
+            let ours: Vec<_> = unsafe { content.applications() }
+                .iter()
+                // SAFETY: the same.
+                .filter(|a| u32::try_from(unsafe { a.processID() }).is_ok_and(|id| id == std::process::id()))
+                .collect();
+            // SAFETY: a display and applications that were just listed.
             let filter = unsafe {
-                SCContentFilter::initWithDisplay_excludingWindows(SCContentFilter::alloc(), &display, &NSArray::new())
+                SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
+                    SCContentFilter::alloc(),
+                    &display,
+                    &NSArray::from_retained_slice(&ours),
+                    &NSArray::new(),
+                )
             };
             Ok((
                 filter,

@@ -11,8 +11,11 @@
 //! the visible area; the spike trimmed it 1 s after every resize, which cost
 //! a ~60 ms hitch after restoring the window on hybrid laptops.
 
+#[cfg(windows)]
 use std::num::NonZeroIsize;
 use std::path::PathBuf;
+#[cfg(not(windows))]
+use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -32,7 +35,6 @@ use br_render::cursors::CursorSet;
 use br_render::mapping::CaptureMapping;
 use br_render::recording::Recording;
 use br_render::{Compositor, Scene};
-use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
 use tauri::AppHandle;
 use tauri_specta::Event;
 
@@ -68,7 +70,8 @@ pub(super) struct Target {
     pub(super) height: u32,
     pub(super) scale: f64,
     pub(super) visible: bool,
-    /// `HMONITOR` of the window: a change re-sizes the swapchain.
+    /// `HMONITOR` of the window (0 on other systems): a change re-sizes the
+    /// swapchain.
     pub(super) monitor: isize,
 }
 
@@ -419,14 +422,84 @@ fn no_project() -> AppError {
 }
 
 /// The child window, moved onto the render thread.
+#[cfg(windows)]
 #[derive(Clone, Copy)]
 pub(super) struct SurfaceHandle(NonZeroIsize);
 
+#[cfg(windows)]
 impl SurfaceHandle {
     /// # Safety
     /// `hwnd` must be a valid window that outlives the renderer using it.
     pub(super) unsafe fn new(hwnd: NonZeroIsize) -> Self {
         Self(hwnd)
+    }
+
+    fn target(self) -> wgpu::SurfaceTargetUnsafe {
+        use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
+        wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())),
+            raw_window_handle: RawWindowHandle::Win32(Win32WindowHandle::new(self.0)),
+        }
+    }
+}
+
+/// The child window, moved onto the render thread.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+pub(super) struct SurfaceHandle {
+    connection: NonNull<std::ffi::c_void>,
+    screen: i32,
+    window: std::num::NonZeroU32,
+}
+
+// SAFETY: connections of XCB may be used from any thread, several at a time.
+#[cfg(target_os = "linux")]
+unsafe impl Send for SurfaceHandle {}
+
+#[cfg(target_os = "linux")]
+impl SurfaceHandle {
+    /// # Safety
+    /// `connection` must be one of XCB, and `window` a window it knows; both
+    /// must outlive the renderer using them.
+    pub(super) unsafe fn new(connection: NonNull<std::ffi::c_void>, screen: i32, window: u32) -> Option<Self> {
+        Some(Self {
+            connection,
+            screen,
+            window: std::num::NonZeroU32::new(window)?,
+        })
+    }
+
+    fn target(self) -> wgpu::SurfaceTargetUnsafe {
+        use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XcbDisplayHandle, XcbWindowHandle};
+        wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(RawDisplayHandle::Xcb(XcbDisplayHandle::new(
+                Some(self.connection),
+                self.screen,
+            ))),
+            raw_window_handle: RawWindowHandle::Xcb(XcbWindowHandle::new(self.window)),
+        }
+    }
+}
+
+/// The Metal layer of the child view, moved onto the render thread.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy)]
+pub(super) struct SurfaceHandle(NonNull<std::ffi::c_void>);
+
+// SAFETY: a Metal layer may be drawn into from any thread.
+#[cfg(target_os = "macos")]
+unsafe impl Send for SurfaceHandle {}
+
+#[cfg(target_os = "macos")]
+impl SurfaceHandle {
+    /// # Safety
+    /// `layer` must be a `CAMetalLayer` that outlives the renderer using it.
+    pub(super) unsafe fn new(layer: NonNull<std::ffi::c_void>) -> Self {
+        Self(layer)
+    }
+
+    fn target(self) -> wgpu::SurfaceTargetUnsafe {
+        wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(self.0.as_ptr())
     }
 }
 
@@ -615,12 +688,8 @@ struct Surface {
 
 impl Surface {
     fn new(gpu: Arc<GpuContext>, handle: SurfaceHandle) -> Result<Self, AppError> {
-        let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-            raw_display_handle: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())),
-            raw_window_handle: RawWindowHandle::Win32(Win32WindowHandle::new(handle.0)),
-        };
-        // SAFETY: the child window outlives the render thread (see `SurfaceHandle::new`).
-        let surface = unsafe { gpu.instance().create_surface_unsafe(target) }
+        // SAFETY: what it draws into outlives the render thread (see `SurfaceHandle::new`).
+        let surface = unsafe { gpu.instance().create_surface_unsafe(handle.target()) }
             .map_err(|e| AppError::new(ErrorCode::Os, format!("cannot create the preview surface: {e}")))?;
         if !gpu.adapter().is_surface_supported(&surface) {
             return Err(AppError::new(
@@ -684,7 +753,13 @@ impl Surface {
     }
 
     fn fit(&mut self, size: (u32, u32), monitor: isize) {
-        if let Some(wanted) = reallocation(self.allocated, size, monitor) {
+        // Only Windows shows a part of a larger swapchain as it is.
+        let wanted = if cfg!(windows) {
+            reallocation(self.allocated, size, monitor)
+        } else {
+            (self.allocated != Some((size, monitor))).then_some(size)
+        };
+        if let Some(wanted) = wanted {
             let t = Instant::now();
             self.config.width = wanted.0;
             self.config.height = wanted.1;

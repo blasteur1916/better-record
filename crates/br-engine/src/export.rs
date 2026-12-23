@@ -104,6 +104,7 @@ pub fn output_size(aspect: Aspect, video: PhysicalSize, lines: u32) -> PhysicalS
 #[derive(Debug, Default)]
 pub struct ExportControl {
     cancelled: AtomicBool,
+    paused: AtomicBool,
     frames: AtomicU32,
     total: AtomicU32,
 }
@@ -112,6 +113,21 @@ impl ExportControl {
     /// The export ends shortly after, leaving no file.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
+    }
+
+    /// Nothing is drawn or encoded while `paused`.
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Release);
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Acquire)
+    }
+
+    fn wait_while_paused(&self) {
+        while self.is_paused() && !self.is_cancelled() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -227,6 +243,7 @@ pub fn export(
         writer: None,
     };
     for n in 0..total {
+        control.wait_while_paused();
         if control.is_cancelled() {
             return Ok(None);
         }

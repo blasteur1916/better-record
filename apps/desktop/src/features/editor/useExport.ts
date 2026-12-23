@@ -7,7 +7,7 @@ export type ExportState =
   | { kind: "idle" }
   /** The dialog asking where to save is open. */
   | { kind: "choosing" }
-  | { kind: "running"; percent: number; remainingMs: number | null; cancelling: boolean }
+  | { kind: "running"; percent: number; remainingMs: number | null; paused: boolean; cancelling: boolean }
   | { kind: "done"; path: string }
   | { kind: "failed"; message: string };
 
@@ -22,7 +22,7 @@ export function useExport(onFinished: (f: ExportFinished) => void): Exporting {
   const [state, setState] = useState<ExportState>({ kind: "idle" });
 
   useEvent(events.exportProgress, (p) => {
-    setState((s) => ({ kind: "running", percent: p.percent, remainingMs: p.remainingMs, cancelling: s.kind === "running" && s.cancelling }));
+    setState((s) => ({ kind: "running", percent: p.percent, remainingMs: p.remainingMs, paused: p.paused, cancelling: s.kind === "running" && s.cancelling }));
   });
   useEvent(events.exportFinished, (f) => {
     setState(f.error ? { kind: "failed", message: f.error.message } : f.cancelled ? { kind: "idle" } : { kind: "done", path: f.path });
@@ -35,7 +35,7 @@ export function useExport(onFinished: (f: ExportFinished) => void): Exporting {
       .then((started) => {
         // Progress may already have arrived.
         setState((s) =>
-          s.kind !== "choosing" ? s : started ? { kind: "running", percent: 0, remainingMs: null, cancelling: false } : { kind: "idle" },
+          s.kind !== "choosing" ? s : started ? { kind: "running", percent: 0, remainingMs: null, paused: false, cancelling: false } : { kind: "idle" },
         );
       })
       .catch((e: unknown) => {

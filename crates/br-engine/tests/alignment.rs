@@ -363,6 +363,7 @@ fn the_recorded_pointer_lands_on_what_it_pointed_at() {
         adapter: adapter(),
         sound: SoundConfig::default(),
         webcam: None,
+        own_shortcut: None,
         app_version: "test".into(),
     })
     .unwrap();
@@ -514,6 +515,7 @@ fn a_pause_is_not_recorded() {
         adapter: adapter(),
         sound: SoundConfig::default(),
         webcam: None,
+        own_shortcut: None,
         app_version: "test".into(),
     })
     .unwrap();

@@ -6,6 +6,7 @@ import { formatClock } from "../../lib/time";
 import { Button, Callout, cn, Icon, Menu, Spinner, spring, type IconName, type MenuItem } from "../../ui";
 import type { Settings } from "../settings/useSettings";
 import type { SourcesState } from "../sources/useSources";
+import { rememberChoice } from "./lastChoice";
 import { usePreviews } from "./usePreviews";
 import type { RecorderState } from "./useRecorder";
 import { useSound, type SoundChoice } from "./useSound";
@@ -78,6 +79,11 @@ export function NewRecordingView({ sources, recorder, settings }: Props) {
       window.removeEventListener("focus", all);
     };
   }, [idle, refresh, refreshSound, refreshWebcam]);
+
+  // Read again by the shortcut when it is pressed.
+  useEffect(() => {
+    if (card) rememberChoice({ source: { kind, id: card.id }, sound: sound.sources, webcam: webcam.webcam?.id ?? null });
+  });
 
   const previews = usePreviews(
     kind,

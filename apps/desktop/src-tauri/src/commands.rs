@@ -153,6 +153,28 @@ pub async fn choose_recordings_folder(app: AppHandle, title: String) -> Result<b
     .await
 }
 
+/// The keys that start and stop a recording, e.g. `Ctrl+Shift+F9`.
+#[tauri::command]
+pub fn record_shortcut(app: AppHandle) -> Option<String> {
+    crate::shortcut::chosen(&app)
+}
+
+/// Chooses them; `None` for no shortcut.
+#[tauri::command]
+pub async fn set_record_shortcut(app: AppHandle, keys: Option<String>) -> Result<(), AppError> {
+    blocking(move || crate::shortcut::choose(&app, keys)).await
+}
+
+/// While other keys are being chosen, until `set_record_shortcut`.
+#[tauri::command]
+pub async fn ignore_record_shortcut(app: AppHandle) -> Result<(), AppError> {
+    blocking(move || {
+        crate::shortcut::ignore(&app);
+        Ok(())
+    })
+    .await
+}
+
 /// Whether the page is drawn by the GPU (from the next start of the app).
 #[tauri::command]
 pub fn smooth_animations(app: AppHandle) -> bool {

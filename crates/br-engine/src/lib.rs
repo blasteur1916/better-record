@@ -14,6 +14,21 @@ pub mod session;
 mod video_file;
 #[cfg(windows)]
 pub mod webcam;
+#[cfg(not(windows))]
+pub mod webcam {
+    //! Webcams are not recorded on Linux and macOS yet: none is listed.
+
+    /// A webcam that can be recorded.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct WebcamInfo {
+        pub id: String,
+        pub name: String,
+    }
+
+    pub fn webcams() -> Result<Vec<WebcamInfo>, crate::EngineError> {
+        Ok(Vec::new())
+    }
+}
 
 use std::path::{Path, PathBuf};
 
