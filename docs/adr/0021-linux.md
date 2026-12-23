@@ -31,6 +31,13 @@ one system opens on the other.
   `polledMoves`.
 - Typed text is not recorded, as on Windows: only shortcuts and special keys.
 
+## Controls of a recording
+
+No window can be left out of the picture of a display. The controls go to
+another display; with a single one, they are an icon with a menu in the panel
+of the desktop. When that menu stops the recording, the clicks of its last two
+seconds make no automatic zoom.
+
 ## What it costs
 
 i7-12700H, release, virtual 1920 x 1080 display:

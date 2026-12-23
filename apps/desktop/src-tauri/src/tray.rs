@@ -1,6 +1,7 @@
 //! Pause and stop in the desktop's panel. Linux cannot leave the controls out
 //! of the picture of a display: with a single one, they are here.
 
+use br_core::MediaTime;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
@@ -11,6 +12,8 @@ use crate::recording::Recorder;
 const ID: &str = "recording";
 const PAUSE: &str = "pause";
 const STOP: &str = "stop";
+/// Time to click on the icon, then on its menu: those clicks are recorded.
+const MENU: MediaTime = MediaTime::from_nanos(2_000_000_000);
 
 /// A desktop without a panel shows nothing: the shortcut and the window of
 /// the app stop the recording too.
@@ -74,7 +77,7 @@ fn stop_apart(app: &AppHandle) {
     let app = app.clone();
     let stopping = std::thread::Builder::new().name("stop".into()).spawn(move || {
         // The end is reported by its event.
-        if let Err(e) = app.state::<Recorder>().stop(&app) {
+        if let Err(e) = app.state::<Recorder>().stop_after(&app, MENU) {
             tracing::warn!("stopping from the panel: {e:?}");
         }
     });

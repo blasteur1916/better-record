@@ -195,9 +195,14 @@ pub fn first_zooms(project: &mut LoadedProject) {
     Track::new(project.segment, project.duration, &project.events, &mapping).suggest(&mut project.edit);
 }
 
-/// Gives the recording at `root`, which has just ended, its first zooms.
-pub fn generate(root: &Path) -> Result<(), AppError> {
+/// Gives the recording at `root`, which has just ended, its first zooms. The
+/// clicks of the last `stopping` are the ones that ended it.
+pub fn generate(root: &Path, stopping: MediaTime) -> Result<(), AppError> {
     let mut project = crate::project::load(root)?;
+    let end = project.duration.as_nanos() - stopping.as_nanos();
+    project
+        .events
+        .retain(|e| e.kind != InputKind::Press || e.time.as_nanos() < end);
     first_zooms(&mut project);
     crate::appearance::save_edit(root, project.edit.clone())
 }

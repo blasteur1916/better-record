@@ -11,9 +11,8 @@ const HOLD: i64 = 1_600_000_000;
 /// Between two zooms the whole picture is shown at least this long;
 /// otherwise they are one.
 const MIN_GAP: i64 = 1_200_000_000;
-/// What starts this close to the end are the clicks that stop the recording:
-/// two, in the panel of a Linux desktop.
-const STOP_CLICK: i64 = 2_000_000_000;
+/// What starts this close to the end is the click that stops the recording.
+const STOP_CLICK: i64 = 1_000_000_000;
 
 /// The enlargement of generated zooms.
 pub const SCALE: f64 = 1.8;

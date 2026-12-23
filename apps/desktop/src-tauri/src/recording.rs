@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use br_capture::CaptureTarget;
 use br_codec::EncoderPreference;
-use br_core::ErrorCode;
+use br_core::{ErrorCode, MediaTime};
 use br_engine::session::{MicrophoneChoice, RecordingConfig, RecordingSession, SessionSummary, SoundConfig};
 use br_platform::KeepAwake;
 use tauri::AppHandle;
@@ -139,6 +139,11 @@ impl Recorder {
     /// Stops the recording (bounded: see `RecordingSession::stop`) and
     /// reports how it ended.
     pub fn stop(&self, app: &AppHandle) -> Result<RecordingFinished, AppError> {
+        self.stop_after(app, MediaTime::from_nanos(0))
+    }
+
+    /// The same, where the clicks of the last `stopping` were on the controls.
+    pub(crate) fn stop_after(&self, app: &AppHandle, stopping: MediaTime) -> Result<RecordingFinished, AppError> {
         if let Some((stop, thread)) = lock(&self.monitor).take() {
             stop.store(true, Ordering::Release);
             if thread.join().is_err() {
@@ -148,7 +153,7 @@ impl Recorder {
         let active = lock(&self.active)
             .take()
             .ok_or_else(|| AppError::new(ErrorCode::Internal, "no recording is running"))?;
-        Ok(finish(active, app, None))
+        Ok(finish(active, app, None, stopping))
     }
 }
 
@@ -186,7 +191,7 @@ fn monitor(active: &Mutex<Option<Active>>, stop: &AtomicBool, app: &AppHandle) {
             tracing::warn!("the recording ended on its own (source lost, pipeline error or full disk)");
             let ended = lock(active).take();
             if let Some(a) = ended {
-                finish(a, app, reason);
+                finish(a, app, reason, MediaTime::from_nanos(0));
             }
             return;
         }
@@ -203,7 +208,7 @@ fn low_on_space(bundle: &Path, needed: u64) -> bool {
 
 /// Stops `active`, emits `RecordingFinished` and returns it. `reason`: why
 /// a recording that is complete ended early.
-fn finish(active: Active, app: &AppHandle, reason: Option<AppError>) -> RecordingFinished {
+fn finish(active: Active, app: &AppHandle, reason: Option<AppError>, stopping: MediaTime) -> RecordingFinished {
     let bundle = active.bundle.display().to_string();
     let minimized = active.options.minimize;
     crate::pill::hide(app);
@@ -211,7 +216,7 @@ fn finish(active: Active, app: &AppHandle, reason: Option<AppError>) -> Recordin
         Ok(summary) => {
             // The recording itself is complete: without zooms it still opens.
             if active.options.automatic_zooms
-                && let Err(e) = crate::zooms::generate(&active.bundle)
+                && let Err(e) = crate::zooms::generate(&active.bundle, stopping)
             {
                 tracing::warn!("no automatic zooms: {e}");
             }

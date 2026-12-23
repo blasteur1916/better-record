@@ -332,7 +332,7 @@ fn opening_repairs_an_interrupted_recording_and_holds_the_bundle() {
 fn a_finished_recording_gets_zooms_from_its_clicks_once() {
     let dir = tempfile::tempdir().unwrap();
     let root = bundle(dir.path(), "a", RecordingStatus::Complete, 0);
-    zooms::generate(&root).unwrap();
+    zooms::generate(&root, MediaTime::from_nanos(0)).unwrap();
     let mut edit = Bundle::open(&root).unwrap().1.edit;
     assert_eq!(edit.zooms.len(), 1);
     assert!(edit.zooms[0].start < edit.zooms[0].end);
