@@ -39,7 +39,8 @@ export function ScenePanel({ project, appearance, wallpapers, onChange, onError 
   const kind: Kind = background.kind === "image" ? "wallpaper" : background.kind;
   const current = useBackgroundCss(project, background);
   const set = (change: Partial<Appearance>) => {
-    onChange({ ...appearance, ...change });
+    // Choosing what is around the recording is wanting to see it.
+    onChange({ ...appearance, ...change, screenOnly: false });
   };
   const pictures = wallpapers.map((name) => ({
     name: name.charAt(0).toUpperCase() + name.slice(1),
@@ -60,6 +61,7 @@ export function ScenePanel({ project, appearance, wallpapers, onChange, onError 
     if (next !== kind && first) set({ background: first.background });
   };
   const isDefault =
+    !appearance.screenOnly &&
     sameBackground(background, defaults.background) &&
     (["padding", "cornerRadius", "shadowOpacity", "shadowBlur"] as const).every(
       (k) => appearance[k] === defaults[k],

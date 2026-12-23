@@ -49,8 +49,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4.6.10", features = ["derive"] }
 ctrlc = "3.5.4"
 libc = "0.2.192"
-openh264 = "0.9.10"
-openh264-sys2 = "0.9.10"
+# Never "source": Cisco's patent licence only covers its own builds (ADR 0021).
+openh264 = { version = "0.9.10", default-features = false, features = ["libloading"] }
+openh264-sys2 = { version = "0.9.10", default-features = false, features = ["libloading"] }
+bzip2 = "0.6.1"
 oxideav-aac = "0.2.0"
 pulseaudio = "0.3.2"
 block2 = "0.6.2"

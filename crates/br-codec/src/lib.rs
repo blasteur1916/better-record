@@ -194,6 +194,10 @@ pub enum CodecError {
     Unsupported(&'static str),
     #[error("no usable H.264 encoder: {0}")]
     NoEncoder(String),
+    #[error("the video codec could not be downloaded from Cisco, check the internet connection: {0}")]
+    VideoCodecMissing(String),
+    #[error("the video codec is turned off: turn it on in the settings")]
+    VideoCodecOff,
     #[error("{operation} failed on the NVIDIA card: status {status} {detail}")]
     Nvenc {
         operation: &'static str,
@@ -227,12 +231,12 @@ pub enum CodecError {
 impl CodecError {
     pub fn code(&self) -> ErrorCode {
         match self {
-            Self::Unsupported(_) | Self::NoEncoder(_) => ErrorCode::Unsupported,
+            Self::Unsupported(_) | Self::NoEncoder(_) | Self::VideoCodecOff => ErrorCode::Unsupported,
             Self::Bitstream(_) | Self::Container(_) => ErrorCode::InvalidData,
             Self::WorkerStopped(_) | Self::DrainTimeout(_) => ErrorCode::Internal,
             // The device is gone or was never usable.
             Self::Nvenc { status: 4 | 5, .. } => ErrorCode::DeviceLost,
-            Self::Nvenc { .. } | Self::Webcam(_) => ErrorCode::Os,
+            Self::Nvenc { .. } | Self::Webcam(_) | Self::VideoCodecMissing(_) => ErrorCode::Os,
             Self::CameraDenied => ErrorCode::PermissionDenied,
             #[cfg(target_os = "macos")]
             Self::VideoToolbox { .. } => ErrorCode::Os,

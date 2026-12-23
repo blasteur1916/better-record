@@ -395,6 +395,40 @@ pub struct Canvas {
     pub fit: Fit,
     pub background: Background,
     pub frame: Frame,
+    /// Only the recording, edge to edge. The background, the frame and the
+    /// webcam keep their settings, for when they come back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub screen_only: bool,
+}
+
+impl Canvas {
+    /// The shape that is drawn: without a background, nothing can show beside
+    /// a recording that has to be whole.
+    pub fn shown_aspect(&self) -> Aspect {
+        if self.screen_only && self.fit == Fit::Contain {
+            Aspect::Source
+        } else {
+            self.aspect
+        }
+    }
+
+    /// The frame that is drawn.
+    pub fn shown_frame(&self) -> Frame {
+        if !self.screen_only {
+            return self.frame;
+        }
+        Frame {
+            padding: 0.0,
+            corner_radius: 0.0,
+            shadow: Shadow {
+                opacity: 0.0,
+                ..self.frame.shadow
+            },
+            // It would uncover the background.
+            tilt: 0.0,
+            motion_blur: self.frame.motion_blur,
+        }
+    }
 }
 
 impl Default for Canvas {
@@ -409,6 +443,7 @@ impl Default for Canvas {
             fit: Fit::default(),
             background: Background::Wallpaper { name: "dusk".into() },
             frame: Frame::default(),
+            screen_only: false,
         }
     }
 }

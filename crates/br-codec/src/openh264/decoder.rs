@@ -3,7 +3,6 @@
 use std::collections::VecDeque;
 
 use br_core::{MediaTime, PhysicalSize};
-use openh264::OpenH264API;
 use openh264::decoder::{DecodedYUV, Decoder as Inner, DecoderConfig, Flush};
 use openh264::formats::YUVSource;
 
@@ -45,7 +44,7 @@ impl OpenH264Decoder {
         // whether another comes before it.
         let config = DecoderConfig::new().flush_after_decode(Flush::Flush);
         Ok(Self {
-            decoder: Inner::with_api_config(OpenH264API::from_source(), config).map_err(failed)?,
+            decoder: Inner::with_api_config(super::library::api()?, config).map_err(failed)?,
             ready: VecDeque::new(),
             skip_until: MediaTime::ZERO,
         })

@@ -113,6 +113,7 @@ jobs:
           cliclick c:900,394; sleep 1
           cliclick c:308,260; sleep 2; shot background
           key 'keystroke "z" using command down'; sleep 2; shot undone
+          cliclick c:1030,116; sleep 2; shot screen-only
           key 'keystroke "e" using command down'; sleep 2; shot export
           # Where the button is with and without a notice above.
           cliclick c:220,391; sleep 1; cliclick c:220,346; sleep 4; shot where-to-save

@@ -11,12 +11,14 @@ const shapes: readonly { value: Aspect; label: string; icon: IconName }[] = [
   { value: "portrait", label: "9:16", icon: "tall" },
 ];
 
-type Shape = Pick<Appearance, "aspect" | "cover">;
+type Shape = Pick<Appearance, "aspect" | "cover" | "screenOnly">;
 
 type Props = Shape & { onChange: (shape: Shape) => void; enabled: boolean };
 
 /** Above the preview: the canvas's shape, and whether the recording fills it. */
-export function CanvasBar({ aspect, cover, onChange, enabled }: Props) {
+export function CanvasBar({ aspect: chosen, cover, screenOnly, onChange, enabled }: Props) {
+  // With nothing around it, a recording that is not cropped keeps its own shape.
+  const aspect = screenOnly && !cover ? "source" : chosen;
   const button = (selected: boolean) =>
     cn(
       "flex h-8 items-center gap-2 rounded-md px-3 text-xs font-semibold transition-colors",
@@ -34,7 +36,7 @@ export function CanvasBar({ aspect, cover, onChange, enabled }: Props) {
           disabled={!enabled}
           onClick={() => {
             // A wide recording would be tiny in a tall frame: fill it by default.
-            if (o.value !== aspect) onChange({ aspect: o.value, cover: o.value === "portrait" });
+            if (o.value !== aspect) onChange({ aspect: o.value, cover: o.value !== "source" && (screenOnly || o.value === "portrait"), screenOnly });
           }}
           className={button(o.value === aspect)}
         >
@@ -43,24 +45,35 @@ export function CanvasBar({ aspect, cover, onChange, enabled }: Props) {
         </button>
       ))}
     </div>
-      {aspect !== "source" && (
-        <>
-          <span className="mx-2 h-4 w-px bg-line-strong" aria-hidden="true" />
+      <span className="mx-2 h-4 w-px bg-line-strong" aria-hidden="true" />
+      {aspect !== "source" && !screenOnly && (
           <button
             type="button"
             aria-pressed={cover}
             title={t("Fill the frame and follow the cursor, instead of showing the whole recording")}
             disabled={!enabled}
             onClick={() => {
-              onChange({ aspect, cover: !cover });
+              onChange({ aspect, cover: !cover, screenOnly });
             }}
             className={button(cover)}
           >
             <Icon name="maximize" size={18} />
             {t("Fill")}
           </button>
-        </>
       )}
+      <button
+        type="button"
+        aria-pressed={screenOnly}
+        title={t("Only the recording, edge to edge: no background and no webcam")}
+        disabled={!enabled}
+        onClick={() => {
+          onChange({ aspect: chosen, cover, screenOnly: !screenOnly });
+        }}
+        className={button(screenOnly)}
+      >
+        <Icon name="display" size={18} />
+        {t("Screen only")}
+      </button>
     </div>
   );
 }

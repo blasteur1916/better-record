@@ -15,6 +15,7 @@ const project = (title: string, createdAt: string): ProjectSummary => ({
   status: "complete",
   appearance: {
     aspect: "landscape",
+    screenOnly: false,
     background: { kind: "solid", color: "#000000" },
     padding: 0,
     cornerRadius: 0,

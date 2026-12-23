@@ -103,6 +103,7 @@ system.
 | Smooth cursor, in several styles | Yes | Yes | Yes |
 | Click effects | Yes | Yes | Yes |
 | Backgrounds, rounded corners and shadows | Yes | Yes | Yes |
+| Screen only: no background, no webcam | Yes | Yes | Yes |
 | 16:9, 1:1 and 9:16 formats | Yes | Yes | Yes |
 | Cuts, speed, undo and redo | Yes | Yes | Yes |
 | Blurred areas | Yes | Yes | Yes |
@@ -181,7 +182,9 @@ In short (the [full policy](https://better-record.com/privacy/) is on the websit
   the place of the text cursor are, to make the zooms.
 - No statistics, no account. The app uses the network for three things: looking
   for a new version (can be turned off), downloading the speech model the first
-  time you make subtitles, and sending a video when you ask for it.
+  time you make subtitles, and sending a video when you ask for it. On Linux, it
+  also downloads its video codec from Cisco, once (OpenH264 Video Codec provided
+  by Cisco Systems, Inc.).
 
 ## Building it
 

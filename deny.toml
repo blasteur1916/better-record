@@ -40,6 +40,8 @@ allow = [
     "Unlicense",
     # The list of certificate authorities (webpki-roots).
     "CDLA-Permissive-2.0",
+    # bzip2.
+    "bzip2-1.0.6",
 ]
 
 [licenses.private]

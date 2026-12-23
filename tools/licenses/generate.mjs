@@ -80,6 +80,11 @@ for (const p of all) {
   const text = p.texts.join("\n\n") || `Published under: ${p.licence} (the package has no licence file).`;
   groups.set(text, [...(groups.get(text) ?? []), `${p.name} ${p.version} (${p.licence})`]);
 }
+if (target.includes("linux")) {
+  // Downloaded by the app: its licence asks to be shown with it.
+  const text = readFileSync(join(root, "crates/br-codec/src/openh264/LICENSE-CISCO.txt"), "utf8").replaceAll("\r\n", "\n").trim();
+  groups.set(text, ["OpenH264 Video Codec provided by Cisco Systems, Inc. (downloaded from Cisco)"]);
+}
 const line = "=".repeat(78);
 const body = [...groups].map(([text, names]) => `${line}\n${names.join("\n")}\n${line}\n\n${text}\n`);
 mkdirSync(dirname(output), { recursive: true });

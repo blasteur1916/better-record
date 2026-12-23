@@ -73,6 +73,13 @@ export const commands = {
 	/** Whether the page is drawn by the GPU (from the next start of the app). */
 	smoothAnimations: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("smooth_animations", undefined, options),
 	setSmoothAnimations: (on: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_smooth_animations", { on }, options)),
+	/**
+	 * Whether the user wants Cisco's video codec. `None` where the system or the
+	 * graphics card has one.
+	 */
+	videoCodec: (options?: InvokeOptions) => __TAURI_INVOKE<boolean | null>("video_codec", undefined, options),
+	/** Turned on, it is downloaded from Cisco; turned off, it is deleted. */
+	setVideoCodec: (on: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_video_codec", { on }, options)),
 	/** Asks for a `.brec` bundle (a folder). `None` when cancelled. */
 	pickProject: (title: string, options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("pick_project", { title }, options)),
 	/**
@@ -230,6 +237,8 @@ export type Appearance = {
 	aspect: SceneAspect,
 	/**  Covers the frame, following the cursor, instead of showing everything. */
 	cover: boolean,
+	/**  Only the recording, edge to edge: no background, no webcam. */
+	screenOnly: boolean,
 	background: SceneBackground,
 	/**  0 to 450. */
 	padding: number,

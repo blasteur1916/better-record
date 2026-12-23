@@ -158,7 +158,12 @@ export function EditorView({
   };
   const layoutAt = (id: string, layout: WebcamPlace) =>
     project && ready ? addLayout(layouts, id, layout, toSource(clips, timeMs), project.durationMs) : null;
+  /** Changing it is wanting to see it. */
+  const showWebcam = () => {
+    if (project?.appearance.screenOnly) onAppearance({ ...project.appearance, screenOnly: false });
+  };
   const addWebcamLayout = (layout: WebcamPlace) => {
+    showWebcam();
     const id = crypto.randomUUID();
     const added = layoutAt(id, layout);
     if (!project || !added) return;
@@ -166,6 +171,7 @@ export function EditorView({
     setSelected(id);
   };
   const placeWebcam = () => {
+    showWebcam();
     if (!project) return;
     call(commands.suggestWebcam())
       .then((places) => {
@@ -362,7 +368,10 @@ export function EditorView({
                 webcam={project.hasWebcam ? project.webcam : null}
                 selected={selected}
                 onSelect={select}
-                onChange={onWebcam}
+                onChange={(webcam) => {
+                  showWebcam();
+                  onWebcam(webcam);
+                }}
                 onAdd={layoutAt("", "full") ? addWebcamLayout : null}
                 onRemove={removeLayout}
                 onAuto={project.captions.lines.length > 0 ? placeWebcam : null}
@@ -432,6 +441,7 @@ export function EditorView({
           <CanvasBar
             aspect={project?.appearance.aspect ?? "landscape"}
             cover={project?.appearance.cover ?? false}
+            screenOnly={project?.appearance.screenOnly ?? false}
             enabled={ready}
             onChange={(shape) => {
               if (project) onAppearance({ ...project.appearance, ...shape });

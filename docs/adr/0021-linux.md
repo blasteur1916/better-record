@@ -22,10 +22,14 @@ one system opens on the other.
 - **X11 before Wayland.** X11 can be tested on a virtual display, here and in
   CI. Wayland needs the desktop portal and PipeWire: a dialog for each
   recording, and no global pointer position outside the video stream.
-- **OpenH264.** BSD licence, no program to install. It is compiled from source,
-  so Cisco's patent licence, which only covers the binaries that Cisco
-  distributes, does not apply to our builds. This has to be settled before a
-  Linux version is distributed.
+- **OpenH264, Cisco's own build.** Cisco's H.264 patent licence only covers the
+  binaries that Cisco distributes, under four conditions
+  (`crates/br-codec/src/openh264/LICENSE-CISCO.txt`), so the app never contains
+  it. It is downloaded from Cisco to `~/.local/share/better-record` when the
+  app first starts, or when it is first needed, and checked against a known
+  SHA-256 before each use. The settings show Cisco's notice beside a switch
+  that turns it off and deletes it; nothing can then be recorded or exported.
+  Version 0.1.0 had OpenH264 compiled from source instead.
 - **Pointer polling.** Programs can move the pointer without a raw event. Its
   position is also read when nothing else happens; those moves are counted as
   `polledMoves`.

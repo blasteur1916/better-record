@@ -1127,7 +1127,7 @@ impl RenderThread {
             .playback
             .size()
             .ok_or_else(|| AppError::internal("the video has no size"))?;
-        let aspect = edit.canvas.aspect.ratio();
+        let aspect = edit.canvas.shown_aspect().ratio();
         let region = canvas_region(
             visible,
             aspect.unwrap_or((video_size.width.max(1), video_size.height.max(1))),

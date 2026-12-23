@@ -132,6 +132,7 @@ impl Appearance {
         Self {
             aspect: edit.canvas.aspect.into(),
             cover: edit.canvas.fit == Fit::Cover,
+            screen_only: edit.canvas.screen_only,
             background: match &edit.canvas.background {
                 Background::Solid { color } => SceneBackground::Solid {
                     color: color.to_string(),
@@ -242,6 +243,7 @@ impl Appearance {
         }
         edit.canvas.background = background;
         edit.canvas.fit = if self.cover { Fit::Cover } else { Fit::Contain };
+        edit.canvas.screen_only = self.screen_only;
         edit.canvas.frame.padding = padding;
         edit.canvas.frame.corner_radius = corner_radius;
         edit.canvas.frame.shadow.opacity = opacity;
@@ -420,6 +422,7 @@ mod tests {
                 motion_blur: value.min(100),
                 close_text: value == 0,
                 cover: value == 0,
+                screen_only: true,
                 cursor_lean: value.min(100),
                 show_shortcuts: value == 0,
                 hidden_shortcuts: vec![value],

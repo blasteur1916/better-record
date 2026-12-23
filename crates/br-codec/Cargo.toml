@@ -42,6 +42,10 @@ windows = { workspace = true, features = ["Win32_Graphics_Direct3D11", "Win32_Gr
 br-platform = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bzip2 = { workspace = true }
+rustls = { workspace = true }
+sha2 = { workspace = true }
+ureq = { workspace = true }
 openh264 = { workspace = true }
 openh264-sys2 = { workspace = true }
 oxideav-aac = { workspace = true }
@@ -62,3 +66,6 @@ oxideav-aac = { workspace = true }
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile = { workspace = true }

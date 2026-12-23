@@ -42,6 +42,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::ask_for_typing,
             commands::smooth_animations,
             commands::set_smooth_animations,
+            commands::video_codec,
+            commands::set_video_codec,
             commands::pick_project,
             commands::open_project,
             commands::close_project,

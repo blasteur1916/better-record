@@ -40,6 +40,8 @@ const resolutions = [
 export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged, updating, onTour }: Props) {
   const [version, setVersion] = useState("");
   const [smooth, setSmooth] = useState(false);
+  const [codec, setCodec] = useState<boolean | null>(null);
+  const [codecChanging, setCodecChanging] = useState(false);
   const typingAllowed = useTypingAllowed();
   const [error, setError] = useState<string | null>(null);
   const failed = (e: unknown) => {
@@ -48,6 +50,7 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
   useEffect(() => {
     void getVersion().then(setVersion);
     void commands.smoothAnimations().then(setSmooth);
+    void commands.videoCodec().then(setCodec);
   }, []);
   const { accounts, disconnect } = useAccounts(failed);
   const chosen = chosenLanguage();
@@ -155,6 +158,29 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
               >
                 {t("Allow")}
               </Button>
+            </Row>
+          )}
+          {codec !== null && (
+            // Cisco's licence asks for this text, as it is, beside the switch.
+            <Row
+              icon="play"
+              title={t("Video codec")}
+              detail="OpenH264 Video Codec provided by Cisco Systems, Inc."
+            >
+              <Toggle
+                label={t("Video codec")}
+                checked={codec}
+                disabled={codecChanging}
+                onChange={(on) => {
+                  setCodecChanging(true);
+                  setCodec(on);
+                  call(commands.setVideoCodec(on))
+                    .catch(failed)
+                    .finally(() => {
+                      setCodecChanging(false);
+                    });
+                }}
+              />
             </Row>
           )}
           <Row

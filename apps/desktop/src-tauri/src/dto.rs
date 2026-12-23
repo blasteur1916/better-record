@@ -419,6 +419,8 @@ pub struct Appearance {
     pub aspect: SceneAspect,
     /// Covers the frame, following the cursor, instead of showing everything.
     pub cover: bool,
+    /// Only the recording, edge to edge: no background, no webcam.
+    pub screen_only: bool,
     pub background: SceneBackground,
     /// 0 to 450.
     pub padding: u32,

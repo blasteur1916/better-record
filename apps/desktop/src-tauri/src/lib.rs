@@ -85,6 +85,12 @@ pub fn run() {
     tracing::info!("Better Record {}", env!("CARGO_PKG_VERSION"));
     #[cfg(target_os = "linux")]
     linux::prepare();
+    // Before it is needed: the first recording then starts at once.
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(|| match br_codec::openh264::library::prepare() {
+        Ok(()) | Err(br_codec::CodecError::VideoCodecOff) => {}
+        Err(e) => tracing::warn!("{e}"),
+    });
     if let Err(e) = br_platform::ensure_dpi_awareness() {
         tracing::warn!("DPI awareness: {e}");
     }

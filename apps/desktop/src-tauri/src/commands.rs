@@ -211,6 +211,29 @@ pub async fn set_smooth_animations(app: AppHandle, on: bool) -> Result<(), AppEr
     blocking(move || app.state::<Preferences>().change(|v| v.smooth_animations = on)).await
 }
 
+/// Whether the user wants Cisco's video codec. `None` where the system or the
+/// graphics card has one.
+#[tauri::command]
+pub fn video_codec() -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    return Some(br_codec::openh264::library::is_enabled());
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+/// Turned on, it is downloaded from Cisco; turned off, it is deleted.
+#[tauri::command]
+pub async fn set_video_codec(on: bool) -> Result<(), AppError> {
+    blocking(move || {
+        #[cfg(target_os = "linux")]
+        br_codec::openh264::library::set_enabled(on)?;
+        #[cfg(not(target_os = "linux"))]
+        let _ = on;
+        Ok(())
+    })
+    .await
+}
+
 /// Asks for a `.brec` bundle (a folder). `None` when cancelled.
 #[tauri::command]
 pub async fn pick_project(app: AppHandle, title: String) -> Result<Option<String>, AppError> {
@@ -513,7 +536,7 @@ pub async fn start_export(app: AppHandle, title: String, options: ExportOptions)
             ExportResolution::Uhd => 2160,
         };
         let settings = br_engine::export::ExportSettings {
-            size: br_engine::export::output_size(edit.canvas.aspect, video, lines),
+            size: br_engine::export::output_size(edit.canvas.shown_aspect(), video, lines),
             fps: match options.frame_rate {
                 ExportFrameRate::Fps30 => 30,
                 ExportFrameRate::Fps60 => 60,

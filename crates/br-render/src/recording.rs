@@ -112,16 +112,14 @@ impl Recording {
     }
 
     pub fn picture(&mut self, time: MediaTime, canvas: PhysicalSize, edit: &Edit) -> Picture {
-        let (video, frame) = (self.mapping.encoded_size(), &edit.canvas.frame);
+        let (video, frame) = (self.mapping.encoded_size(), &edit.canvas.shown_frame());
+        let webcam = self.webcam.filter(|_| !edit.canvas.screen_only);
         let part = (edit.canvas.fit == Fit::Cover)
             .then(|| Layout::cover_part(canvas, video, frame))
             .filter(|p| p.iter().any(|v| *v < 1.0));
         self.update(edit, part);
         let fitted = Layout::new(canvas, video, frame);
-        let mix_at = |t| {
-            self.webcam
-                .map_or(Mix::NONE, |_| Mix::at(&edit.webcam, self.segment, t))
-        };
+        let mix_at = |t| webcam.map_or(Mix::NONE, |_| Mix::at(&edit.webcam, self.segment, t));
         let [beside, _] = split(canvas, frame);
         let layout_at = |t| {
             let still = match part {
@@ -173,7 +171,7 @@ impl Recording {
                 strength: b.strength,
             })
             .collect();
-        let webcam = self.webcam.and_then(|size| {
+        let webcam = webcam.and_then(|size| {
             let at = |t| place(&mix_at(t), &edit.webcam, canvas, size, frame);
             let layout = at(time)?;
             let shutter = around(time, frame.motion_blur)
@@ -592,6 +590,22 @@ mod tests {
         let (outside, inside) = (p.cursor.unwrap(), lens.cursor.unwrap());
         // The glass is on the cursor, up to the movements it ignores.
         assert!((outside.x - inside.x).hypot(outside.y - inside.y) < 14.0);
+    }
+
+    #[test]
+    fn only_the_screen_fills_everything_and_hides_the_webcam() {
+        let mut r = recording().with_webcam(Some(PhysicalSize::new(640, 480)));
+        let mut edit = Edit::default();
+        assert!(r.picture(ms(0), VIDEO, &edit).extras.webcam.is_some());
+        edit.canvas.screen_only = true;
+        let p = r.picture(ms(0), VIDEO, &edit);
+        assert!(p.extras.webcam.is_none());
+        let (all, content) = (VIDEO, p.layout.content);
+        assert!((content.width - f64::from(all.width)).abs() < 0.01 && content.x.abs() < 0.01);
+        assert!((content.height - f64::from(all.height)).abs() < 0.01 && content.y.abs() < 0.01);
+        assert_eq!(edit.canvas.shown_aspect(), br_project::schema::Aspect::Source);
+        edit.canvas.fit = Fit::Cover;
+        assert_eq!(edit.canvas.shown_aspect(), br_project::schema::Aspect::Landscape);
     }
 
     #[test]

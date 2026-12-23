@@ -1,9 +1,10 @@
-//! H.264 on the processor with Cisco's OpenH264 (BSD licence), for Linux.
+//! H.264 on the processor with Cisco's OpenH264, for Linux ([`library`]).
 //!
 //! The encoder has the same shape as the Media Foundation one: the front end converts and
 //! queues without ever waiting, and a thread owns the encoder.
 
 mod decoder;
+pub mod library;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,12 +12,12 @@ use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_
 use std::time::Duration;
 
 use br_core::{MediaTime, MonoTime, PhysicalSize};
+use openh264::Timestamp;
 use openh264::encoder::{
     BitRate, Complexity, Encoder, FrameRate, IntraFramePeriod, Profile, RateControlMode, SpsPpsStrategy, UsageType,
     VuiConfig,
 };
 use openh264::formats::YUVSlices;
-use openh264::{OpenH264API, Timestamp};
 use openh264_sys2::{ENCODER_OPTION_SVC_ENCODE_PARAM_EXT, SEncParamExt, SM_FIXEDSLCNUM_SLICE};
 
 pub use decoder::{OpenH264Decoder, VideoReader};
@@ -123,7 +124,7 @@ impl OpenH264Encoder {
             .intra_frame_period(IntraFramePeriod::from_num_frames(config.gop_frames()))
             .num_threads(1)
             .vui(VuiConfig::bt709());
-        let mut encoder = Encoder::with_api_config(OpenH264API::from_source(), settings).map_err(failed)?;
+        let mut encoder = Encoder::with_api_config(library::api()?, settings).map_err(failed)?;
         // It opens for real at its first picture: now, not in the recording.
         let black = black(size);
         encoder.encode(&slices(&black, size)).map_err(failed)?;
