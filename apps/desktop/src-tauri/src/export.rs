@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use br_core::ErrorCode;
 use br_engine::export::{ExportControl, ExportSettings, ExportSource, export};
 use br_project::schema::Edit;
-use tauri::{AppHandle, Manager};
+use tauri::window::{ProgressBarState, ProgressBarStatus};
+use tauri::{AppHandle, Manager, UserAttentionType};
 use tauri_specta::Event;
 
 use crate::countdown::Countdown;
@@ -108,6 +109,7 @@ fn run(app: &AppHandle, job: &ExportJob, control: &ExportControl) {
     let outcome = std::thread::scope(|scope| {
         let work = scope.spawn(|| export(&job.source, &job.edit, job.settings, &job.destination, control));
         let mut waited = Duration::ZERO;
+        let mut shown = None;
         while !work.is_finished() {
             // Both would want the graphics card: the recording goes first.
             let pause = app.state::<Countdown>().is_running() || app.state::<Recorder>().is_recording();
@@ -115,11 +117,16 @@ fn run(app: &AppHandle, job: &ExportJob, control: &ExportControl) {
             if pause {
                 waited += PROGRESS_PERIOD;
             }
-            report(app, control, start.elapsed().saturating_sub(waited));
+            let percent = report(app, control, start.elapsed().saturating_sub(waited));
+            if shown != Some((percent, pause)) {
+                shown = Some((percent, pause));
+                show_on_icon(app, shown);
+            }
             std::thread::sleep(PROGRESS_PERIOD);
         }
         work.join()
     });
+    show_on_icon(app, None);
     let path = job.destination.display().to_string();
     let (cancelled, error) = match outcome {
         Ok(Ok(Some(summary))) => {
@@ -135,26 +142,61 @@ fn run(app: &AppHandle, job: &ExportJob, control: &ExportControl) {
     if let Some(e) = &error {
         tracing::error!("exporting {path}: {e}");
     }
+    if !cancelled {
+        call_back(app);
+    }
     let finished = ExportFinished { path, cancelled, error };
     if let Err(e) = finished.emit(app) {
         tracing::warn!("could not send the end of the export: {e}");
     }
 }
 
-fn report(app: &AppHandle, control: &ExportControl, elapsed: Duration) {
+/// The progress on the app's icon, in the bar of the desktop: percent, and
+/// whether the export waits. `None` at the end.
+fn show_on_icon(app: &AppHandle, progress: Option<(u32, bool)>) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let (status, progress) = match progress {
+        None => (ProgressBarStatus::None, None),
+        Some((percent, true)) => (ProgressBarStatus::Paused, Some(u64::from(percent))),
+        Some((percent, false)) => (ProgressBarStatus::Normal, Some(u64::from(percent))),
+    };
+    let state = ProgressBarState {
+        status: Some(status),
+        progress,
+    };
+    if let Err(e) = window.set_progress_bar(state) {
+        tracing::debug!("the progress is not shown on the icon: {e}");
+    }
+}
+
+/// The icon calls the user who went to another app.
+fn call_back(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main")
+        && !window.is_focused().unwrap_or(true)
+        && let Err(e) = window.request_user_attention(Some(UserAttentionType::Informational))
+    {
+        tracing::debug!("the end of the export is not shown on the icon: {e}");
+    }
+}
+
+/// Tells the page, and returns the percentage.
+fn report(app: &AppHandle, control: &ExportControl, elapsed: Duration) -> u32 {
     let (frames, total) = control.progress();
     // An estimate from the first moments would jump around.
     let remaining_ms = (frames > 0 && elapsed > Duration::from_secs(1)).then(|| {
         let left = elapsed.as_millis() * u128::from(total.saturating_sub(frames)) / u128::from(frames);
         u32::try_from(left).unwrap_or(u32::MAX)
     });
-    let percent = u64::from(frames) * 100 / u64::from(total.max(1));
+    let percent = u32::try_from(u64::from(frames) * 100 / u64::from(total.max(1))).unwrap_or(100);
     let progress = ExportProgress {
-        percent: u32::try_from(percent).unwrap_or(100),
+        percent,
         remaining_ms,
         paused: control.is_paused(),
     };
     if let Err(e) = progress.emit(app) {
         tracing::warn!("could not send the export's progress: {e}");
     }
+    percent
 }

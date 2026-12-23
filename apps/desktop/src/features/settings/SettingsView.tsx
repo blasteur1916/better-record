@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { chooseLanguage, chosenLanguage, languages, t, type Language } from "../../i18n";
 import { call, commands, describe } from "../../ipc";
 import { Button, Callout, Icon, Menu, SegmentedControl, Toggle, type IconName } from "../../ui";
+import { ShortcutList } from "../shell/ShortcutList";
 import { serviceNames } from "../editor/useShare";
 import { ShortcutField } from "./ShortcutField";
 import { useAccounts } from "./useAccounts";
@@ -190,6 +191,11 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
             ))}
           </Group>
         )}
+        <Group title={t("Keyboard")}>
+          <div className="py-2">
+            <ShortcutList all />
+          </div>
+        </Group>
         <Group title={t("About")}>
           <Row icon="refresh" title={t("Automatic updates")} detail={t("Looks for a new version when the app starts")}>
             <Switch label={t("Automatic updates")} name="updates" settings={settings} />

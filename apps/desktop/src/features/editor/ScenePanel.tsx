@@ -1,6 +1,7 @@
 import { call, commands, describe, type Appearance, type SceneBackground } from "../../ipc";
 import { Button, cn, ColorField, Panel, SegmentedControl, Slider, Swatch } from "../../ui";
 import { gradients, sameBackground, solids, toCss } from "./scenes";
+import { StyleSection } from "./StyleSection";
 import { useBackgroundCss } from "./useBackgroundCss";
 import { t, translated } from "../../i18n";
 
@@ -146,6 +147,10 @@ export function ScenePanel({ project, appearance, wallpapers, onChange, onError 
         <Slider label={t("Corners")} value={appearance.cornerRadius} max={100} step={2} display={percent(appearance.cornerRadius)} onChange={(cornerRadius) => { set({ cornerRadius }); }} />
         <Slider label={t("Shadow")} value={appearance.shadowOpacity} max={1000} step={10} display={percent(appearance.shadowOpacity)} onChange={(shadowOpacity) => { set({ shadowOpacity }); }} />
         <Slider label={t("Softness")} value={appearance.shadowBlur} max={100} step={2} display={percent(appearance.shadowBlur)} onChange={(shadowBlur) => { set({ shadowBlur }); }} />
+      </Group>
+
+      <Group title={t("My style")}>
+        <StyleSection appearance={appearance} onChange={onChange} />
       </Group>
     </Panel>
   );

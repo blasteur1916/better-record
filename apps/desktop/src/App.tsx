@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { EditorView } from "./features/editor/EditorView";
 import { useExport } from "./features/editor/useExport";
@@ -18,6 +18,8 @@ import { Titlebar } from "./features/shell/Titlebar";
 import { TopNav, type Page } from "./features/shell/TopNav";
 import { useSources } from "./features/sources/useSources";
 import { call, commands, describe, events, useEvent, type RecordingFinished } from "./ipc";
+import { commandHeld } from "./lib/keys";
+import { awaitStyle } from "./lib/style";
 import { t, translated } from "./i18n";
 import { TourView } from "./features/tour/TourView";
 import { appear, Button, Callout, Logo } from "./ui";
@@ -60,6 +62,7 @@ export function App() {
   const onFinished = useCallback(
     (f: RecordingFinished) => {
       refresh();
+      awaitStyle(f.bundle);
       // What reached the disk is kept even when the recording failed.
       if (openEditor && (f.durationMs > 0 || f.error === null)) openPath(f.bundle);
       if (f.error) setNotice(t("The recording ended early: {reason}", { reason: translated(f.error.message) }));
@@ -102,6 +105,20 @@ export function App() {
     if (f.error) setNotice(t("The export failed: {reason}", { reason: translated(f.error.message) }));
     else if (!f.cancelled) setNotice(t("Exported to {path}", { path: f.path }));
   });
+
+  useEffect(() => {
+    if (view === "editor" || view === "record") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!commandHeld(e) || e.shiftKey || e.repeat || e.key.toLowerCase() !== "n") return;
+      e.preventDefault();
+      if (!settings.toured) set("toured", true);
+      setView("record");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [view, settings.toured, set]);
 
   const pickOther = () => {
     call(commands.pickProject(t("Open a recording")))

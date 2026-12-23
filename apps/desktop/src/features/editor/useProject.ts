@@ -16,6 +16,7 @@ import {
   type ZoomBlock,
 } from "../../ipc";
 import { emptyHistory, record, redo, undo, type History } from "../../lib/history";
+import { takeStyle, withStyle } from "../../lib/style";
 import { t, translated } from "../../i18n";
 
 /** What the editor changes, and undo brings back. */
@@ -88,7 +89,18 @@ export function useProject(): ProjectState {
     setError(null);
     call(commands.openProject(target))
       .then((project) => {
-        setState({ project, history: emptyHistory });
+        const style = takeStyle(target);
+        if (!style) {
+          setState({ project, history: emptyHistory });
+          return;
+        }
+        // Undo gives the usual look back.
+        const appearance = withStyle(project.appearance, style);
+        setState({
+          project: { ...project, appearance },
+          history: record(emptyHistory, editOf(project), "style", performance.now()),
+        });
+        return call(commands.setAppearance(appearance));
       })
       .catch((e: unknown) => {
         setError(describe(e));

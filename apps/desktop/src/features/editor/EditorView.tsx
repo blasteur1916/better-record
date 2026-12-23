@@ -222,26 +222,48 @@ export function EditorView({
           ? () => { removeClipById(selected); }
           : null;
 
+  const frameMs = 1000 / Math.max(project?.fps ?? 60, 1);
+
   // Shortcuts, outside text fields.
-  const actions = useRef({ remove: removeSelected, split, undo: onUndo, redo: onRedo });
+  const move = (by: number) => {
+    seek(Math.min(Math.max(timeMs + by, 0), player.state.durationMs));
+  };
+  const keys = {
+    remove: removeSelected,
+    split,
+    undo: onUndo,
+    redo: onRedo,
+    zoom: add && (() => { add("camera"); }),
+    openExport: () => { setTool("export"); },
+    move,
+  };
+  const actions = useRef(keys);
   useEffect(() => {
-    actions.current = { remove: removeSelected, split, undo: onUndo, redo: onRedo };
+    actions.current = keys;
   });
   useEffect(() => {
     if (!ready) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest("input:not([type=range]), textarea, [contenteditable=true]")) return;
-      const { remove, split, undo, redo } = actions.current;
+      // A control of its own, such as a zoom of the timeline, took it.
+      if (e.defaultPrevented) return;
+      const { remove, split, undo, redo, zoom, openExport, move } = actions.current;
       const key = e.key.toLowerCase();
       const command = commandHeld(e);
       const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat;
+      const steps = !e.ctrlKey && !e.altKey && !e.metaKey && !target?.closest("input, [role=slider], [role=radiogroup], [role=menu]");
+      const by = e.shiftKey ? 1000 : frameMs;
+      const step = steps ? { arrowleft: -by, arrowright: by, home: -Infinity, end: Infinity }[key] : undefined;
       const action =
         command && key === "z" ? (e.shiftKey ? redo : undo)
         : command && key === "y" ? redo
         : plain && (key === "delete" || key === "backspace") ? remove
         : plain && key === "s" ? split
-        : undefined;
+        : plain && key === "z" ? zoom
+        : command && !e.shiftKey && key === "e" ? openExport
+        : step === undefined ? undefined
+        : () => { move(step); };
       if (action === undefined) return;
       e.preventDefault();
       action?.();
@@ -250,7 +272,7 @@ export function EditorView({
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [ready]);
+  }, [ready, frameMs]);
 
   // Space plays and pauses, outside text fields and controls.
   useEffect(() => {

@@ -1,6 +1,7 @@
 import type { ProjectInfo } from "../../ipc";
 import { editedDuration } from "../../lib/clips";
 import { formatDate, formatDuration } from "../../lib/time";
+import { ShortcutList } from "../shell/ShortcutList";
 import { Badge, Button, Field, Panel } from "../../ui";
 import { t } from "../../i18n";
 
@@ -35,6 +36,8 @@ export function DetailsPanel({ project, onReveal }: Props) {
           {t("The app stopped during this recording. Everything that reached the disk was kept.")}
         </p>
       )}
+      <h3 className="pt-5 pb-1 text-sm font-semibold text-fg">{t("Keyboard")}</h3>
+      <ShortcutList />
       <div className="mt-auto flex flex-col gap-2 pt-4">
         <p className="truncate text-2xs text-fg-faint" title={project.path}>
           {project.path}
