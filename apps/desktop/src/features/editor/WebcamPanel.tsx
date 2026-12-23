@@ -12,6 +12,8 @@ type Props = {
   /** Adds a layout at the playhead; `null` when there is no room. */
   onAdd: ((layout: WebcamPlace) => void) | null;
   onRemove: (id: string) => void;
+  /** Places it from what is said; `null` without subtitles. */
+  onAuto: (() => void) | null;
 };
 
 const options = (["full", "split", "hidden"] as const).map((value) => ({ value, ...places[value] }));
@@ -24,7 +26,7 @@ const corners = [
 ] as const;
 
 /** Where the webcam is in the video, or the settings of the selected layout. */
-export function WebcamPanel({ webcam, selected, onSelect, onChange, onAdd, onRemove }: Props) {
+export function WebcamPanel({ webcam, selected, onSelect, onChange, onAdd, onRemove, onAuto }: Props) {
   if (!webcam) {
     return (
       <Panel title={t("Webcam")} className="h-full">
@@ -76,6 +78,17 @@ export function WebcamPanel({ webcam, selected, onSelect, onChange, onAdd, onRem
       action={<Toggle label={t("Show the webcam")} checked={webcam.show} onChange={(show) => { set({ show }); }} />}
     >
       <div className={cn("flex flex-col gap-6", !webcam.show && "pointer-events-none opacity-50")} inert={!webcam.show}>
+        <section aria-label={t("Automatic")} className="flex flex-col gap-2">
+          <h3 className="mb-1 text-xs font-medium text-fg">{t("Automatic")}</h3>
+          <Button icon="auto" disabled={onAuto === null} onClick={() => onAuto?.()}>
+            {t("Follow what I say")}
+          </Button>
+          <p className="text-xs text-fg-subtle">
+            {onAuto
+              ? t("Full screen when you only speak, beside the screen when you point at it, in its corner when you use it.")
+              : t("Make the subtitles first: the webcam is placed from what you say.")}
+          </p>
+        </section>
         <section aria-label={t("Add at the playhead")} className="flex flex-col gap-2">
           <h3 className="mb-1 text-xs font-medium text-fg">{t("Add at the playhead")}</h3>
           {options.map((o) => (

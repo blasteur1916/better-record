@@ -7,6 +7,7 @@
 //! that integration tests can exercise them without a window.
 
 pub mod appearance;
+pub mod captions;
 pub mod commands;
 pub mod countdown;
 pub mod dto;
@@ -24,6 +25,7 @@ pub mod pill;
 pub mod preferences;
 pub mod project;
 pub mod recording;
+pub mod sharing;
 pub mod shortcut;
 pub mod sources;
 pub mod thumbnail;
@@ -73,6 +75,8 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(recording::Recorder::default())
         .manage(export::Exporter::default())
+        .manage(captions::Captioner::default())
+        .manage(sharing::Sharer::default())
         .manage(countdown::Countdown::default())
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
@@ -128,6 +132,8 @@ pub fn run() {
                 {
                     tracing::error!("stopping the recording on close: {e}");
                 }
+                app.state::<captions::Captioner>().cancel();
+                app.state::<sharing::Sharer>().cancel();
                 app.state::<export::Exporter>().stop();
                 if let Err(e) = app.state::<appearance::Saver>().flush() {
                     tracing::error!("saving the project on close: {e}");

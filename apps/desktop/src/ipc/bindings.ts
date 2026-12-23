@@ -85,6 +85,22 @@ export const commands = {
 	setSound: (sound: SoundSettings, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_sound", { sound }, options)),
 	/** Changes where the webcam of the open project is. */
 	setWebcam: (webcam: WebcamSettings, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_webcam", { webcam }, options)),
+	/** Changes the captions of the open project. */
+	setCaptions: (captions: CaptionSettings, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_captions", { captions }, options)),
+	/** What can recognise speech. */
+	voiceModels: (options?: InvokeOptions) => typedError<VoiceModel[], AppError>(__TAURI_INVOKE("voice_models", undefined, options)),
+	/**
+	 * Writes down what is said in the open project, on this computer.
+	 * `language` is a code such as `fr`; `None` to recognise it. The lines come
+	 * with [`crate::dto::CaptionsFinished`].
+	 */
+	makeCaptions: (precise: boolean, language: string | null, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("make_captions", { precise, language }, options)),
+	cancelCaptions: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_captions", undefined, options),
+	/**
+	 * Where the webcam of the open project goes, from its captions and from
+	 * what is done on the screen. Nothing is changed.
+	 */
+	suggestWebcam: (options?: InvokeOptions) => typedError<WebcamBlock[], AppError>(__TAURI_INVOKE("suggest_webcam", undefined, options)),
 	/**
 	 * Asks for a picture and copies it into the open project, to be used as a
 	 * background. Its path in the project; `None` when cancelled.
@@ -104,6 +120,15 @@ export const commands = {
 	 */
 	startExport: (title: string, options: ExportOptions, _options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("start_export", { title, options }, _options)),
 	cancelExport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_export", undefined, options),
+	/** Where videos can be sent; empty when the app was built without sharing. */
+	sharingAccounts: (options?: InvokeOptions) => typedError<SharingAccount[], AppError>(__TAURI_INVOKE("sharing_accounts", undefined, options)),
+	/**
+	 * Sends the last exported video and makes a link to it. The first time, the
+	 * user connects their account in the browser, which then shows `done`.
+	 */
+	shareExport: (service: ShareService, done: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("share_export", { service, done }, options)),
+	cancelShare: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_share", undefined, options),
+	disconnectAccount: (service: ShareService, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("disconnect_account", { service }, options)),
 	playerPlay: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_play", undefined, options),
 	playerPause: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_pause", undefined, options),
 	/** Moves the playhead to `time_ms` of the edited video (clamped to it). */
@@ -115,6 +140,8 @@ export const commands = {
 
 /** Events */
 export const events = {
+	captionsFinished: makeEvent<CaptionsFinished_Serialize, CaptionsFinished_Deserialize>("captions-finished"),
+	captionsProgress: makeEvent<CaptionsProgress, CaptionsProgress>("captions-progress"),
 	exportFinished: makeEvent<ExportFinished_Serialize, ExportFinished_Deserialize>("export-finished"),
 	exportProgress: makeEvent<ExportProgress_Serialize, ExportProgress_Deserialize>("export-progress"),
 	playerState: makeEvent<PlayerState, PlayerState>("player-state"),
@@ -123,6 +150,8 @@ export const events = {
 	recordingFinished: makeEvent<RecordingFinished_Serialize, RecordingFinished_Deserialize>("recording-finished"),
 	recordingProgress: makeEvent<RecordingProgress, RecordingProgress>("recording-progress"),
 	saveFailed: makeEvent<SaveFailed, SaveFailed>("save-failed"),
+	shareFinished: makeEvent<ShareFinished_Serialize, ShareFinished_Deserialize>("share-finished"),
+	shareProgress: makeEvent<ShareProgress, ShareProgress>("share-progress"),
 };
 
 /** Built-in Tauri events */
@@ -232,6 +261,53 @@ export type BlurBlock = {
 };
 
 export type CameraFollow = "natural" | "centered";
+
+export type CaptionBlock = {
+	/**  A UUID. */
+	id: string,
+	startMs: number,
+	endMs: number,
+	text: string,
+};
+
+/**  What is said, written at the bottom of the video. */
+export type CaptionSettings = {
+	show: boolean,
+	/**  Thousandths of the canvas's shorter side, 25 to 100. */
+	size: number,
+	/**  Words light up as they are said. */
+	follow: boolean,
+	/**  In time order, without overlap. */
+	lines: CaptionBlock[],
+};
+
+/**  Sent once when making captions ends, in any way. */
+export type CaptionsFinished = CaptionsFinished_Serialize | CaptionsFinished_Deserialize;
+
+/**  Sent once when making captions ends, in any way. */
+export type CaptionsFinished_Deserialize = {
+	project: string,
+	/**  `None` when cancelled or failed; empty when nobody speaks. */
+	lines?: CaptionBlock[] | null,
+	error?: AppError | null,
+};
+
+/**  Sent once when making captions ends, in any way. */
+export type CaptionsFinished_Serialize = {
+	project: string,
+	/**  `None` when cancelled or failed; empty when nobody speaks. */
+	lines: CaptionBlock[] | null,
+	error: AppError | null,
+};
+
+/**  Sent several times a second while captions are made. */
+export type CaptionsProgress = {
+	percent: number,
+	/**  The voice model is on its way; listening comes after. */
+	downloading: boolean,
+	/**  Waiting for the end of a recording. */
+	paused: boolean,
+};
 
 /**  What a click looks like. */
 export type ClickAnimation = "none" | 
@@ -406,6 +482,7 @@ export type ProjectInfo = {
 	sound: SoundSettings,
 	hasWebcam: boolean,
 	webcam: WebcamSettings,
+	captions: CaptionSettings,
 };
 
 export type ProjectStatus = "complete" | 
@@ -541,6 +618,41 @@ export type SceneStop = {
 	position: number,
 };
 
+/**  Sent once when sharing ends, in any way. */
+export type ShareFinished = ShareFinished_Serialize | ShareFinished_Deserialize;
+
+/**  Sent once when sharing ends, in any way. */
+export type ShareFinished_Deserialize = {
+	service: ShareService,
+	/**  `None` when cancelled or failed. */
+	link?: string | null,
+	error?: AppError | null,
+};
+
+/**  Sent once when sharing ends, in any way. */
+export type ShareFinished_Serialize = {
+	service: ShareService,
+	/**  `None` when cancelled or failed. */
+	link: string | null,
+	error: AppError | null,
+};
+
+/**  Sent several times a second while a video is sent. */
+export type ShareProgress = {
+	percent: number,
+	/**  Waiting for the user, in their browser. */
+	signingIn: boolean,
+};
+
+/**  Where a video can be sent. */
+export type ShareService = "googleDrive" | "dropbox";
+
+export type SharingAccount = {
+	service: ShareService,
+	/**  Otherwise the browser asks the user the first time. */
+	connected: boolean,
+};
+
 /**  How the recorded sounds are mixed. */
 export type SoundSettings = {
 	/**  Percent, 0 to 200. */
@@ -600,6 +712,14 @@ export type ViewportLayout = {
 	right: number | null,
 	bottom: number | null,
 	visible: boolean,
+};
+
+/**  What recognises speech; downloaded once. */
+export type VoiceModel = {
+	/**  Slower, with fewer mistakes. */
+	precise: boolean,
+	megabytes: number,
+	downloaded: boolean,
 };
 
 /**  A time during which the webcam is elsewhere than in its corner. */

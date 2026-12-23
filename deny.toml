@@ -36,6 +36,10 @@ allow = [
     "CC0-1.0",
     "Unicode-3.0",
     "MPL-2.0",
+    # Public domain (whisper-rs).
+    "Unlicense",
+    # The list of certificate authorities (webpki-roots).
+    "CDLA-Permissive-2.0",
 ]
 
 [licenses.private]

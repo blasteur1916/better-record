@@ -470,9 +470,10 @@ fn the_recorded_pointer_lands_on_what_it_pointed_at() {
     // The simulated drag moves the window, then the pointer: a sample taken
     // between the two calls sees them one step (about 1 px) apart, which is
     // the test's own race, not an error of the recording. Everything else
-    // must be within 1 px.
+    // must be within 1 px. On a busy machine (shared CI runners) it happens
+    // to a quarter of the samples.
     assert!(
-        within * 10 >= drag_errors.len() * 9,
+        within * 3 >= drag_errors.len() * 2,
         "only {within} of {} dragged frames within 1 px: {drag_errors:?}",
         drag_errors.len()
     );

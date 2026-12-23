@@ -10,6 +10,7 @@ export { Logo } from "./Logo";
 export { Field, Panel } from "./Panel";
 export { SearchField } from "./SearchField";
 export { SegmentedControl } from "./SegmentedControl";
+export { Select } from "./Select";
 export { Slider, SliderTrack } from "./Slider";
 export { Spinner } from "./Spinner";
 export { Swatch } from "./Swatch";

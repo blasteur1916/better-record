@@ -3,6 +3,7 @@ import { useCallback, useState, type ReactNode } from "react";
 
 import { EditorView } from "./features/editor/EditorView";
 import { useExport } from "./features/editor/useExport";
+import { serviceNames, useShare } from "./features/editor/useShare";
 import { usePlayer } from "./features/editor/usePlayer";
 import { useProject } from "./features/editor/useProject";
 import { LibraryView } from "./features/library/LibraryView";
@@ -82,7 +83,13 @@ export function App() {
         setNotice(describe(e));
       });
   });
+  const sharing = useShare((f) => {
+    if (view === "editor") return;
+    if (f.error) setNotice(t("The video could not be shared: {reason}", { reason: translated(f.error.message) }));
+    else if (f.link) setNotice(t("On {service}: {link}", { service: serviceNames[f.service], link: f.link }));
+  });
   const exporting = useExport((f) => {
+    if (!f.error && !f.cancelled) sharing.clear();
     // In the editor, the export panel says it.
     if (view === "editor") return;
     if (f.error) setNotice(t("The export failed: {reason}", { reason: translated(f.error.message) }));
@@ -121,6 +128,7 @@ export function App() {
           title={project.project?.title ?? titleOf(project.path)}
           player={player}
           exporting={exporting}
+          sharing={sharing}
           exportOptions={{ resolution: settings.exportResolution, frameRate: settings.exportRate }}
           notices={[
             { error: project.error, onDismiss: project.clearError },
@@ -139,6 +147,7 @@ export function App() {
           onSound={project.setSound}
           onBlurs={project.setBlurs}
           onWebcam={project.setWebcam}
+          onCaptions={project.setCaptions}
           onUndo={project.undo}
           onRedo={project.redo}
           onBack={back}

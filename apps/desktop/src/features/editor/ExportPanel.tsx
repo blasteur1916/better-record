@@ -1,13 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import type { ExportOptions } from "../../ipc";
+import { call, commands, type ExportOptions, type SharingAccount } from "../../ipc";
 import { formatDuration } from "../../lib/time";
 import { Button, Callout, Panel, ProgressBar, SegmentedControl } from "../../ui";
+import { ShareSection } from "./ShareSection";
 import type { Exporting } from "./useExport";
+import type { Sharing } from "./useShare";
 import { t } from "../../i18n";
 
 type Props = {
   exporting: Exporting;
+  sharing: Sharing;
   /** The choices it opens with. */
   initial: ExportOptions;
   enabled: boolean;
@@ -26,8 +29,12 @@ const rates = [
 ] as const;
 
 /** Turns the recording into an MP4 file. */
-export function ExportPanel({ exporting, initial, enabled, silent, onReveal }: Props) {
+export function ExportPanel({ exporting, sharing, initial, enabled, silent, onReveal }: Props) {
   const [options, setOptions] = useState<ExportOptions>(initial);
+  const [accounts, setAccounts] = useState<readonly SharingAccount[]>([]);
+  useEffect(() => {
+    call(commands.sharingAccounts()).then(setAccounts).catch(() => undefined);
+  }, []);
   const { state, start, cancel } = exporting;
   const running = state.kind === "running";
   const busy = running || state.kind === "choosing";
@@ -101,6 +108,9 @@ export function ExportPanel({ exporting, initial, enabled, silent, onReveal }: P
               {t("Show in folder")}
             </Button>
           </div>
+        )}
+        {((state.kind === "done" && accounts.length > 0) || sharing.state.kind === "running") && (
+          <ShareSection sharing={sharing} accounts={accounts} />
         )}
         {state.kind === "failed" && <Callout tone="danger">{state.message}</Callout>}
       </div>

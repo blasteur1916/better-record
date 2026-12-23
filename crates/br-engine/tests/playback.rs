@@ -856,6 +856,51 @@ fn an_export_shows_the_webcam_in_its_corner() {
     }
 }
 
+#[test]
+fn an_export_shows_the_caption_that_is_said() {
+    use br_engine::export::{ExportControl, ExportSettings, export};
+    use br_project::schema::CaptionLine;
+
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (tmp, path) = video();
+    let _on_adapter = GpuContext::acquire(adapter()).unwrap();
+    let mut source = source(tmp.path(), &path);
+    source.duration = MediaTime::from_nanos(800_000_000);
+    let mut edit = plain_edit();
+    edit.captions.size = 0.1;
+    edit.captions.lines.push(CaptionLine {
+        id: br_project::ItemId::new(),
+        segment: br_project::SegmentId::from_index(0),
+        start: MediaTime::from_nanos(400_000_000),
+        end: MediaTime::from_nanos(800_000_000),
+        text: "Bonjour à tous, voilà l'écran".into(),
+    });
+    let destination = tmp.path().join("out.mp4");
+    let settings = ExportSettings { size: SIZE, fps: 60 };
+    export(&source, &edit, settings, &destination, &ExportControl::default())
+        .unwrap()
+        .unwrap();
+    if let Some(copy) = std::env::var_os("BR_TEST_KEEP_EXPORT") {
+        std::fs::copy(&destination, copy).unwrap();
+    }
+    let again = tempfile::tempdir().unwrap();
+    let (mut exported, _) = reopen(&std::fs::read(&destination).unwrap(), again.path());
+    let gpu = Arc::clone(exported.gpu().unwrap());
+    // The top of the plate, above the index bars: bright without a caption.
+    let mut dark = |ms: i64| {
+        let frame = exported
+            .frame_at(MediaTime::from_nanos(ms * 1_000_000))
+            .unwrap()
+            .clone();
+        let rgba = read_back(&gpu, &frame);
+        let row = &rgba[(276 * SIZE.width * 4) as usize..(277 * SIZE.width * 4) as usize];
+        row.chunks(4).filter(|p| p[0].max(p[1]).max(p[2]) < 110).count()
+    };
+    let (before, during) = (dark(200), dark(600));
+    eprintln!("dark pixels: {before} before, {during} during");
+    assert!(during > before + 100, "{before} then {during}");
+}
+
 /// Memory this process has allocated.
 #[cfg(target_os = "linux")]
 fn private_memory() -> u64 {

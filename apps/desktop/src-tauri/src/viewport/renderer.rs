@@ -39,8 +39,8 @@ use tauri::AppHandle;
 use tauri_specta::Event;
 
 use crate::dto::{
-    Appearance, BlurBlock, ClipBlock, PlayerState, PreviewFault, ProjectInfo, SoundSettings, WebcamSettings, ZoomBlock,
-    ms,
+    Appearance, BlurBlock, CaptionSettings, ClipBlock, PlayerState, PreviewFault, ProjectInfo, SoundSettings,
+    WebcamSettings, ZoomBlock, ms,
 };
 use crate::editing;
 use crate::error::AppError;
@@ -297,6 +297,11 @@ impl Shared {
     /// Changes where the webcam is; returns what to save.
     pub fn set_webcam(&self, webcam: &WebcamSettings) -> Result<(PathBuf, Edit), AppError> {
         self.change(|document, edit| webcam.apply(edit, document.segment(), document.source.duration))
+    }
+
+    /// Changes the captions; returns what to save.
+    pub fn set_captions(&self, captions: &CaptionSettings) -> Result<(PathBuf, Edit), AppError> {
+        self.change(|document, edit| captions.apply(edit, document.segment(), document.source.duration))
     }
 
     /// Makes zooms from the clicks; returns what to save and all the zooms.
@@ -649,6 +654,7 @@ impl Preview {
             sound: SoundSettings::of(&project.edit),
             has_webcam: webcam.is_some(),
             webcam: WebcamSettings::of(&project.edit, project.segment),
+            captions: CaptionSettings::of(&project.edit, project.segment),
         };
         let source = Arc::new(ExportSource {
             root: project.root.clone(),

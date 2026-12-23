@@ -55,6 +55,11 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # A software graphics card for the renderer's tests, and what builds
+      # whisper.cpp (the Windows image has it already).
+      - name: Install system packages
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install --yes mesa-vulkan-drivers libvulkan1 cmake clang libclang-dev
       - name: Clippy
         run: cargo clippy --workspace ${{ matrix.exclude }} --all-targets --locked -- -D warnings
       - name: Tests
@@ -82,10 +87,11 @@ jobs:
         run: rustup toolchain install && rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Type-checks and lints without linking, so no macOS SDK is needed.
+      # Except for br-speech, whose C++ part is built: macos.yml checks it.
       - name: Clippy (Apple Silicon)
-        run: cargo clippy --workspace --exclude br-desktop --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+        run: cargo clippy --workspace --exclude br-desktop --exclude br-speech --all-targets --locked --target aarch64-apple-darwin -- -D warnings
       - name: Clippy (Intel)
-        run: cargo clippy --workspace --exclude br-desktop --all-targets --locked --target x86_64-apple-darwin -- -D warnings
+        run: cargo clippy --workspace --exclude br-desktop --exclude br-speech --all-targets --locked --target x86_64-apple-darwin -- -D warnings
 
   docs:
     name: rustdoc

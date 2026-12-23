@@ -1,10 +1,15 @@
 //! The clips and the sound of the open recording, as the editor changes them.
 
 use br_core::{ErrorCode, MediaTime};
-use br_project::schema::{AudioStyle, Blur, Clip, Corner, Edit, WebcamLayout, WebcamSpan, WebcamStyle};
+use br_project::schema::{
+    AudioStyle, Blur, CaptionLine, Captions, Clip, Corner, Edit, WebcamLayout, WebcamSpan, WebcamStyle,
+};
 use br_project::{ItemId, SegmentId, Timeline};
 
-use crate::dto::{BlurBlock, ClipBlock, SoundSettings, WebcamBlock, WebcamCorner, WebcamPlace, WebcamSettings, ms};
+use crate::dto::{
+    BlurBlock, CaptionBlock, CaptionSettings, ClipBlock, SoundSettings, WebcamBlock, WebcamCorner, WebcamPlace,
+    WebcamSettings, ms,
+};
 use crate::error::AppError;
 
 /// Percent.
@@ -279,6 +284,79 @@ impl WebcamSettings {
     }
 }
 
+/// Thousandths.
+const CAPTION_SIZES: std::ops::RangeInclusive<u32> = 25..=100;
+const MAX_LINES: usize = 20_000;
+/// Letters.
+const MAX_LINE: usize = 300;
+
+impl CaptionSettings {
+    pub fn of(edit: &Edit, segment: SegmentId) -> Self {
+        let c = &edit.captions;
+        let mut lines: Vec<&CaptionLine> = c.lines.iter().filter(|l| l.segment == segment).collect();
+        lines.sort_by_key(|l| l.start);
+        Self {
+            show: c.show,
+            size: percent(c.size * 10.0, &CAPTION_SIZES),
+            follow: c.follow,
+            lines: lines
+                .into_iter()
+                .map(|l| CaptionBlock {
+                    id: l.id.to_string(),
+                    start_ms: ms(l.start),
+                    end_ms: ms(l.end),
+                    text: l.text.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// `edit` is unchanged on error.
+    pub fn apply(&self, edit: &mut Edit, segment: SegmentId, duration: MediaTime) -> Result<(), AppError> {
+        if !CAPTION_SIZES.contains(&self.size) {
+            return Err(invalid("a caption setting is out of range"));
+        }
+        if self.lines.len() > MAX_LINES {
+            return Err(invalid("too many captions"));
+        }
+        let mut ids = std::collections::HashSet::new();
+        let mut lines: Vec<CaptionLine> = Vec::with_capacity(self.lines.len());
+        for b in &self.lines {
+            let id: ItemId = b.id.parse().map_err(|_| invalid("a caption has an invalid id"))?;
+            if !ids.insert(id) {
+                return Err(invalid("two captions have the same id"));
+            }
+            if b.text.chars().count() > MAX_LINE {
+                return Err(invalid("a caption is too long"));
+            }
+            let time = |value: u32| MediaTime::from_nanos(i64::from(value) * 1_000_000).min(duration);
+            let (start, end) = (time(b.start_ms), time(b.end_ms));
+            if start >= end {
+                return Err(invalid("a caption must end after it starts"));
+            }
+            if lines.last().is_some_and(|l| start < l.end) {
+                return Err(invalid("captions must follow each other"));
+            }
+            lines.push(CaptionLine {
+                id,
+                segment,
+                start,
+                end,
+                text: b.text.clone(),
+            });
+        }
+        let others = edit.captions.lines.iter().filter(|l| l.segment != segment).cloned();
+        let lines = others.chain(lines).collect();
+        edit.captions = Captions {
+            show: self.show,
+            size: f64::from(self.size) / 1000.0,
+            follow: self.follow,
+            lines,
+        };
+        Ok(())
+    }
+}
+
 impl SoundSettings {
     pub fn of(edit: &Edit) -> Self {
         let a = &edit.audio;
@@ -369,6 +447,31 @@ mod tests {
         settings.layouts.clear();
         settings.size = 200;
         settings.apply(&mut edit, SEGMENT, DURATION).unwrap_err();
+        assert_eq!(edit, before);
+    }
+
+    #[test]
+    fn captions_go_there_and_back() {
+        let mut edit = Edit::default();
+        let line = |start_ms, end_ms| CaptionBlock {
+            id: ItemId::new().to_string(),
+            start_ms,
+            end_ms,
+            text: "Hello".into(),
+        };
+        let mut captions = CaptionSettings {
+            show: true,
+            size: 45,
+            follow: false,
+            lines: vec![line(0, 1500), line(1500, 2000)],
+        };
+        captions.apply(&mut edit, SEGMENT, DURATION).unwrap();
+        assert_eq!(CaptionSettings::of(&edit, SEGMENT), captions);
+        let before = edit.clone();
+        captions.lines[1].start_ms = 1499;
+        captions.apply(&mut edit, SEGMENT, DURATION).unwrap_err();
+        captions.lines = vec![line(20_000, 30_000)];
+        captions.apply(&mut edit, SEGMENT, DURATION).unwrap_err();
         assert_eq!(edit, before);
     }
 

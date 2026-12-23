@@ -49,6 +49,8 @@ from_coded!(
     br_engine::EngineError,
     br_capture::CaptureError,
     br_codec::CodecError,
+    br_share::ShareError,
+    br_speech::SpeechError,
 );
 
 impl From<tauri::Error> for AppError {

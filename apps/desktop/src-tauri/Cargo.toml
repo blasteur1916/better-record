@@ -29,6 +29,10 @@ br-input = { workspace = true }
 br-platform = { workspace = true }
 br-project = { workspace = true }
 br-render = { workspace = true }
+br-share = { workspace = true }
+br-speech = { workspace = true }
+keyring = { workspace = true }
+open = { workspace = true }
 png = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

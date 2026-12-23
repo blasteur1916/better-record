@@ -9,8 +9,8 @@ use tauri_specta::{Builder, ErrorHandlingMode, collect_commands, collect_events}
 
 use crate::commands;
 use crate::dto::{
-    ExportFinished, ExportProgress, PlayerState, PreviewFault, RecordShortcutPressed, RecordingFinished,
-    RecordingProgress, SaveFailed,
+    CaptionsFinished, CaptionsProgress, ExportFinished, ExportProgress, PlayerState, PreviewFault,
+    RecordShortcutPressed, RecordingFinished, RecordingProgress, SaveFailed, ShareFinished, ShareProgress,
 };
 
 pub fn builder() -> Builder<tauri::Wry> {
@@ -46,6 +46,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::set_blurs,
             commands::set_sound,
             commands::set_webcam,
+            commands::set_captions,
+            commands::voice_models,
+            commands::make_captions,
+            commands::cancel_captions,
+            commands::suggest_webcam,
             commands::pick_background,
             commands::background_sample,
             commands::suggest_zooms,
@@ -53,6 +58,10 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::project_filmstrip,
             commands::start_export,
             commands::cancel_export,
+            commands::sharing_accounts,
+            commands::share_export,
+            commands::cancel_share,
+            commands::disconnect_account,
             commands::player_play,
             commands::player_pause,
             commands::player_seek,
@@ -66,7 +75,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             PreviewFault,
             SaveFailed,
             ExportProgress,
-            ExportFinished
+            ExportFinished,
+            CaptionsProgress,
+            CaptionsFinished,
+            ShareProgress,
+            ShareFinished
         ])
         // Results, not exceptions: every failure is typed as `AppError`.
         .error_handling(ErrorHandlingMode::Result)

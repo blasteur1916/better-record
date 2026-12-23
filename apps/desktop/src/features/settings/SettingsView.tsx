@@ -4,7 +4,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { chooseLanguage, chosenLanguage, languages, t, type Language } from "../../i18n";
 import { call, commands, describe } from "../../ipc";
 import { Button, Callout, Icon, Menu, SegmentedControl, Toggle, type IconName } from "../../ui";
+import { serviceNames } from "../editor/useShare";
 import { ShortcutField } from "./ShortcutField";
+import { useAccounts } from "./useAccounts";
 import type { Settings } from "./useSettings";
 
 type Props = {
@@ -41,6 +43,7 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
     void getVersion().then(setVersion);
     void commands.smoothAnimations().then(setSmooth);
   }, []);
+  const { accounts, disconnect } = useAccounts(failed);
   const chosen = chosenLanguage();
   const pick = (choice: Language | null) => ({
     label: choice === null ? t("Same as the computer") : languages[choice],
@@ -153,6 +156,24 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
             <Choice label={t("Frame rate")} name="exportRate" options={rates} settings={settings} />
           </Row>
         </Group>
+        {accounts.length > 0 && (
+          <Group title={t("Sharing")}>
+            {accounts.map(({ service, connected }) => (
+              <Row
+                key={service}
+                icon="link"
+                title={serviceNames[service]}
+                detail={connected ? t("Connected. The app only sees the videos it sent.") : t("Connects the first time you share a video")}
+              >
+                {connected && (
+                  <Button size="sm" onClick={() => { disconnect(service); }}>
+                    {t("Disconnect")}
+                  </Button>
+                )}
+              </Row>
+            ))}
+          </Group>
+        )}
         <Group title={t("About")}>
           <Row icon="info" title="Better Record" detail={version && t("Version {version}", { version })}>
             <Button

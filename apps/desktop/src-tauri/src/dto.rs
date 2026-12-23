@@ -226,6 +226,40 @@ pub struct ProjectInfo {
     pub sound: SoundSettings,
     pub has_webcam: bool,
     pub webcam: WebcamSettings,
+    pub captions: CaptionSettings,
+}
+
+/// What is said, written at the bottom of the video.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionSettings {
+    pub show: bool,
+    /// Thousandths of the canvas's shorter side, 25 to 100.
+    pub size: u32,
+    /// Words light up as they are said.
+    pub follow: bool,
+    /// In time order, without overlap.
+    pub lines: Vec<CaptionBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionBlock {
+    /// A UUID.
+    pub id: String,
+    pub start_ms: u32,
+    pub end_ms: u32,
+    pub text: String,
+}
+
+/// What recognises speech; downloaded once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceModel {
+    /// Slower, with fewer mistakes.
+    pub precise: bool,
+    pub megabytes: u32,
+    pub downloaded: bool,
 }
 
 /// A part of the recording that is kept. Clips are in the order of the
@@ -576,6 +610,62 @@ pub struct ExportProgress {
     pub remaining_ms: Option<u32>,
     /// Waiting for the end of a recording.
     pub paused: bool,
+}
+
+/// Sent several times a second while captions are made.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionsProgress {
+    pub percent: u32,
+    /// The voice model is on its way; listening comes after.
+    pub downloading: bool,
+    /// Waiting for the end of a recording.
+    pub paused: bool,
+}
+
+/// Sent once when making captions ends, in any way.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionsFinished {
+    pub project: String,
+    /// `None` when cancelled or failed; empty when nobody speaks.
+    pub lines: Option<Vec<CaptionBlock>>,
+    pub error: Option<AppError>,
+}
+
+/// Where a video can be sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ShareService {
+    GoogleDrive,
+    Dropbox,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SharingAccount {
+    pub service: ShareService,
+    /// Otherwise the browser asks the user the first time.
+    pub connected: bool,
+}
+
+/// Sent several times a second while a video is sent.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareProgress {
+    pub percent: u32,
+    /// Waiting for the user, in their browser.
+    pub signing_in: bool,
+}
+
+/// Sent once when sharing ends, in any way.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareFinished {
+    pub service: ShareService,
+    /// `None` when cancelled or failed.
+    pub link: Option<String>,
+    pub error: Option<AppError>,
 }
 
 /// The keys that start a recording were pressed.

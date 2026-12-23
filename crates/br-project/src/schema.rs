@@ -195,10 +195,48 @@ pub struct Edit {
     #[serde(default)]
     pub webcam: WebcamStyle,
     #[serde(default)]
+    pub captions: Captions,
+    #[serde(default)]
     pub camera: CameraStyle,
     pub cursor: CursorStyle,
     #[serde(default)]
     pub audio: AudioStyle,
+}
+
+/// What is said, written at the bottom of the video.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Captions {
+    pub show: bool,
+    /// Height of the text, in parts of the canvas's shorter side.
+    pub size: f64,
+    /// Words light up as they are said.
+    pub follow: bool,
+    /// They follow each other without overlapping.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<CaptionLine>,
+}
+
+impl Default for Captions {
+    fn default() -> Self {
+        Self {
+            show: true,
+            size: 0.045,
+            follow: true,
+            lines: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CaptionLine {
+    pub id: ItemId,
+    pub segment: SegmentId,
+    #[serde(rename = "start_ns")]
+    pub start: MediaTime,
+    #[serde(rename = "end_ns")]
+    pub end: MediaTime,
+    pub text: String,
 }
 
 /// Where the webcam is. In a corner, except during `layouts`.
@@ -890,6 +928,13 @@ impl Project {
             let at = format!("edit.webcam.layouts[{i}]");
             v.check(ids.insert(span.id), &at, "duplicate id");
             self.check_span(v, &at, span.segment, span.start, span.end);
+        }
+
+        v.range(self.edit.captions.size, 0.01, 0.2, "edit.captions.size");
+        for (i, line) in self.edit.captions.lines.iter().enumerate() {
+            let at = format!("edit.captions.lines[{i}]");
+            v.check(ids.insert(line.id), &at, "duplicate id");
+            self.check_span(v, &at, line.segment, line.start, line.end);
         }
 
         let c = &self.edit.cursor;

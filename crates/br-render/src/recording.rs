@@ -4,7 +4,7 @@
 use br_core::{MediaTime, PhysicalSize};
 use br_project::ids::SegmentId;
 use br_project::input_log::{InputEvent, InputKind};
-use br_project::schema::{CameraStyle, ClickEffect, CursorStyle, Edit, Fit, Zoom};
+use br_project::schema::{CameraStyle, Captions, ClickEffect, CursorStyle, Edit, Fit, Zoom};
 
 use crate::camera::{Camera, watched};
 use crate::compositor::{BlurDraw, ClickDraw, CursorDraw, Extras, LabelDraw, LensDraw, MAX_CLICKS, WebcamDraw};
@@ -42,6 +42,10 @@ const SHORTCUT_OUT: i64 = 260_000_000;
 /// shorter side.
 const SHORTCUT_SIZE: f64 = 0.034;
 const SHORTCUT_BOTTOM: f64 = 0.06;
+/// The widest a caption gets, in parts of the canvas's width.
+const CAPTION_WIDTH: f64 = 0.8;
+/// Opacity of the words that are still to be said (percent).
+const UNSAID: u8 = 45;
 
 /// One frame, but for the video itself and the background.
 #[derive(Debug, Clone)]
@@ -181,13 +185,15 @@ impl Recording {
                 view: None,
             })
         });
-        let labels = if edit.shortcuts.show {
-            self.shortcut(time, canvas, &edit.shortcuts.hidden_ms)
-                .into_iter()
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let mut labels: Vec<LabelDraw> = self.caption(time, canvas, &edit.captions).into_iter().collect();
+        if edit.shortcuts.show {
+            // Above the caption.
+            let taken = labels.first().map_or(0.0, |l| f64::from(l.image.height) * 1.2);
+            labels.extend(
+                self.shortcut(time, canvas, &edit.shortcuts.hidden_ms)
+                    .map(|l| LabelDraw { y: l.y - taken, ..l }),
+            );
+        }
         Picture {
             layout,
             shutter,
@@ -252,6 +258,52 @@ impl Recording {
             _ => cursor.scale *= 1.0 - PRESS_SHRINK * pressed,
         }
         Some(cursor)
+    }
+
+    /// What is being said at `time`.
+    fn caption(&mut self, time: MediaTime, canvas: PhysicalSize, captions: &Captions) -> Option<LabelDraw> {
+        let line = captions
+            .lines
+            .iter()
+            .filter(|l| captions.show && l.segment == self.segment)
+            .find(|l| l.start <= time && time < l.end)?;
+        let words: Vec<&str> = line.text.split_whitespace().collect();
+        let letters: usize = words.iter().map(|w| w.chars().count()).sum();
+        if letters == 0 {
+            return None;
+        }
+        #[expect(clippy::cast_precision_loss, reason = "a fraction of a line")]
+        let said =
+            (time.as_nanos() - line.start.as_nanos()) as f64 / (line.end.as_nanos() - line.start.as_nanos()) as f64;
+        let mut before = 0;
+        let words: Vec<(String, u8)> = words
+            .into_iter()
+            .map(|word| {
+                #[expect(clippy::cast_precision_loss, reason = "a few letters")]
+                let begun = before as f64 / letters as f64 <= said;
+                before += word.chars().count();
+                (word.to_owned(), if begun || !captions.follow { 100 } else { UNSAID })
+            })
+            .collect();
+        let short = f64::from(canvas.width.min(canvas.height));
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a part of the canvas"
+        )]
+        let [size, widest] = [
+            (captions.size * short).max(8.0),
+            CAPTION_WIDTH * f64::from(canvas.width),
+        ]
+        .map(|v| v.round() as u32);
+        let image = self.typesetter.caption(&words, size, widest);
+        Some(LabelDraw {
+            x: ((f64::from(canvas.width) - f64::from(image.width)) / 2.0).round(),
+            y: (f64::from(canvas.height) - SHORTCUT_BOTTOM * short - f64::from(image.height)).round(),
+            image,
+            scale: 1.0,
+            opacity: 1.0,
+        })
     }
 
     /// The last shortcut used that is not hidden, while it is shown.
@@ -377,9 +429,11 @@ fn click(effect: ClickEffect, age: f64, (x, y): (f64, f64), full: f64) -> ClickD
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use br_core::{PhysicalRect, ScaleFactor};
     use br_project::input_log::{Buttons, InputKind, Modifiers};
-    use br_project::schema::CaptureGeometry;
+    use br_project::schema::{CaptionLine, CaptureGeometry};
     use br_project::tracks::{CursorIndex, CursorKind, CursorShape, GeometryTrack};
 
     use super::*;
@@ -428,6 +482,29 @@ mod tests {
         };
         let set = CursorSet::load(&index, std::path::Path::new("."));
         Recording::new(SegmentId::from_index(0), &events, mapping, set)
+    }
+
+    #[test]
+    fn captions_are_shown_while_they_are_said() {
+        let mut r = recording();
+        let mut edit = Edit::default();
+        edit.captions.lines.push(CaptionLine {
+            id: br_project::ItemId::new(),
+            segment: SegmentId::from_index(0),
+            start: ms(100),
+            end: ms(900),
+            text: "one two".into(),
+        });
+        let mut labels = |t, edit: &Edit| r.picture(ms(t), VIDEO, edit).extras.labels;
+        assert!(labels(99, &edit).is_empty() && labels(900, &edit).is_empty());
+        let (first, second) = (labels(100, &edit), labels(800, &edit));
+        // The image changes only when a word begins.
+        assert!(!Arc::ptr_eq(&first[0].image, &second[0].image));
+        assert!(Arc::ptr_eq(&first[0].image, &labels(200, &edit)[0].image));
+        let l = &first[0];
+        assert!(l.x > 0.0 && l.y + f64::from(l.image.height) < 500.0);
+        edit.captions.show = false;
+        assert!(labels(500, &edit).is_empty());
     }
 
     #[test]

@@ -41,6 +41,8 @@ struct Running {
 #[derive(Debug, Default)]
 pub struct Exporter {
     running: Mutex<Option<Running>>,
+    /// The last video that was exported whole.
+    last: Mutex<Option<PathBuf>>,
 }
 
 impl Exporter {
@@ -67,6 +69,10 @@ impl Exporter {
             .map_err(|e| AppError::internal(format!("cannot start the export: {e}")))?;
         *running = Some(Running { control, thread });
         Ok(())
+    }
+
+    pub fn last(&self) -> Option<PathBuf> {
+        self.last.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// The end is still reported, as cancelled.
@@ -117,6 +123,8 @@ fn run(app: &AppHandle, job: &ExportJob, control: &ExportControl) {
     let path = job.destination.display().to_string();
     let (cancelled, error) = match outcome {
         Ok(Ok(Some(summary))) => {
+            let exporter = app.state::<Exporter>();
+            *exporter.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(job.destination.clone());
             tracing::info!("exported {path} in {:.1?}: {summary:?}", start.elapsed());
             (false, None)
         }

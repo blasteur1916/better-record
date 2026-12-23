@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { call, commands, describe, type Appearance, type BlurBlock, type ClipBlock, type ExportOptions, type ProjectInfo, type SoundSettings, type WebcamSettings, type ZoomBlock } from "../../ipc";
+import { call, commands, describe, type Appearance, type BlurBlock, type CaptionSettings, type ClipBlock, type ExportOptions, type ProjectInfo, type SoundSettings, type WebcamSettings, type ZoomBlock } from "../../ipc";
 import { Button, Callout, Icon, IconButton, Logo, ToolRail } from "../../ui";
 import { newBlur } from "../../lib/blurs";
 import { removeClip, shownAt, splitClip, toOutput, toSource } from "../../lib/clips";
@@ -9,6 +9,7 @@ import { addZoom, ARRIVAL_MS } from "../../lib/zooms";
 import { Titlebar } from "../shell/Titlebar";
 import { BlurPanel } from "./BlurPanel";
 import { CanvasBar } from "./CanvasBar";
+import { CaptionPanel } from "./CaptionPanel";
 import { ClipPanel } from "./ClipPanel";
 import { CursorPanel } from "./CursorPanel";
 import { DetailsPanel } from "./DetailsPanel";
@@ -21,19 +22,22 @@ import { Timeline } from "./Timeline";
 import { Transport } from "./Transport";
 import type { Player } from "./usePlayer";
 import type { Exporting } from "./useExport";
+import type { Sharing } from "./useShare";
+import { useCaptions } from "./useCaptions";
 import { useFilmstrip } from "./useFilmstrip";
 import { useSceneAssets } from "./useSceneAssets";
 import { WebcamPanel } from "./WebcamPanel";
 import { ZoomPanel } from "./ZoomPanel";
 import { t } from "../../i18n";
 
-type Tool = "blur" | "clips" | "sound" | "webcam" | "scene" | "zoom" | "cursor" | "events" | "details" | "export";
+type Tool = "blur" | "captions" | "clips" | "sound" | "webcam" | "scene" | "zoom" | "cursor" | "events" | "details" | "export";
 
 const tools = [
   { value: "scene", label: t("Scene"), icon: "scene" },
   { value: "zoom", label: t("Zoom"), icon: "zoomIn" },
   { value: "cursor", label: t("Cursor"), icon: "click" },
   { value: "webcam", label: t("Webcam"), icon: "webcam" },
+  { value: "captions", label: t("Subtitles"), icon: "captions" },
   { value: "blur", label: t("Blur"), icon: "blur" },
   { value: "clips", label: t("Cut"), icon: "cut" },
   { value: "sound", label: t("Sound"), icon: "sound" },
@@ -48,6 +52,7 @@ type Props = {
   title: string;
   player: Player;
   exporting: Exporting;
+  sharing: Sharing;
   /** What the export panel starts with. */
   exportOptions: ExportOptions;
   notices: { error: string | null; onDismiss: () => void }[];
@@ -58,6 +63,7 @@ type Props = {
   onSound: (sound: SoundSettings) => void;
   onBlurs: (blurs: BlurBlock[]) => void;
   onWebcam: (webcam: WebcamSettings) => void;
+  onCaptions: (captions: CaptionSettings) => void;
   onUndo: (() => void) | null;
   onRedo: (() => void) | null;
   onBack: () => void;
@@ -76,6 +82,7 @@ export function EditorView({
   title,
   player,
   exporting,
+  sharing,
   exportOptions,
   notices,
   onAppearance,
@@ -85,6 +92,7 @@ export function EditorView({
   onSound,
   onBlurs,
   onWebcam,
+  onCaptions,
   onUndo,
   onRedo,
   onBack,
@@ -96,6 +104,9 @@ export function EditorView({
   const [selected, setSelected] = useState<string | null>(null);
   const assets = useSceneAssets(onError);
   const strip = useFilmstrip(project?.path ?? null);
+  const making = useCaptions(project?.path ?? null, (lines) => {
+    if (project) onCaptions({ ...project.captions, show: true, lines });
+  });
   const ready = project !== null && !opening;
   const revealPath = (path: string) => {
     call(commands.revealInFolder(path)).catch((e: unknown) => {
@@ -152,6 +163,18 @@ export function EditorView({
     if (!project || !added) return;
     onWebcam({ ...project.webcam, layouts: added });
     setSelected(id);
+  };
+  const placeWebcam = () => {
+    if (!project) return;
+    call(commands.suggestWebcam())
+      .then((places) => {
+        setSelected(null);
+        if (places.length > 0) onWebcam({ ...project.webcam, show: true, layouts: places });
+        else onError(t("You never speak for long without using the screen: the webcam stays in its corner."));
+      })
+      .catch((e: unknown) => {
+        onError(describe(e));
+      });
   };
   const addBlur = () => {
     if (!project) return;
@@ -319,6 +342,16 @@ export function EditorView({
                 onChange={onWebcam}
                 onAdd={layoutAt("", "full") ? addWebcamLayout : null}
                 onRemove={removeLayout}
+                onAuto={project.captions.lines.length > 0 ? placeWebcam : null}
+              />
+            ) : tool === "captions" ? (
+              <CaptionPanel
+                captions={project.captions}
+                silent={!project.hasSystemSound && !project.hasMicrophone}
+                making={making}
+                timeMs={toSource(clips, timeMs)}
+                onChange={onCaptions}
+                onSeek={(ms) => { seek(toOutput(clips, ms)); }}
               />
             ) : tool === "blur" ? (
               <BlurPanel
@@ -355,6 +388,7 @@ export function EditorView({
               <ExportPanel
                 initial={exportOptions}
                 exporting={exporting}
+                sharing={sharing}
                 enabled={ready}
                 silent={!project.hasSystemSound && !project.hasMicrophone}
                 onReveal={revealPath}

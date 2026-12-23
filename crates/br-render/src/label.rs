@@ -81,7 +81,7 @@ impl Typesetter {
             let (across, down) = (pixels(em * 0.5), pixels(em * 0.26));
             let mut image = Painter::new(ink.width + 2 * across, ink.height + 2 * down);
             let plate = [0.0, 0.0, image.width as f32, image.height as f32];
-            image.rounded(plate, em * 0.36, [0.0, 0.0, 0.0], 0.82);
+            image.rounded(plate, em * 0.36, [0.0, 0.0, 0.0], 0.93);
             image.text(&ink, across, down);
             image.finish()
         })

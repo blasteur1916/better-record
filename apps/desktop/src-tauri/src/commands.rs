@@ -5,20 +5,26 @@
 // Tauri hands command arguments over by value.
 #![allow(clippy::needless_pass_by_value)]
 
+use std::path::PathBuf;
+
+use br_speech::model::Model;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::appearance::Saver;
+use crate::captions::{CaptionJob, Captioner};
 use crate::countdown::Countdown;
 use crate::dto::{
-    Appearance, BlurBlock, ClipBlock, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip, Library,
-    MicrophoneSource, PlayerState, ProjectInfo, RecordingFinished, RecordingOptions, RecordingStarted, SceneAssets,
-    SoundSettings, SoundSources, SourceRef, Sources, ViewportLayout, WebcamSettings, WebcamSource, ZoomBlock,
+    Appearance, BlurBlock, CaptionSettings, ClipBlock, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip,
+    Library, MicrophoneSource, PlayerState, ProjectInfo, RecordingFinished, RecordingOptions, RecordingStarted,
+    SceneAssets, ShareService, SharingAccount, SoundSettings, SoundSources, SourceRef, Sources, ViewportLayout,
+    VoiceModel, WebcamBlock, WebcamSettings, WebcamSource, ZoomBlock,
 };
 use crate::error::AppError;
 use crate::export::{ExportJob, Exporter};
 use crate::preferences::Preferences;
 use crate::recording::Recorder;
+use crate::sharing::Sharer;
 use crate::viewport::Viewport;
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, AppError> + Send + 'static) -> Result<T, AppError> {
@@ -340,6 +346,59 @@ pub fn set_webcam(app: AppHandle, webcam: WebcamSettings) -> Result<(), AppError
     app.state::<Saver>().save(root, edit)
 }
 
+/// Changes the captions of the open project.
+#[tauri::command]
+pub fn set_captions(app: AppHandle, captions: CaptionSettings) -> Result<(), AppError> {
+    let (root, edit) = app.state::<Viewport>().shared().set_captions(&captions)?;
+    app.state::<Saver>().save(root, edit)
+}
+
+fn models_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
+    Ok(app.path().app_local_data_dir()?.join("models"))
+}
+
+/// What can recognise speech.
+#[tauri::command]
+pub fn voice_models(app: AppHandle) -> Result<Vec<VoiceModel>, AppError> {
+    Ok(crate::captions::models(&models_dir(&app)?))
+}
+
+/// Writes down what is said in the open project, on this computer.
+/// `language` is a code such as `fr`; `None` to recognise it. The lines come
+/// with [`crate::dto::CaptionsFinished`].
+#[tauri::command]
+pub fn make_captions(app: AppHandle, precise: bool, language: Option<String>) -> Result<(), AppError> {
+    let (source, _, _) = app.state::<Viewport>().shared().export_source()?;
+    let sounds = &source.sounds;
+    let job = CaptionJob {
+        project: source.root.clone(),
+        tracks: sounds.microphone.iter().chain(&sounds.system).cloned().collect(),
+        model: if precise { Model::Precise } else { Model::Fast },
+        models: models_dir(&app)?,
+        language,
+    };
+    app.state::<Captioner>().start(&app, job)
+}
+
+#[tauri::command]
+pub fn cancel_captions(app: AppHandle) {
+    app.state::<Captioner>().cancel();
+}
+
+/// Where the webcam of the open project goes, from its captions and from
+/// what is done on the screen. Nothing is changed.
+#[tauri::command]
+pub fn suggest_webcam(app: AppHandle) -> Result<Vec<WebcamBlock>, AppError> {
+    let (source, edit, _) = app.state::<Viewport>().shared().export_source()?;
+    let width = source.initial_geometry.rect.width;
+    Ok(crate::captions::place_webcam(
+        &edit.captions.lines,
+        &source.events,
+        width,
+        source.duration,
+    ))
+}
+
 /// Makes zooms from the clicks again, keeping the user's own.
 #[tauri::command]
 pub fn suggest_zooms(app: AppHandle) -> Result<Vec<ZoomBlock>, AppError> {
@@ -431,6 +490,33 @@ pub async fn start_export(app: AppHandle, title: String, options: ExportOptions)
 #[tauri::command]
 pub fn cancel_export(app: AppHandle) {
     app.state::<Exporter>().cancel();
+}
+
+/// Where videos can be sent; empty when the app was built without sharing.
+#[tauri::command]
+pub async fn sharing_accounts() -> Result<Vec<SharingAccount>, AppError> {
+    blocking(|| Ok(crate::sharing::accounts())).await
+}
+
+/// Sends the last exported video and makes a link to it. The first time, the
+/// user connects their account in the browser, which then shows `done`.
+#[tauri::command]
+pub fn share_export(app: AppHandle, service: ShareService, done: String) -> Result<(), AppError> {
+    let video = app
+        .state::<Exporter>()
+        .last()
+        .ok_or_else(|| AppError::internal("there is no exported video"))?;
+    app.state::<Sharer>().start(&app, service, video, done)
+}
+
+#[tauri::command]
+pub fn cancel_share(app: AppHandle) {
+    app.state::<Sharer>().cancel();
+}
+
+#[tauri::command]
+pub async fn disconnect_account(service: ShareService) -> Result<(), AppError> {
+    blocking(move || crate::sharing::disconnect(service)).await
 }
 
 #[tauri::command]
