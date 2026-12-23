@@ -7,6 +7,7 @@ import { Button, Callout, Icon, Menu, SegmentedControl, Toggle, type IconName } 
 import { serviceNames } from "../editor/useShare";
 import { ShortcutField } from "./ShortcutField";
 import { useAccounts } from "./useAccounts";
+import type { UpdateState, Updating } from "./useUpdate";
 import type { Settings } from "./useSettings";
 
 type Props = {
@@ -15,6 +16,7 @@ type Props = {
   onRevealFolder: (() => void) | null;
   /** The recordings are now elsewhere. */
   onFolderChanged: () => void;
+  updating: Updating;
 };
 
 const countdowns = [
@@ -32,7 +34,7 @@ const resolutions = [
   { value: "uhd", label: "4K" },
 ] as const;
 
-export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged }: Props) {
+export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged, updating }: Props) {
   const [version, setVersion] = useState("");
   const [smooth, setSmooth] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -175,7 +177,11 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
           </Group>
         )}
         <Group title={t("About")}>
-          <Row icon="info" title="Better Record" detail={version && t("Version {version}", { version })}>
+          <Row icon="refresh" title={t("Automatic updates")} detail={t("Looks for a new version when the app starts")}>
+            <Switch label={t("Automatic updates")} name="updates" settings={settings} />
+          </Row>
+          <Row icon="info" title="Better Record" detail={aboutVersion(version, updating.state)}>
+            <UpdateButton updating={updating} />
             <Button
               size="sm"
               onClick={() => {
@@ -191,7 +197,35 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
   );
 }
 
-type On = "animations" | "minimize" | "automaticZooms" | "openEditor";
+function aboutVersion(version: string, state: UpdateState): string {
+  if (state.kind === "failed") return state.message;
+  if (state.kind === "none") return t("Version {version}, the latest", { version });
+  return version && t("Version {version}", { version });
+}
+
+function UpdateButton({ updating: { state, check, install } }: { updating: Updating }) {
+  if (state.kind === "installing") {
+    return (
+      <Button size="sm" disabled>
+        {t("Downloading {percent}%", { percent: state.percent })}
+      </Button>
+    );
+  }
+  if (state.kind === "available") {
+    return (
+      <Button size="sm" variant="primary" onClick={install}>
+        {t("Update to {version}", { version: state.version })}
+      </Button>
+    );
+  }
+  return (
+    <Button size="sm" disabled={state.kind === "checking"} onClick={check}>
+      {t("Look for updates")}
+    </Button>
+  );
+}
+
+type On = "updates" | "animations" | "minimize" | "automaticZooms" | "openEditor";
 
 function Switch({ label, name, settings }: { label: string; name: On; settings: Settings }) {
   return (

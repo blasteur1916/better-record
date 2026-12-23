@@ -1,7 +1,7 @@
 // Writes the licences of everything the installed app contains (Rust crates
-// of the Windows build and npm packages of the page) into one text file.
+// of the build for this computer, or for `target`, and npm packages of the page) into one text file.
 //
-//   node tools/licenses/generate.mjs <output file>
+//   node tools/licenses/generate.mjs <output file> [target]
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const output = process.argv[2];
+const target =
+  process.argv[3] ?? /^host: (.+)$/m.exec(execFileSync("rustc", ["-vV"], { cwd: root, encoding: "utf8" }))?.[1];
 if (!output) throw new Error("usage: generate.mjs <output file>");
 
 const isLicence = (name) => /^(licen[cs]e|copying|notice|unlicense|copyright|ofl)/i.test(name);
@@ -26,7 +28,7 @@ function crates() {
   const metadata = JSON.parse(
     execFileSync(
       "cargo",
-      ["metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"],
+      ["metadata", "--format-version", "1", "--locked", "--filter-platform", target],
       { cwd: root, maxBuffer: 1 << 28, encoding: "utf8" },
     ),
   );

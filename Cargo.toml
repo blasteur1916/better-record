@@ -41,7 +41,9 @@ getrandom = "0.4.4"
 keyring = "4.2.0"
 open = "5.4.5"
 url = "2.5.9"
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Encryption by ring, like the updater: one library instead of two.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 whisper-rs = "0.16.0"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4.6.10", features = ["derive"] }
@@ -79,6 +81,7 @@ tauri = { version = "2.13.1", features = [] }
 tauri-build = { version = "2.8.1", features = [] }
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-global-shortcut = "2.4.1"
+tauri-plugin-updater = "2.14.1"
 tauri-plugin-single-instance = "2.5.5"
 webview2-com = "0.39.1"
 tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }

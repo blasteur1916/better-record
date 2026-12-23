@@ -1,14 +1,121 @@
-# Better Record
+<p align="center">
+  <img src="apps/desktop/src-tauri/icons/128x128@2x.png" width="96" alt="">
+</p>
 
-Open-source desktop screen recorder that turns a raw capture into a polished,
-motion-designed video: automatic zoom on clicks, a smoothed vector cursor,
-backgrounds and frames, and a 9:16 mode that follows the cursor. Everything is
-rendered on the GPU, and the same compositor drives both the live preview and
-the export.
+<h1 align="center">Better Record</h1>
 
-Status: early development. The desktop app runs on Windows. On Linux, only
-the command line records, on X11 ([docs/adr/0021-linux.md](docs/adr/0021-linux.md)).
-On macOS, the command line records too ([docs/adr/0022-macos.md](docs/adr/0022-macos.md)).
+<p align="center">
+  A free, open-source screen recorder that makes polished videos:<br>
+  smooth zooms, a clean cursor, backgrounds, webcam and subtitles.
+</p>
+
+You record your screen or a window. Better Record remembers where you clicked
+and typed, and turns the raw recording into a video that is pleasant to watch.
+Everything can then be changed, and nothing leaves your computer unless you
+send it yourself.
+
+> **Early version**, made and tested mostly on Windows 11: expect rough edges. See [what works where](#what-works-where).
+
+## What it does
+
+**Records**
+
+- A whole screen or one window, up to 60 images per second, encoded by the
+  graphics card (NVIDIA, AMD, Intel) with a software encoder as a fallback
+- What the computer plays and your microphone, on separate tracks
+- Your webcam, in its own file
+- A countdown, a small bar with pause and stop, and a keyboard shortcut
+- If the app or the computer crashes, the recording is kept up to its last second
+
+**Edits, without ever changing the recording**
+
+- Automatic zooms on clicks and on what you type, a zoom in a circle, 3D tilt
+- A smoothed cursor in several styles and sizes, with click effects
+- Backgrounds, rounded corners, shadows, motion blur
+- Horizontal, square or vertical video that follows the cursor
+- Cuts, speed, blurred areas, shortcuts shown on screen
+- Noise removal, clearer voice, music lowered while you speak
+- Subtitles in about thirty languages, made on your computer, word by word
+- A webcam that moves by itself: full screen when you only speak, beside the
+  screen when you point at it, in its corner when you use it
+
+**Exports**
+
+- MP4 in 1080p or 4K, at 30 or 60 images per second
+- To your own Google Drive or Dropbox, with a link to share. There is no
+  Better Record server and no Better Record account
+
+The app speaks English, French, Spanish, German, Portuguese and Italian.
+
+## What works where
+
+| | Windows 10 and 11 | Linux | macOS 12.3+ |
+|---|---|---|---|
+| Recording the screen and sound | Yes | X11 only for now | Yes |
+| Editing and exporting | Yes | Being finished | Being finished |
+| Webcam | Yes | Not yet | Not yet |
+| Zoom on what you type | Yes | Not yet | Not yet |
+
+On Linux and macOS, recording is tested with the command line, `br`. The app
+itself is being ported. Recording has not been tried on a computer with an AMD
+card yet: [tell us](https://github.com/blasteur1916/better-record/issues) how
+it goes.
+
+## Installing
+
+Installers are on the
+[releases page](https://github.com/blasteur1916/better-record/releases) when a
+version is published. They are not signed by Microsoft or Apple, which costs
+money every year, so your system warns you the first time. The app then
+updates itself; its updates are signed with the project's own key.
+
+## Privacy
+
+- Recordings are folders on your disk (`.brec`), in your videos folder.
+- **What you type is not recorded.** Only shortcuts (Ctrl+S), special keys and
+  the place of the text cursor are, to make the zooms.
+- No statistics, no account. The app uses the network for three things: looking
+  for a new version (can be turned off), downloading the speech model the first
+  time you make subtitles, and sending a video when you ask for it.
+
+## Building it
+
+You need:
+
+- [Rust](https://rustup.rs) (the right version installs itself)
+- [Node](https://nodejs.org) 25 and [pnpm](https://pnpm.io)
+- CMake and LLVM (libclang), for speech recognition. On Windows, Visual
+  Studio's C++ tools include CMake
+- On Linux, also `libwebkit2gtk-4.1-dev`, `librsvg2-dev` and the Vulkan driver
+  of your graphics card
+
+```sh
+pnpm --dir apps/desktop install
+pnpm --dir apps/desktop tauri dev     # run the app
+pnpm --dir apps/desktop run package   # make the Windows installer
+```
+
+Before sending a change:
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo deny check                      # cargo install cargo-deny --locked
+pnpm --dir apps/desktop check         # types, lint, unit tests
+```
+
+Sharing needs free identifiers from Google and Dropbox:
+[docs/sharing.md](docs/sharing.md). Without them the app has no sharing
+buttons.
+
+## How it is made
+
+Rust does the work: capture, encoding, rendering (wgpu), sound. The interface
+is React in [Tauri](https://tauri.app), and never touches a video frame: the
+preview is a native surface drawn by the same renderer as the export, which is
+why they look the same. The reasons behind each choice are in
+[docs/adr](docs/adr).
 
 ## Repository layout
 
@@ -22,6 +129,8 @@ On macOS, the command line records too ([docs/adr/0022-macos.md](docs/adr/0022-m
 | `crates/br-codec` | Hardware encode and decode (Media Foundation, VideoToolbox, Vulkan Video) |
 | `crates/br-mux` | Fragmented MP4 writer and reader |
 | `crates/br-audio` | Sound: system and microphone recording, mix, playback |
+| `crates/br-speech` | Subtitles: speech recognition on the computer (Whisper) |
+| `crates/br-share` | Sends a video to the user's Google Drive or Dropbox |
 | `crates/br-gpu` | Shared wgpu device, interop, device-loss recovery |
 | `crates/br-render` | WGSL compositor shared by preview and export |
 | `crates/br-engine` | Recording, playback and export orchestration |
@@ -31,30 +140,6 @@ On macOS, the command line records too ([docs/adr/0022-macos.md](docs/adr/0022-m
 | `tools/wallpapers` | Generator of the built-in wallpapers |
 | `docs/adr` | Architecture decision records |
 | `spikes` | Throwaway experiments, outside the workspace |
-
-## Building
-
-Requirements: the Rust toolchain pinned in `rust-toolchain.toml` (rustup
-installs it automatically).
-
-```sh
-cargo build --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo deny check          # cargo install cargo-deny --locked
-```
-
-The desktop app (Windows only for now) also needs Node 25 and pnpm:
-
-```sh
-pnpm --dir apps/desktop install
-pnpm --dir apps/desktop tauri dev
-pnpm --dir apps/desktop check   # types, lint, unit tests
-```
-
-Every third-party version is pinned in the root `Cargo.toml`
-(`[workspace.dependencies]`). The reasons are in
-[docs/adr/0001-dependency-baseline.md](docs/adr/0001-dependency-baseline.md).
 
 ## License
 

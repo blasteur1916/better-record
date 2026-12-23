@@ -3,10 +3,12 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::Value;
+use ureq::tls::TlsConfig;
 use ureq::{Agent, Body, SendBody};
 
 use crate::{Client, Control, ShareError};
@@ -27,9 +29,17 @@ pub(crate) struct Http(Agent);
 
 impl Default for Http {
     fn default() -> Self {
+        // The updater brings ring too: a second library would only add weight.
+        #[expect(deprecated, reason = "ring is maintained; it only lacks post-quantum key exchange")]
+        let encryption = rustls::crypto::ring::default_provider();
         let config = Agent::config_builder()
             .timeout_connect(Some(CONNECT))
             .timeout_recv_response(Some(ANSWER))
+            .tls_config(
+                TlsConfig::builder()
+                    .unversioned_rustls_crypto_provider(Arc::new(encryption))
+                    .build(),
+            )
             // An answer that says no is read like any other.
             .http_status_as_error(false)
             // Google answers "308" for "go on".

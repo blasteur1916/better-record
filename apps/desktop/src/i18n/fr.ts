@@ -325,6 +325,15 @@ const fr = {
   "there is no room left in the account": "il n'y a plus de place sur le compte",
   "signing in took too long": "la connexion a pris trop de temps",
   "the account must be connected again": "le compte doit être reconnecté",
+  "Automatic updates": "Mises à jour automatiques",
+  "Looks for a new version when the app starts": "Cherche une nouvelle version au démarrage de l'app",
+  "Version {version}, the latest": "Version {version}, la dernière",
+  "Downloading {percent}%": "Téléchargement {percent} %",
+  "Update to {version}": "Passer à la {version}",
+  "Look for updates": "Chercher",
+  "Version {version} is available.": "La version {version} est disponible.",
+  "Update": "Mettre à jour",
+  "wait for the end of the recording or the export": "attends la fin de l'enregistrement ou de l'export",
 } as const;
 
 /** Every text of the interface, in English. */

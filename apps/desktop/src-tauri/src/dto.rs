@@ -668,6 +668,20 @@ pub struct ShareFinished {
     pub error: Option<AppError>,
 }
 
+/// A version newer than this one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NewVersion {
+    pub version: String,
+}
+
+/// Sent several times a second while a new version is downloaded.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgress {
+    pub percent: u32,
+}
+
 /// The keys that start a recording were pressed.
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub struct RecordShortcutPressed;

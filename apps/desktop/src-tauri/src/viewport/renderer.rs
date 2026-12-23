@@ -209,6 +209,7 @@ impl Shared {
     /// Blocks until `generation` has been presented, the deadline passes or
     /// the renderer shuts down. `idle` runs between short waits so that the
     /// caller can service cross-thread sent messages.
+    #[cfg(windows)]
     pub(super) fn wait_presented(&self, generation: u64, timeout: Duration, mut idle: impl FnMut()) {
         const SLICE: Duration = Duration::from_millis(2);
         let deadline = Instant::now() + timeout;

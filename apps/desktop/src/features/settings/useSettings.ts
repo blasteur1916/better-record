@@ -10,6 +10,8 @@ export type Values = {
   recordingRate: ExportFrameRate;
   /** The app leaves the screen while it records. */
   minimize: boolean;
+  /** Look for a new version of the app when it starts. */
+  updates: boolean;
   automaticZooms: boolean;
   /** Open the editor when a recording ends. */
   openEditor: boolean;
@@ -22,6 +24,7 @@ const defaults: Values = {
   countdown: "3",
   recordingRate: "fps60",
   minimize: true,
+  updates: true,
   automaticZooms: true,
   openEditor: true,
   exportResolution: "hd",
@@ -34,6 +37,7 @@ const allowed: { readonly [K in keyof Values]: readonly Values[K][] } = {
   countdown: ["0", "3", "5", "10"],
   recordingRate: ["fps30", "fps60"],
   minimize: [true, false],
+  updates: [true, false],
   automaticZooms: [true, false],
   openEditor: [true, false],
   exportResolution: ["hd", "uhd"],
@@ -54,6 +58,7 @@ export function readSettings(get: (key: string) => string | null): Values {
     countdown: read("countdown", get("countdown")),
     recordingRate: read("recordingRate", get("recordingRate")),
     minimize: read("minimize", get("minimize")),
+    updates: read("updates", get("updates")),
     automaticZooms: read("automaticZooms", get("automaticZooms")),
     openEditor: read("openEditor", get("openEditor")),
     exportResolution: read("exportResolution", get("exportResolution")),

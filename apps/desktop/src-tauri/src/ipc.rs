@@ -11,6 +11,7 @@ use crate::commands;
 use crate::dto::{
     CaptionsFinished, CaptionsProgress, ExportFinished, ExportProgress, PlayerState, PreviewFault,
     RecordShortcutPressed, RecordingFinished, RecordingProgress, SaveFailed, ShareFinished, ShareProgress,
+    UpdateProgress,
 };
 
 pub fn builder() -> Builder<tauri::Wry> {
@@ -58,6 +59,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::project_filmstrip,
             commands::start_export,
             commands::cancel_export,
+            commands::check_update,
+            commands::install_update,
             commands::sharing_accounts,
             commands::share_export,
             commands::cancel_share,
@@ -79,7 +82,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             CaptionsProgress,
             CaptionsFinished,
             ShareProgress,
-            ShareFinished
+            ShareFinished,
+            UpdateProgress
         ])
         // Results, not exceptions: every failure is typed as `AppError`.
         .error_handling(ErrorHandlingMode::Result)

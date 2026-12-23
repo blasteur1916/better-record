@@ -327,6 +327,15 @@ const es: Dictionary = {
   "there is no room left in the account": "no queda espacio en la cuenta",
   "signing in took too long": "la conexión tardó demasiado",
   "the account must be connected again": "hay que volver a conectar la cuenta",
+  "Automatic updates": "Actualizaciones automáticas",
+  "Looks for a new version when the app starts": "Busca una nueva versión al iniciar la app",
+  "Version {version}, the latest": "Versión {version}, la última",
+  "Downloading {percent}%": "Descargando {percent} %",
+  "Update to {version}": "Actualizar a {version}",
+  "Look for updates": "Buscar",
+  "Version {version} is available.": "La versión {version} está disponible.",
+  "Update": "Actualizar",
+  "wait for the end of the recording or the export": "espera a que termine la grabación o la exportación",
 };
 
 export default es;

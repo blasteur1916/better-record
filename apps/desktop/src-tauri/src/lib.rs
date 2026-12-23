@@ -29,6 +29,7 @@ pub mod sharing;
 pub mod shortcut;
 pub mod sources;
 pub mod thumbnail;
+pub mod updates;
 pub mod viewport;
 pub mod webview;
 pub mod zooms;
@@ -46,6 +47,25 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
             }
         }
     }
+}
+
+/// Finishes and saves everything, before the app closes.
+pub(crate) fn close_down(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    app.state::<countdown::Countdown>().cancel();
+    let recorder = app.state::<recording::Recorder>();
+    if recorder.is_recording()
+        && let Err(e) = recorder.stop(app)
+    {
+        tracing::error!("stopping the recording on close: {e}");
+    }
+    app.state::<captions::Captioner>().cancel();
+    app.state::<sharing::Sharer>().cancel();
+    app.state::<export::Exporter>().stop();
+    if let Err(e) = app.state::<appearance::Saver>().flush() {
+        tracing::error!("saving the project on close: {e}");
+    }
+    app.state::<viewport::Viewport>().shutdown();
 }
 
 /// Runs the app until its window closes.
@@ -72,6 +92,7 @@ pub fn run() {
             show_main_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(recording::Recorder::default())
         .manage(export::Exporter::default())
@@ -124,21 +145,7 @@ pub fn run() {
             if window.label() == "main"
                 && let tauri::WindowEvent::CloseRequested { .. } = event
             {
-                let app = window.app_handle();
-                app.state::<countdown::Countdown>().cancel();
-                let recorder = app.state::<recording::Recorder>();
-                if recorder.is_recording()
-                    && let Err(e) = recorder.stop(app)
-                {
-                    tracing::error!("stopping the recording on close: {e}");
-                }
-                app.state::<captions::Captioner>().cancel();
-                app.state::<sharing::Sharer>().cancel();
-                app.state::<export::Exporter>().stop();
-                if let Err(e) = app.state::<appearance::Saver>().flush() {
-                    tracing::error!("saving the project on close: {e}");
-                }
-                app.state::<viewport::Viewport>().shutdown();
+                close_down(window.app_handle());
             }
         })
         .build(tauri::generate_context!());

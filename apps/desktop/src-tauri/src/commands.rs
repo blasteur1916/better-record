@@ -16,9 +16,9 @@ use crate::captions::{CaptionJob, Captioner};
 use crate::countdown::Countdown;
 use crate::dto::{
     Appearance, BlurBlock, CaptionSettings, ClipBlock, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip,
-    Library, MicrophoneSource, PlayerState, ProjectInfo, RecordingFinished, RecordingOptions, RecordingStarted,
-    SceneAssets, ShareService, SharingAccount, SoundSettings, SoundSources, SourceRef, Sources, ViewportLayout,
-    VoiceModel, WebcamBlock, WebcamSettings, WebcamSource, ZoomBlock,
+    Library, MicrophoneSource, NewVersion, PlayerState, ProjectInfo, RecordingFinished, RecordingOptions,
+    RecordingStarted, SceneAssets, ShareService, SharingAccount, SoundSettings, SoundSources, SourceRef, Sources,
+    ViewportLayout, VoiceModel, WebcamBlock, WebcamSettings, WebcamSource, ZoomBlock,
 };
 use crate::error::AppError;
 use crate::export::{ExportJob, Exporter};
@@ -490,6 +490,18 @@ pub async fn start_export(app: AppHandle, title: String, options: ExportOptions)
 #[tauri::command]
 pub fn cancel_export(app: AppHandle) {
     app.state::<Exporter>().cancel();
+}
+
+/// A newer version of the app, if one was published.
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> Result<Option<NewVersion>, AppError> {
+    crate::updates::check(&app).await
+}
+
+/// Downloads and starts the new version.
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<(), AppError> {
+    crate::updates::install(&app).await
 }
 
 /// Where videos can be sent; empty when the app was built without sharing.

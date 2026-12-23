@@ -12,13 +12,14 @@ import { currentChoice } from "./features/recording/lastChoice";
 import { NewRecordingView } from "./features/recording/NewRecordingView";
 import { useRecorder } from "./features/recording/useRecorder";
 import { SettingsView } from "./features/settings/SettingsView";
+import { useUpdate } from "./features/settings/useUpdate";
 import { useSettings } from "./features/settings/useSettings";
 import { Titlebar } from "./features/shell/Titlebar";
 import { TopNav, type Page } from "./features/shell/TopNav";
 import { useSources } from "./features/sources/useSources";
 import { call, commands, describe, events, useEvent, type RecordingFinished } from "./ipc";
 import { t, translated } from "./i18n";
-import { appear, Callout, Logo } from "./ui";
+import { appear, Button, Callout, Logo } from "./ui";
 
 type View = Page | "editor";
 
@@ -32,6 +33,8 @@ function titleOf(path: string | null): string {
 export function App() {
   const [view, setView] = useState<View>("library");
   const settings = useSettings();
+  const updating = useUpdate(settings.updates);
+  const [later, setLater] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const library = useLibrary();
   const sources = useSources();
@@ -175,7 +178,7 @@ export function App() {
     ),
     record: <NewRecordingView sources={sources} recorder={recorder} settings={settings} />,
     settings: (
-      <SettingsView settings={settings} folder={folder} onRevealFolder={revealFolder} onFolderChanged={refresh} />
+      <SettingsView settings={settings} folder={folder} onRevealFolder={revealFolder} onFolderChanged={refresh} updating={updating} />
     ),
   };
 
@@ -194,6 +197,23 @@ export function App() {
               }}
             >
               {notice}
+            </Callout>
+          </div>
+        )}
+        {view === "library" && !later && (updating.state.kind === "available" || updating.state.kind === "installing") && (
+          <div className="relative z-10 shrink-0 px-10 pb-2">
+            <Callout
+              tone="neutral"
+              onDismiss={() => {
+                setLater(true);
+              }}
+            >
+              <span className="flex items-center gap-4">
+                {t("Version {version} is available.", { version: updating.state.version })}
+                <Button size="sm" variant="primary" disabled={updating.state.kind === "installing"} onClick={updating.install}>
+                  {updating.state.kind === "installing" ? t("Downloading {percent}%", { percent: updating.state.percent }) : t("Update")}
+                </Button>
+              </span>
             </Callout>
           </div>
         )}

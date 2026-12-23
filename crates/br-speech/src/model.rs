@@ -5,9 +5,11 @@ use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+use ureq::tls::TlsConfig;
 
 use crate::{Control, SpeechError};
 
@@ -54,8 +56,15 @@ impl Model {
 /// Downloads `model` into `dir`, whole or not at all. `None` when cancelled.
 pub fn download(model: Model, dir: &Path, control: &Control) -> Result<Option<PathBuf>, SpeechError> {
     let failed = |e: ureq::Error| SpeechError::Download(e.to_string());
+    #[expect(deprecated, reason = "ring is maintained; it only lacks post-quantum key exchange")]
+    let encryption = rustls::crypto::ring::default_provider();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
+        .tls_config(
+            TlsConfig::builder()
+                .unversioned_rustls_crypto_provider(Arc::new(encryption))
+                .build(),
+        )
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_recv_response(Some(CONNECT_TIMEOUT))
         .build()
@@ -139,6 +148,15 @@ impl Drop for Part {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "needs the network, and 60 MB of it"]
+    fn the_fast_model_downloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = download(Model::Fast, dir.path(), &Control::default()).unwrap().unwrap();
+        check(Model::Fast, &path).unwrap();
+        assert_eq!(Model::Fast.find(dir.path()), Some(path));
+    }
 
     #[test]
     fn only_the_whole_model_is_kept() {

@@ -120,6 +120,10 @@ export const commands = {
 	 */
 	startExport: (title: string, options: ExportOptions, _options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("start_export", { title, options }, _options)),
 	cancelExport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_export", undefined, options),
+	/** A newer version of the app, if one was published. */
+	checkUpdate: (options?: InvokeOptions) => typedError<NewVersion | null, AppError>(__TAURI_INVOKE("check_update", undefined, options)),
+	/** Downloads and starts the new version. */
+	installUpdate: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("install_update", undefined, options)),
 	/** Where videos can be sent; empty when the app was built without sharing. */
 	sharingAccounts: (options?: InvokeOptions) => typedError<SharingAccount[], AppError>(__TAURI_INVOKE("sharing_accounts", undefined, options)),
 	/**
@@ -152,6 +156,7 @@ export const events = {
 	saveFailed: makeEvent<SaveFailed, SaveFailed>("save-failed"),
 	shareFinished: makeEvent<ShareFinished_Serialize, ShareFinished_Deserialize>("share-finished"),
 	shareProgress: makeEvent<ShareProgress, ShareProgress>("share-progress"),
+	updateProgress: makeEvent<UpdateProgress, UpdateProgress>("update-progress"),
 };
 
 /** Built-in Tauri events */
@@ -438,6 +443,11 @@ export type MicrophoneSource = {
 	default: boolean,
 };
 
+/**  A version newer than this one. */
+export type NewVersion = {
+	version: string,
+};
+
 /**
  *  Playback position and state in the edited video, sent on every change and about 15 times a
  *  second while playing.
@@ -701,6 +711,11 @@ export type TimelineEvent = {
 export type TimelineEventKind = "click" | "shortcut" | 
 /**  Where a text begins to be typed. */
 "typing";
+
+/**  Sent several times a second while a new version is downloaded. */
+export type UpdateProgress = {
+	percent: number,
+};
 
 /**
  *  Where the native preview goes: distances in CSS pixels from each edge of
