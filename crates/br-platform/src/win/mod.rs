@@ -3,6 +3,7 @@
 pub(crate) mod clock;
 pub(crate) mod displays;
 pub(crate) mod dpi;
+pub(crate) mod preview;
 pub mod qpc;
 pub(crate) mod system;
 pub(crate) mod windows;

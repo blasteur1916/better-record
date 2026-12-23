@@ -33,6 +33,25 @@ pub async fn list_sources() -> Result<Sources, AppError> {
     blocking(crate::sources::list).await
 }
 
+/// What a display or a window shows now, at most `width` pixels wide, as a
+/// `data:` URL. It is kept nowhere. With `without_app`, this app is left out
+/// of the picture of a display, as it will be out of the recording.
+#[tauri::command]
+pub async fn source_preview(
+    app: AppHandle,
+    source: SourceRef,
+    width: u32,
+    without_app: bool,
+) -> Result<String, AppError> {
+    blocking(move || {
+        let _hidden = (without_app && matches!(source, SourceRef::Display { .. }))
+            .then(|| crate::sources::OutOfPictures::new(&app))
+            .flatten();
+        crate::sources::preview(&source, width)
+    })
+    .await
+}
+
 /// The microphones plugged in, the default one first.
 #[tauri::command]
 pub async fn list_microphones() -> Result<Vec<MicrophoneSource>, AppError> {

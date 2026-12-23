@@ -212,6 +212,8 @@ const glyphs = {
     </>
   ),
   chevronDown: line("M5.8 9l6.2 6.2L18.2 9", 4),
+  chevronLeft: line("M14.8 5.6L8.4 12l6.4 6.4", 4),
+  chevronRight: line("M9.2 5.6l6.4 6.4-6.4 6.4", 4),
   arrowDown: line("M12 4.6v14.6M5.6 13l6.4 6.4 6.4-6.4", 3.6),
   sparkle: (
     <>

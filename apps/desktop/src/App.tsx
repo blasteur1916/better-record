@@ -146,7 +146,7 @@ export function App() {
         onError={setNotice}
       />
     ),
-    record: <NewRecordingView sources={sources} recorder={recorder} />,
+    record: <NewRecordingView sources={sources} recorder={recorder} settings={settings} />,
     settings: (
       <SettingsView settings={settings} folder={folder} onRevealFolder={revealFolder} onFolderChanged={refresh} />
     ),

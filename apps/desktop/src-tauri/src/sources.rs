@@ -2,9 +2,12 @@
 
 use br_capture::CaptureTarget;
 use br_core::{DisplayId, ErrorCode, WindowId};
+use tauri::{AppHandle, Manager, WebviewWindow};
+use windows::Win32::Graphics::Dwm::DwmFlush;
 
 use crate::dto::{DisplaySource, MicrophoneSource, SourceRef, Sources, WebcamSource, WindowSource};
 use crate::error::AppError;
+use crate::thumbnail;
 
 /// Displays (primary first) and capturable windows. Minimized windows are
 /// left out: they have nothing to capture until restored. The app's own
@@ -58,6 +61,48 @@ pub fn target(source: &SourceRef) -> Result<CaptureTarget, AppError> {
                 .and_then(|hex| u64::from_str_radix(hex, 16).ok())
                 .ok_or_else(|| AppError::new(ErrorCode::SourceNotFound, format!("invalid window id {id:?}")))?;
             Ok(CaptureTarget::Window(WindowId::from_raw(raw)))
+        }
+    }
+}
+
+/// The widest picture the page may ask for.
+const PREVIEW_WIDTH: u32 = 1920;
+
+/// What `source` shows now, as a `data:` URL.
+pub fn preview(source: &SourceRef, width: u32) -> Result<String, AppError> {
+    let width = width.clamp(1, PREVIEW_WIDTH);
+    let picture = match target(source)? {
+        CaptureTarget::Display(id) => br_platform::display_preview(&id, width)?,
+        CaptureTarget::Window(id) => br_platform::window_preview(id, width)?,
+    };
+    let png = thumbnail::encode_png(&picture.rgba, picture.width, picture.height)?;
+    Ok(format!("data:image/png;base64,{}", thumbnail::base64(&png)))
+}
+
+/// While it exists, the app's window is on the screen but not in pictures of it.
+#[derive(Debug)]
+pub struct OutOfPictures(WebviewWindow);
+
+impl OutOfPictures {
+    pub fn new(app: &AppHandle) -> Option<Self> {
+        let window = app.get_webview_window("main")?;
+        window.set_content_protected(true).ok()?;
+        let hidden = Self(window);
+        // Asks the main thread, so the change above is done when it answers.
+        let _ = hidden.0.is_visible();
+        // Shown by the desktop from its next images on.
+        for _ in 0..2 {
+            // SAFETY: no argument.
+            let _ = unsafe { DwmFlush() };
+        }
+        Some(hidden)
+    }
+}
+
+impl Drop for OutOfPictures {
+    fn drop(&mut self) {
+        if let Err(e) = self.0.set_content_protected(false) {
+            tracing::warn!("the window stays out of screenshots: {e}");
         }
     }
 }

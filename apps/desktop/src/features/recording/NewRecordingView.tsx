@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { motion } from "motion/react";
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import type { SourceRef, Sources } from "../../ipc";
 import { formatClock } from "../../lib/time";
-import { Button, Callout, cn, Icon, IconButton, Menu, SegmentedControl, Spinner, Toggle, type IconName } from "../../ui";
+import { Button, Callout, cn, Icon, Menu, Spinner, spring, type IconName, type MenuItem } from "../../ui";
+import type { Settings } from "../settings/useSettings";
 import type { SourcesState } from "../sources/useSources";
+import { usePreviews } from "./usePreviews";
 import type { RecorderState } from "./useRecorder";
 import { useSound, type SoundChoice } from "./useSound";
 import { useWebcam, type WebcamChoice } from "./useWebcam";
@@ -16,217 +19,366 @@ const kinds = [
   { value: "window", label: t("Window"), icon: "window" },
 ] as const;
 
-type Card = { id: string; icon: IconName; title: string; detail: string };
+type Card = { id: string; title: string; detail: string; ratio: number };
 
 function cards(sources: Sources, kind: Kind): Card[] {
   if (kind === "display") {
     return sources.displays.map((d) => ({
       id: d.id,
-      icon: "display",
       title: d.name || t("Display"),
-      detail: [
-        `${d.width} × ${d.height}`,
-        `${d.scalePercent}%`,
-        d.refreshHz ? `${d.refreshHz} Hz` : null,
-        d.primary ? t("Primary") : null,
-      ]
+      detail: [`${d.width} × ${d.height}`, d.refreshHz ? `${d.refreshHz} Hz` : null, d.primary ? t("Primary") : null]
         .filter(Boolean)
         .join(" · "),
+      ratio: d.width / Math.max(1, d.height),
     }));
   }
   return sources.windows.map((w) => ({
     id: w.id,
-    icon: "window",
     title: w.title,
     detail: `${w.app ?? t("Unknown app")} · ${w.width} × ${w.height}`,
+    ratio: w.width / Math.max(1, w.height),
   }));
 }
 
-type Props = { sources: SourcesState; recorder: RecorderState };
+/** How many sources are laid out on each side of the selected one: the last is out of sight. */
+const SIDE = 2;
 
-/** Choose a display or a window, record it, stop. */
-export function NewRecordingView({ sources, recorder }: Props) {
+type Props = { sources: SourcesState; recorder: RecorderState; settings: Settings };
+
+/** Choose a display or a window from its live picture, record it, stop. */
+export function NewRecordingView({ sources, recorder, settings }: Props) {
   const [kind, setKind] = useState<Kind>("display");
   const [selected, setSelected] = useState<SourceRef | null>(null);
   const sound = useSound();
   const webcam = useWebcam();
   const list = sources.sources ? cards(sources.sources, kind) : [];
-  const busy = recorder.status !== "idle";
+  const idle = recorder.status === "idle";
 
-  // A valid selection: the primary display by default, nothing once the
-  // selected window is gone.
-  const primary = sources.sources?.displays.find((d) => d.primary) ?? sources.sources?.displays[0];
-  const stillThere = selected?.kind === kind && list.some((c) => c.id === selected.id);
-  const effective: SourceRef | null = stillThere
-    ? selected
-    : kind === "display" && primary
-      ? { kind: "display", id: primary.id }
-      : null;
+  // The displays come primary first, the windows front to back: the first one
+  // stands in until a choice is made, or when the chosen window is gone.
+  const chosen = selected?.kind === kind ? list.findIndex((c) => c.id === selected.id) : -1;
+  const at = Math.max(0, chosen);
+  const card = list[at] ?? null;
 
-  // The windows open now, whenever the view opens or a recording ends.
+  // What is there now: when the view opens, a recording ends, or the app is
+  // used again after another one.
   const { refresh } = sources;
   const { refresh: refreshSound } = sound;
   const { refresh: refreshWebcam } = webcam;
-  const idle = recorder.status === "idle";
   useEffect(() => {
     if (!idle) return;
-    refresh();
-    refreshSound();
-    refreshWebcam();
+    const all = () => {
+      refresh();
+      refreshSound();
+      refreshWebcam();
+    };
+    all();
+    window.addEventListener("focus", all);
+    return () => {
+      window.removeEventListener("focus", all);
+    };
   }, [idle, refresh, refreshSound, refreshWebcam]);
+
+  const previews = usePreviews(
+    kind,
+    card?.id ?? null,
+    list.filter((_, i) => i !== at && Math.abs(i - at) <= SIDE).map((c) => c.id),
+    sources.sources,
+    { enabled: idle, withoutApp: settings.minimize },
+  );
 
   if (recorder.status === "recording" || recorder.status === "stopping") {
     return <Recording recorder={recorder} />;
   }
 
+  const select = (index: number) => {
+    const next = list[index];
+    if (next && idle) setSelected({ kind, id: next.id });
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "ArrowLeft") select(at - 1);
+    else if (e.key === "ArrowRight") select(at + 1);
+  };
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 flex-col gap-1 px-9 pt-8 pb-6">
-        <h1 className="text-title font-semibold text-fg">{t("New recording")}</h1>
-        <p className="text-sm text-fg-subtle">{t("Choose a display or a window. The cursor is recorded separately, so it stays sharp at any zoom.")}</p>
-      </header>
+    <div className="flex h-full min-h-0 flex-col items-center gap-4 overflow-hidden pt-1 pb-7">
+      <KindTabs kind={kind} onChange={setKind} disabled={!idle} />
 
-      <div className="flex shrink-0 items-center gap-2 px-9 pb-5">
-        <div className="w-64">
-          <SegmentedControl label={t("Source type")} options={kinds} value={kind} onChange={setKind} disabled={busy} />
-        </div>
-        <IconButton icon="refresh" label={t("Refresh sources")} onClick={() => { refresh(); refreshSound(); refreshWebcam(); }} disabled={sources.loading || busy} />
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-9 pt-1 pb-6">
-        {sources.error && <Callout tone="danger">{sources.error}</Callout>}
-        {sources.loading && !sources.sources ? (
-          <div className="flex items-center gap-2 py-6 text-sm text-fg-subtle">
-            <Spinner /> {t("Looking for sources")}
-          </div>
-        ) : list.length === 0 ? (
-          <p className="py-6 text-sm text-fg-subtle">
-            {kind === "window" ? t("No window to record. Open one, then refresh.") : t("No display found.")}
-          </p>
-        ) : (
-          <div role="listbox" aria-label={kind === "display" ? t("Displays") : t("Windows")} className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-5">
-            {list.map((c) => {
-              const isSelected = effective?.kind === kind && effective.id === c.id;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="option"
-                  aria-selected={isSelected}
-                  disabled={busy}
-                  onClick={() => {
-                    setSelected({ kind, id: c.id });
-                  }}
-                  className={cn(
-                    "flex flex-col overflow-hidden rounded-lg bg-raised text-left transition-shadow disabled:cursor-not-allowed",
-                    isSelected ? "ring-2 ring-accent-hover" : "hover:ring-2 hover:ring-line-strong",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "flex h-28 w-full items-center justify-center bg-linear-to-br transition-colors",
-                      isSelected ? "from-brand-from to-brand-to text-fg" : "from-active to-hover text-fg-muted",
-                    )}
-                  >
-                    <Icon name={c.icon} size={44} />
-                  </span>
-                  <span className="flex w-full min-w-0 flex-col gap-0.5 px-4 py-3">
-                    <span className="truncate text-sm font-semibold text-fg">{c.title}</span>
-                    <span className="truncate text-2xs text-fg-subtle tabular">{c.detail}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      <Extras sound={sound} webcam={webcam} disabled={busy} />
-
-      <footer className="flex shrink-0 items-center justify-between gap-4 bg-raised/50 px-9 py-4">
-        <div className="min-w-0 text-sm text-fg-subtle">
-          {recorder.error ? (
+      {(sources.error ?? recorder.error) && (
+        <div className="w-full max-w-2xl shrink-0 px-6">
+          {sources.error && <Callout tone="danger">{sources.error}</Callout>}
+          {recorder.error && (
             <Callout tone="danger" onDismiss={recorder.clearError}>
               {recorder.error}
             </Callout>
-          ) : recorder.status === "counting" ? (
-            t("Starting in a moment.")
-          ) : effective ? (
-            <span className="truncate">
-              {t("Records {source}", { source: list.find((c) => c.id === effective.id)?.title ?? "" })}
-            </span>
-          ) : (
-            t("Select what to record.")
           )}
         </div>
+      )}
+
+      {card ? (
+        <>
+          <section
+            aria-label={kind === "display" ? t("Displays") : t("Windows")}
+            onKeyDown={onKeyDown}
+            className="[container-type:size] relative min-h-0 w-full flex-1"
+          >
+            {list.map((c, i) => (
+              Math.abs(i - at) <= SIDE && (
+                <Tile
+                  key={`${kind} ${c.id}`}
+                  card={c}
+                  icon={kind}
+                  offset={i - at}
+                  picture={previews[c.id]}
+                  disabled={!idle}
+                  onSelect={() => {
+                    select(i);
+                  }}
+                />
+              )
+            ))}
+            {at > 0 && <Arrow side="left" disabled={!idle} onClick={() => { select(at - 1); }} />}
+            {at < list.length - 1 && <Arrow side="right" disabled={!idle} onClick={() => { select(at + 1); }} />}
+          </section>
+
+          <div className="flex max-w-xl min-w-0 shrink-0 flex-col items-center px-6">
+            {list.length > 1 ? (
+              <Menu
+                label={kind === "display" ? t("Displays") : t("Windows")}
+                items={list.map((c, i) => ({ label: c.title, icon: kind, onSelect: () => { select(i); } }))}
+                className="flex max-w-full items-center gap-2.5 rounded-full px-4 py-0.5 transition-colors hover:bg-panel"
+              >
+                <span className="truncate text-title font-bold text-fg">{card.title}</span>
+                <Icon name="chevronDown" size={15} className="shrink-0 text-fg-subtle" />
+              </Menu>
+            ) : (
+              <h1 className="max-w-full truncate text-title font-bold text-fg">{card.title}</h1>
+            )}
+            <span className="max-w-full truncate text-sm text-fg-subtle tabular">{card.detail}</span>
+          </div>
+        </>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 text-base text-fg-subtle">
+          {sources.loading ? (
+            <span className="flex items-center gap-2">
+              <Spinner /> {t("Looking for sources")}
+            </span>
+          ) : (
+            <>
+              <Icon name={kind} size={56} className="text-fg-faint" />
+              {kind === "window" ? t("No window to record. Open one, then come back here.") : t("No display found.")}
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="flex max-w-full shrink-0 items-center gap-1 rounded-full bg-panel p-2.5 ring-1 ring-fg/10 ring-inset">
+        <Extras sound={sound} webcam={webcam} settings={settings} disabled={!idle} />
         {recorder.status === "counting" ? (
-          <Button size="lg" icon="close" className="min-w-36" onClick={recorder.cancel}>
+          <Button size="lg" icon="close" className="ml-1 h-14 min-w-40 rounded-full! px-7" onClick={recorder.cancel}>
             {t("Cancel")}
           </Button>
         ) : (
-        <Button
-          variant="record"
-          size="lg"
-          icon="record"
-          className="min-w-36"
-          busy={recorder.status === "starting"}
-          disabled={effective === null || busy}
-          onClick={() => {
-            if (effective) recorder.start(effective, sound.sources, webcam.webcam?.id ?? null);
-          }}
-        >
-          {t("Record")}
-        </Button>
+          <Button
+            variant="record"
+            size="lg"
+            icon="record"
+            className="ml-1 h-14 min-w-40 rounded-full! px-7 font-bold"
+            busy={recorder.status === "starting"}
+            disabled={card === null || !idle}
+            onClick={() => {
+              if (card) recorder.start({ kind, id: card.id }, sound.sources, webcam.webcam?.id ?? null);
+            }}
+          >
+            {t("Record")}
+          </Button>
         )}
-      </footer>
+      </div>
     </div>
   );
 }
 
-/** The sounds and the webcam that go with the picture. */
-function Extras({ sound, webcam: { webcams, webcam, setWebcam }, disabled }: { sound: SoundChoice; webcam: WebcamChoice; disabled: boolean }) {
-  const { system, setSystem, microphones, microphone, setMicrophone } = sound;
+/** Two tabs of the same width: the gap between them is on the window's axis, under the navigation's. */
+function KindTabs({ kind, onChange, disabled }: { kind: Kind; onChange: (kind: Kind) => void; disabled: boolean }) {
   return (
-    <section aria-label={t("Sound and webcam")} className={cn("grid shrink-0 grid-cols-3 gap-5 px-9 pb-5", disabled && "pointer-events-none opacity-60")}>
-      <div className="flex items-center gap-4 rounded-lg bg-raised px-4 py-3">
-        <Icon name="sound" size={26} className={system ? "text-fg" : "text-fg-faint"} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm font-semibold text-fg">{t("Computer sound")}</span>
-          <span className="truncate text-2xs text-fg-subtle">{t("Everything you hear")}</span>
-        </span>
-        <Toggle label={t("Computer sound")} checked={system} onChange={setSystem} />
-      </div>
-      <Menu
-        label={t("Microphone")}
+    <div role="radiogroup" aria-label={t("Source type")} className="grid shrink-0 grid-cols-2 gap-1 rounded-full bg-panel p-1">
+      {kinds.map(({ value, label, icon }) => (
+        <motion.button
+          key={value}
+          type="button"
+          role="radio"
+          aria-checked={value === kind}
+          disabled={disabled}
+          whileTap={{ scale: 0.95 }}
+          transition={spring}
+          onClick={() => {
+            onChange(value);
+          }}
+          className={cn(
+            "relative flex h-10 items-center justify-center gap-2.5 rounded-full px-6 text-sm font-semibold transition-colors duration-300",
+            value === kind ? "text-fg" : "text-fg-subtle hover:text-fg",
+          )}
+        >
+          {value === kind && (
+            <motion.span layoutId="kind-selection" transition={spring} className="absolute inset-0 rounded-full bg-active" />
+          )}
+          <Icon name={icon} size={20} className="relative" />
+          <span className="relative">{label}</span>
+        </motion.button>
+      ))}
+    </div>
+  );
+}
+
+type TileProps = {
+  card: Card;
+  icon: IconName;
+  /** Places from the selected source: 0 is in the middle. */
+  offset: number;
+  /** `undefined` while it is being taken, `null` when it cannot be. */
+  picture: string | null | undefined;
+  disabled: boolean;
+  onSelect: () => void;
+};
+
+function Tile({ card, icon, offset, picture, disabled, onSelect }: TileProps) {
+  const active = offset === 0;
+  const ratio = Math.min(3.6, Math.max(0.45, card.ratio));
+  return (
+    <motion.button
+      type="button"
+      aria-label={card.title}
+      aria-current={active || undefined}
+      tabIndex={Math.abs(offset) < SIDE ? 0 : -1}
+      disabled={disabled}
+      onClick={onSelect}
+      initial={false}
+      animate={{
+        left: `${String(50 + offset * 50)}%`,
+        scale: active ? 1 : 0.62,
+        opacity: active ? 1 : Math.abs(offset) < SIDE ? 0.35 : 0,
+      }}
+      transition={spring}
+      style={{ x: "-50%", y: "-50%", aspectRatio: ratio, height: `min(100cqh - 8px, 56cqw / ${String(ratio)})` }}
+      className={cn(
+        "absolute top-1/2 flex items-center justify-center rounded-card p-1.5 outline-offset-4 transition-shadow duration-300",
+        active ? "z-10 ring-2 ring-accent" : "hover:ring-2 hover:ring-line-strong",
+      )}
+    >
+      <span className="flex size-full items-center justify-center overflow-hidden rounded-[22px] bg-panel text-fg-faint">
+        {picture ? (
+          <img src={picture} alt="" draggable={false} className="size-full object-cover" />
+        ) : picture === undefined ? (
+          <Spinner size={22} />
+        ) : (
+          <Icon name={icon} size={64} />
+        )}
+      </span>
+    </motion.button>
+  );
+}
+
+function Arrow({ side, disabled, onClick }: { side: "left" | "right"; disabled: boolean; onClick: () => void }) {
+  const label = side === "left" ? t("Previous") : t("Next");
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "absolute top-1/2 z-20 flex size-12 -translate-y-1/2 items-center justify-center rounded-full bg-raised text-fg shadow-card transition-colors hover:bg-active",
+        side === "left" ? "left-6" : "right-6",
+      )}
+    >
+      <Icon name={side === "left" ? "chevronLeft" : "chevronRight"} size={20} />
+    </button>
+  );
+}
+
+const countdowns = ["0", "3", "5", "10"] as const;
+const seconds = (value: Settings["countdown"]) => (value === "0" ? t("Off") : t("{n} seconds", { n: value }));
+
+type ExtrasProps = { sound: SoundChoice; webcam: WebcamChoice; settings: Settings; disabled: boolean };
+
+/** What goes with the picture: sounds, webcam, countdown. */
+function Extras({ sound, webcam: { webcams, webcam, setWebcam }, settings, disabled }: ExtrasProps) {
+  const { system, setSystem, microphones, microphone, setMicrophone } = sound;
+  const none = (found: number) => (found === 0 ? t("None found") : t("Off"));
+  return (
+    <div inert={disabled} className={cn("flex min-w-0 items-center transition-opacity", disabled && "opacity-50")}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={system}
+        aria-label={t("Computer sound")}
+        onClick={() => {
+          setSystem(!system);
+        }}
+        className={tool}
+      >
+        <ToolFace icon="sound" title={t("Computer sound")} detail={system ? t("On") : t("Off")} on={system} />
+      </button>
+      <ToolMenu
+        icon="microphone"
+        title={t("Microphone")}
+        detail={microphone?.name ?? none(microphones.length)}
+        on={microphone !== null}
         items={[
           { label: t("No microphone"), icon: "close", onSelect: () => { setMicrophone(null); } },
           ...microphones.map((m) => ({ label: m.name, icon: "microphone" as const, onSelect: () => { setMicrophone(m.id); } })),
         ]}
-        className="flex items-center gap-4 rounded-lg bg-raised px-4 py-3 text-left transition-colors hover:bg-hover"
-      >
-        <Icon name="microphone" size={26} className={microphone ? "text-fg" : "text-fg-faint"} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm font-semibold text-fg">{t("Microphone")}</span>
-          <span className="truncate text-2xs text-fg-subtle">{microphone?.name ?? (microphones.length === 0 ? t("None found") : t("Off"))}</span>
-        </span>
-        <Icon name="chevronDown" size={16} className="shrink-0 text-fg-muted" />
-      </Menu>
-      <Menu
-        label={t("Webcam")}
+      />
+      <ToolMenu
+        icon="webcam"
+        title={t("Webcam")}
+        detail={webcam?.name ?? none(webcams.length)}
+        on={webcam !== null}
         items={[
           { label: t("No webcam"), icon: "close", onSelect: () => { setWebcam(null); } },
           ...webcams.map((w) => ({ label: w.name, icon: "webcam" as const, onSelect: () => { setWebcam(w.id); } })),
         ]}
-        className="flex items-center gap-4 rounded-lg bg-raised px-4 py-3 text-left transition-colors hover:bg-hover"
-      >
-        <Icon name="webcam" size={26} className={webcam ? "text-fg" : "text-fg-faint"} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm font-semibold text-fg">{t("Webcam")}</span>
-          <span className="truncate text-2xs text-fg-subtle">{webcam?.name ?? (webcams.length === 0 ? t("None found") : t("Off"))}</span>
-        </span>
-        <Icon name="chevronDown" size={16} className="shrink-0 text-fg-muted" />
-      </Menu>
-    </section>
+      />
+      <ToolMenu
+        icon="timer"
+        title={t("Countdown")}
+        detail={seconds(settings.countdown)}
+        on={settings.countdown !== "0"}
+        items={countdowns.map((value) => ({
+          label: seconds(value),
+          icon: value === "0" ? "close" : "timer",
+          onSelect: () => { settings.set("countdown", value); },
+        }))}
+      />
+    </div>
+  );
+}
+
+const tool = "flex min-w-0 items-center gap-3 rounded-full px-4 py-2 text-left transition-colors hover:bg-hover";
+
+type Face = { icon: IconName; title: string; detail: string; on: boolean };
+
+function ToolFace({ icon, title, detail, on, children }: Face & { children?: ReactNode }) {
+  return (
+    <>
+      <Icon name={icon} size={25} className={cn("shrink-0 transition-colors", on ? "text-fg" : "text-fg-faint")} />
+      <span className="flex max-w-36 min-w-0 flex-col">
+        <span className={cn("truncate text-sm font-semibold", on ? "text-fg" : "text-fg-subtle")}>{title}</span>
+        <span className="truncate text-2xs text-fg-subtle">{detail}</span>
+      </span>
+      {children}
+    </>
+  );
+}
+
+function ToolMenu({ items, ...face }: Face & { items: readonly MenuItem[] }) {
+  return (
+    <Menu label={face.title} items={items} className={tool}>
+      <ToolFace {...face}>
+        <Icon name="chevronDown" size={13} className="shrink-0 text-fg-faint" />
+      </ToolFace>
+    </Menu>
   );
 }
 

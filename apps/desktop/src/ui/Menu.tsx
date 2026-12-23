@@ -13,6 +13,7 @@ type Place = { left: number; top: number; above: boolean };
 
 const WIDTH = 240;
 const ROW = 38;
+const MAX_HEIGHT = 400;
 
 /** A button that opens a small floating menu (arrows, Enter, Escape). */
 export function Menu({ label, items, className, children }: Props) {
@@ -23,7 +24,7 @@ export function Menu({ label, items, className, children }: Props) {
   const open = () => {
     const r = button.current?.getBoundingClientRect();
     if (!r) return;
-    const height = items.length * ROW + 12;
+    const height = Math.min(MAX_HEIGHT, items.length * ROW + 12);
     const above = r.bottom + height + 12 > window.innerHeight;
     setPlace({
       left: Math.max(8, Math.min(r.left, window.innerWidth - WIDTH - 8)),
@@ -93,12 +94,12 @@ export function Menu({ label, items, className, children }: Props) {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12 } }}
               transition={spring}
-              style={{ left: place.left, top: place.top, width: WIDTH, originX: 0, originY: place.above ? 1 : 0 }}
-              className="fixed z-50 flex flex-col rounded-lg bg-raised/90 p-1.5 shadow-card ring-1 ring-fg/10 backdrop-blur-2xl"
+              style={{ left: place.left, top: place.top, width: WIDTH, maxHeight: MAX_HEIGHT, originX: 0, originY: place.above ? 1 : 0 }}
+              className="fixed z-50 flex flex-col overflow-y-auto rounded-lg bg-raised/90 p-1.5 shadow-card ring-1 ring-fg/10 backdrop-blur-2xl"
             >
-              {items.map(({ label: text, icon, danger, onSelect }) => (
+              {items.map(({ label: text, icon, danger, onSelect }, i) => (
                 <button
-                  key={text}
+                  key={`${String(i)} ${text}`}
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -106,7 +107,7 @@ export function Menu({ label, items, className, children }: Props) {
                     onSelect();
                   }}
                   className={cn(
-                    "flex h-9.5 items-center gap-3 rounded-md px-3 text-left text-sm font-medium outline-none",
+                    "flex h-9.5 shrink-0 items-center gap-3 rounded-md px-3 text-left text-sm font-medium outline-none",
                     danger ? "text-danger hover:bg-danger/15 focus:bg-danger/15" : "text-fg hover:bg-fg/10 focus:bg-fg/10",
                   )}
                 >

@@ -12,7 +12,7 @@ export function Titlebar({ children, center, actions }: Props) {
   return (
     <header
       data-tauri-drag-region
-      className="relative z-10 grid h-titlebar shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 pr-3 pl-4"
+      className="relative z-10 grid h-titlebar shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 px-4"
     >
       <div data-tauri-drag-region className="flex min-w-0 items-center gap-3">
         {children}

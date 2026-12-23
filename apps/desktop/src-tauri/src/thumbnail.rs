@@ -214,7 +214,7 @@ pub fn downscale(rgba: &[u8], w: u32, h: u32, tw: u32, th: u32) -> Vec<u8> {
     out
 }
 
-fn encode_png(rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>, AppError> {
+pub fn encode_png(rgba: &[u8], w: u32, h: u32) -> Result<Vec<u8>, AppError> {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, w, h);
     encoder.set_color(png::ColorType::Rgba);

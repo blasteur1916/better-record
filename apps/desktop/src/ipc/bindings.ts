@@ -9,6 +9,12 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	/** Displays and capturable windows. */
 	listSources: (options?: InvokeOptions) => typedError<Sources_Serialize, AppError>(__TAURI_INVOKE("list_sources", undefined, options)),
+	/**
+	 * What a display or a window shows now, at most `width` pixels wide, as a
+	 * `data:` URL. It is kept nowhere. With `without_app`, this app is left out
+	 * of the picture of a display, as it will be out of the recording.
+	 */
+	sourcePreview: (source: SourceRef, width: number, withoutApp: boolean, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("source_preview", { source, width, withoutApp }, options)),
 	/** The microphones plugged in, the default one first. */
 	listMicrophones: (options?: InvokeOptions) => typedError<MicrophoneSource[], AppError>(__TAURI_INVOKE("list_microphones", undefined, options)),
 	/** The webcams plugged in. Does not turn them on. */

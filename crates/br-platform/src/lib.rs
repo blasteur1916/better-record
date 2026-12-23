@@ -138,6 +138,44 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, PlatformError> {
     return Err(PlatformError::Unsupported("window enumeration on this OS (Phase 2)"));
 }
 
+/// A small still picture.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Preview {
+    pub width: u32,
+    pub height: u32,
+    /// Opaque, row by row from the top.
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Preview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Preview({} x {})", self.width, self.height)
+    }
+}
+
+/// What the display `id` shows now, at most `max_width` pixels wide.
+pub fn display_preview(id: &DisplayId, max_width: u32) -> Result<Preview, PlatformError> {
+    #[cfg(windows)]
+    return win::preview::display(id, max_width);
+    #[cfg(unix)]
+    {
+        let _ = (id, max_width);
+        Err(PlatformError::Unsupported("display previews on this OS (Phase 2)"))
+    }
+}
+
+/// What the window `id` shows now, even behind others, at most `max_width`
+/// pixels wide. Can block for as long as the window takes to draw itself.
+pub fn window_preview(id: WindowId, max_width: u32) -> Result<Preview, PlatformError> {
+    #[cfg(windows)]
+    return win::preview::window(id, max_width);
+    #[cfg(unix)]
+    {
+        let _ = (id, max_width);
+        Err(PlatformError::Unsupported("window previews on this OS (Phase 2)"))
+    }
+}
+
 /// While it exists, the computer does not go to sleep on its own.
 pub struct KeepAwake {
     #[cfg(windows)]
@@ -193,6 +231,8 @@ pub enum PlatformError {
     Unsupported(&'static str),
     #[error("display {0} is not connected")]
     DisplayNotFound(DisplayId),
+    #[error("window {0} is closed, minimized or not responding")]
+    WindowNotFound(WindowId),
     #[error("could not enable per-monitor DPI awareness (current: {0:?})")]
     DpiAwarenessUnavailable(DpiAwareness),
     #[cfg(windows)]
@@ -208,7 +248,7 @@ impl PlatformError {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::Unsupported(_) | Self::DpiAwarenessUnavailable(_) => ErrorCode::Unsupported,
-            Self::DisplayNotFound(_) => ErrorCode::SourceNotFound,
+            Self::DisplayNotFound(_) | Self::WindowNotFound(_) => ErrorCode::SourceNotFound,
             #[cfg(windows)]
             Self::Win32 { .. } => ErrorCode::Os,
         }
