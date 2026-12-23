@@ -34,6 +34,21 @@ pub use fed::warm_up;
 #[cfg(unix)]
 pub use threaded::InputRecorder;
 
+/// Whether the system lets the app know where text is typed; `None` where it
+/// does not ask the user.
+pub fn typing_allowed() -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    return Some(mac::caret::allowed());
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// Has the system ask the user. The answer comes later, or never.
+pub fn ask_for_typing() {
+    #[cfg(target_os = "macos")]
+    mac::caret::ask();
+}
+
 /// Files of one segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputPaths {

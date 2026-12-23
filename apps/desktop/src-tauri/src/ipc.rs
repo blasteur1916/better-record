@@ -37,6 +37,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::open_google_drive,
             commands::reveal_logs,
             commands::choose_recordings_folder,
+            commands::typing_allowed,
+            commands::ask_for_typing,
             commands::smooth_animations,
             commands::set_smooth_animations,
             commands::pick_project,

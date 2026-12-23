@@ -59,6 +59,12 @@ export const commands = {
 	 * `false` when cancelled.
 	 */
 	chooseRecordingsFolder: (title: string, options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("choose_recordings_folder", { title }, options)),
+	/**
+	 * Whether the system lets the app zoom on typed text; `None` where it does
+	 * not ask.
+	 */
+	typingAllowed: (options?: InvokeOptions) => __TAURI_INVOKE<boolean | null>("typing_allowed", undefined, options),
+	askForTyping: (options?: InvokeOptions) => __TAURI_INVOKE<void>("ask_for_typing", undefined, options),
 	/** Whether the page is drawn by the GPU (from the next start of the app). */
 	smoothAnimations: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("smooth_animations", undefined, options),
 	setSmoothAnimations: (on: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_smooth_animations", { on }, options)),

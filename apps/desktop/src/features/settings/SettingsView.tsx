@@ -7,6 +7,7 @@ import { Button, Callout, Icon, Menu, SegmentedControl, Toggle, type IconName } 
 import { serviceNames } from "../editor/useShare";
 import { ShortcutField } from "./ShortcutField";
 import { useAccounts } from "./useAccounts";
+import { useTypingAllowed } from "./useTypingAllowed";
 import type { UpdateState, Updating } from "./useUpdate";
 import type { Settings } from "./useSettings";
 
@@ -37,6 +38,7 @@ const resolutions = [
 export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged, updating }: Props) {
   const [version, setVersion] = useState("");
   const [smooth, setSmooth] = useState(false);
+  const typingAllowed = useTypingAllowed();
   const [error, setError] = useState<string | null>(null);
   const failed = (e: unknown) => {
     setError(describe(e));
@@ -142,6 +144,17 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
           <Row icon="zoomIn" title={t("Automatic zooms")} detail={t("On clicks and typing, in new recordings")}>
             <Switch label={t("Automatic zooms")} name="automaticZooms" settings={settings} />
           </Row>
+          {typingAllowed === false && (
+            <Row icon="keyboard" title={t("Zoom on typing")} detail={t("macOS asks for your permission")}>
+              <Button
+                onClick={() => {
+                  void commands.askForTyping();
+                }}
+              >
+                {t("Allow")}
+              </Button>
+            </Row>
+          )}
           <Row
             icon="cut"
             title={t("Open the editor at the end")}

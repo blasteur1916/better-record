@@ -1,6 +1,6 @@
 //! The text caret on macOS, told by the focused application through the
-//! accessibility interface. It needs the permission of that name, which we
-//! do not ask for: without it, the rest is recorded.
+//! accessibility interface. It needs the permission of that name, which is
+//! asked for in the settings: without it, the rest is recorded.
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -9,8 +9,11 @@ use std::sync::mpsc::Sender;
 
 use br_platform::macos::Desktop;
 use objc2::rc::autoreleasepool;
-use objc2_application_services::{AXError, AXIsProcessTrusted, AXUIElement, AXValue, AXValueType};
-use objc2_core_foundation::{CFRange, CFRetained, CFString, CFType, CGPoint, CGRect};
+use objc2_application_services::{
+    AXError, AXIsProcessTrusted, AXIsProcessTrustedWithOptions, AXUIElement, AXValue, AXValueType,
+    kAXTrustedCheckOptionPrompt,
+};
+use objc2_core_foundation::{CFBoolean, CFDictionary, CFRange, CFRetained, CFString, CFType, CGPoint, CGRect};
 
 use crate::GeometrySource;
 use crate::caret::{follow, is_recorded};
@@ -21,10 +24,23 @@ const PATIENCE: f32 = 0.3;
 /// A field without a readable caret stands for it up to this height.
 const MAX_FIELD_HEIGHT: f64 = 120.0;
 
+pub(crate) fn allowed() -> bool {
+    // SAFETY: a plain question.
+    unsafe { AXIsProcessTrusted() }
+}
+
+/// Shows the dialog that leads to the setting, if it is not on yet.
+pub(crate) fn ask() {
+    // SAFETY: a constant of the system.
+    let prompt = unsafe { kAXTrustedCheckOptionPrompt };
+    let options = CFDictionary::from_slices(&[prompt], &[CFBoolean::new(true)]);
+    // SAFETY: the documented key, with a boolean.
+    let _ = unsafe { AXIsProcessTrustedWithOptions(Some(options.as_opaque())) };
+}
+
 /// Runs until `stop`.
 pub(crate) fn run(typed: &AtomicBool, stop: &AtomicBool, source: Option<&GeometrySource>, out: &Sender<RawEvent>) {
-    // SAFETY: a plain question.
-    if !unsafe { AXIsProcessTrusted() } {
+    if !allowed() {
         tracing::info!(
             "the place of typed text is not recorded: allow Better Record in System Settings > Privacy & Security > Accessibility"
         );

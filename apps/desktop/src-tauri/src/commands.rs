@@ -188,6 +188,18 @@ pub async fn ignore_record_shortcut(app: AppHandle) -> Result<(), AppError> {
     .await
 }
 
+/// Whether the system lets the app zoom on typed text; `None` where it does
+/// not ask.
+#[tauri::command]
+pub fn typing_allowed() -> Option<bool> {
+    br_input::typing_allowed()
+}
+
+#[tauri::command]
+pub fn ask_for_typing() {
+    br_input::ask_for_typing();
+}
+
 /// Whether the page is drawn by the GPU (from the next start of the app).
 #[tauri::command]
 pub fn smooth_animations(app: AppHandle) -> bool {
