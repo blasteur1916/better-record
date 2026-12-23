@@ -15,7 +15,9 @@ export type {
   ClipBlock,
   DisplaySource,
   ExportFinished,
+  ExportFrameRate,
   ExportOptions,
+  ExportResolution,
   Filmstrip,
   Library,
   MicrophoneSource,
@@ -24,6 +26,7 @@ export type {
   ProjectStatus,
   ProjectSummary,
   RecordingFinished,
+  RecordingOptions,
   RecordingProgress,
   SceneAssets,
   SceneBackground,
@@ -40,6 +43,7 @@ export type {
   ZoomBlock,
   ZoomLook,
 } from "./bindings";
+import { translated } from "../i18n";
 
 type CommandResult<T> = { status: "ok"; data: T } | { status: "error"; error: AppError };
 
@@ -65,7 +69,7 @@ export async function call<T>(result: Promise<CommandResult<T>>): Promise<T> {
 export function describe(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === "object" && err !== null && "message" in err && typeof err.message === "string") {
-    return err.message;
+    return translated(err.message);
   }
   return String(err);
 }

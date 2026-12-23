@@ -1,3 +1,5 @@
+import { currentLanguage, t } from "../i18n";
+
 /** `1:05.3`, or `1:02:03` past an hour: a playhead position. */
 export function formatTime(ms: number): string {
   const total = Math.max(0, ms) / 1000;
@@ -31,9 +33,9 @@ export function formatClock(ms: number): string {
   return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-const timeOfDay = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-const dayMonth = new Intl.DateTimeFormat("en", { day: "numeric", month: "short" });
-const dayMonthYear = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" });
+const timeOfDay = new Intl.DateTimeFormat(currentLanguage(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const dayMonth = new Intl.DateTimeFormat(currentLanguage(), { day: "numeric", month: "short" });
+const dayMonthYear = new Intl.DateTimeFormat(currentLanguage(), { day: "numeric", month: "short", year: "numeric" });
 
 /** `Today, 14:03`, `Yesterday, 09:12`, `21 Dec`, `21 Dec 2025`. */
 export function formatDate(iso: string, now: Date = new Date()): string {
@@ -41,8 +43,8 @@ export function formatDate(iso: string, now: Date = new Date()): string {
   if (Number.isNaN(date.getTime())) return "";
   const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
-  if (days === 0) return `Today, ${timeOfDay.format(date)}`;
-  if (days === 1) return `Yesterday, ${timeOfDay.format(date)}`;
+  if (days === 0) return t("Today, {time}", { time: timeOfDay.format(date) });
+  if (days === 1) return t("Yesterday, {time}", { time: timeOfDay.format(date) });
   return date.getFullYear() === now.getFullYear() ? dayMonth.format(date) : dayMonthYear.format(date);
 }
 

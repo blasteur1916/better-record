@@ -948,6 +948,8 @@ impl RenderThread {
     fn close(&mut self, shared: &Shared) {
         if self.preview.take().is_some() {
             tracing::info!("project closed");
+            // With the project, the last users of the GPU device: about 90 MB.
+            self.surface = None;
         }
         let audio = shared.update(|s| {
             s.document = None;

@@ -93,6 +93,19 @@ pub struct WebcamSource {
     pub name: String,
 }
 
+/// How a recording is made.
+#[derive(Debug, Clone, Copy, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingOptions {
+    /// Seconds counted down before it starts; 0 for none.
+    pub countdown: u8,
+    pub frame_rate: ExportFrameRate,
+    /// The app leaves the screen meanwhile.
+    pub minimize: bool,
+    /// Zooms on the clicks and the typing are added when it ends.
+    pub automatic_zooms: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingStarted {
@@ -122,8 +135,9 @@ pub struct RecordingFinished {
     pub duration_ms: u32,
     /// Frames dropped anywhere in the pipeline (capture or encoder).
     pub dropped_frames: u32,
-    /// Set when the recording ended on an error; the bundle then holds what
-    /// reached the disk, marked recovered.
+    /// Set when the recording ended on an error. With a duration, it is
+    /// complete up to there; else the bundle holds what reached the disk,
+    /// marked recovered.
     pub error: Option<AppError>,
 }
 

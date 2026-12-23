@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 
 import { call, commands, describe, events, useEvent, type ExportFinished, type ExportOptions } from "../../ipc";
+import { t } from "../../i18n";
 
 export type ExportState =
   | { kind: "idle" }
@@ -30,7 +31,7 @@ export function useExport(onFinished: (f: ExportFinished) => void): Exporting {
 
   const start = useCallback((options: ExportOptions) => {
     setState({ kind: "choosing" });
-    call(commands.startExport(options))
+    call(commands.startExport(t("Export"), options))
       .then((started) => {
         // Progress may already have arrived.
         setState((s) =>

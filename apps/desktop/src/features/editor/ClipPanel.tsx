@@ -2,6 +2,7 @@ import type { ClipBlock } from "../../ipc";
 import { editedDuration, formatSpeed, placeClips, SPEEDS } from "../../lib/clips";
 import { formatDuration, formatTime } from "../../lib/time";
 import { Button, cn, Icon, Panel, SegmentedControl } from "../../ui";
+import { t } from "../../i18n";
 
 type Props = {
   clips: readonly ClipBlock[];
@@ -23,18 +24,18 @@ export function ClipPanel({ clips, recordingMs, selected, onSelect, onChange, on
   const clip = clips.find((c) => c.id === selected) ?? (clips.length === 1 ? clips[0] : undefined);
   const whole = clips.length === 1 && clips[0]?.startMs === 0 && clips[0].endMs === recordingMs && clips[0].speed === 100;
   return (
-    <Panel title="Cut" className="h-full" action={<span className="text-xs text-fg-subtle tabular">{formatDuration(editedDuration(clips))}</span>}>
+    <Panel title={t("Cut")} className="h-full" action={<span className="text-xs text-fg-subtle tabular">{formatDuration(editedDuration(clips))}</span>}>
       <div className="flex flex-col gap-2.5">
         <Button variant="primary" icon="cut" disabled={onSplit === null} onClick={() => onSplit?.()}>
-          Split at playhead
+          {t("Split at playhead")}
         </Button>
-        <p className="text-xs text-fg-subtle">Split where a part begins and ends, then delete it. Drag the ends of a clip to shorten it.</p>
+        <p className="text-xs text-fg-subtle">{t("Split where a part begins and ends, then delete it. Drag the ends of a clip to shorten it.")}</p>
       </div>
       {clip ? (
-        <section aria-label="Speed" className="mt-6 flex flex-col gap-3">
-          <h3 className="text-xs font-medium text-fg">Speed</h3>
+        <section aria-label={t("Speed")} className="mt-6 flex flex-col gap-3">
+          <h3 className="text-xs font-medium text-fg">{t("Speed")}</h3>
           <SegmentedControl
-            label="Speed"
+            label={t("Speed")}
             columns={3}
             options={speeds}
             value={clip.speed.toString()}
@@ -44,12 +45,12 @@ export function ClipPanel({ clips, recordingMs, selected, onSelect, onChange, on
           />
           {clips.length > 1 && (
             <Button icon="trash" disabled={onRemove === null} onClick={() => onRemove?.(clip.id)}>
-              Delete clip
+              {t("Delete clip")}
             </Button>
           )}
         </section>
       ) : (
-        <p className="mt-6 text-xs text-fg-subtle">Select a clip to change its speed.</p>
+        <p className="mt-6 text-xs text-fg-subtle">{t("Select a clip to change its speed.")}</p>
       )}
       {clips.length > 1 && (
         <ol className="-mx-2 mt-5 flex flex-col gap-0.5">
@@ -85,7 +86,7 @@ export function ClipPanel({ clips, recordingMs, selected, onSelect, onChange, on
             onChange([{ id: crypto.randomUUID(), startMs: 0, endMs: recordingMs, speed: 100 }]);
           }}
         >
-          Restore the whole recording
+          {t("Restore the whole recording")}
         </Button>
       )}
     </Panel>

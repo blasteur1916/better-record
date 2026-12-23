@@ -13,18 +13,27 @@ use std::time::Duration;
 use br_codec::EncoderPreference;
 use br_core::ErrorCode;
 use br_engine::session::{MicrophoneChoice, RecordingConfig, RecordingSession, SessionSummary, SoundConfig};
+use br_platform::KeepAwake;
 use tauri::AppHandle;
 use tauri_specta::Event;
 
-use crate::dto::{MicrophoneRef, RecordingFinished, RecordingProgress, RecordingStarted, SoundSources, SourceRef};
+use crate::dto::{
+    ExportFrameRate, MicrophoneRef, RecordingFinished, RecordingOptions, RecordingProgress, RecordingStarted,
+    SoundSources, SourceRef,
+};
 use crate::error::AppError;
 
 const PROGRESS_PERIOD: Duration = Duration::from_millis(250);
-const FPS: u32 = 60;
+/// Free space needed to start, and below which the recording ends while it
+/// can still be completed and opened.
+const SPACE_TO_START: u64 = 1024 * 1024 * 1024;
+const SPACE_TO_GO_ON: u64 = 400 * 1024 * 1024;
 
 struct Active {
     session: RecordingSession,
     bundle: PathBuf,
+    options: RecordingOptions,
+    _awake: Option<KeepAwake>,
 }
 
 #[derive(Default)]
@@ -52,16 +61,26 @@ impl Recorder {
         source: &SourceRef,
         sound: &SoundSources,
         webcam: Option<String>,
+        options: RecordingOptions,
     ) -> Result<RecordingStarted, AppError> {
         let mut active = lock(&self.active);
         if active.is_some() {
             return Err(AppError::new(ErrorCode::Internal, "a recording is already running"));
         }
         let bundle = new_bundle_path(app)?;
+        if low_on_space(&bundle, SPACE_TO_START) {
+            return Err(AppError::new(
+                ErrorCode::Io,
+                "Less than 1 GB is free on the disk. Free some space to record.",
+            ));
+        }
         let session = RecordingSession::start(&RecordingConfig {
             bundle: bundle.clone(),
             target: crate::sources::target(source)?,
-            fps: FPS,
+            fps: match options.frame_rate {
+                ExportFrameRate::Fps30 => 30,
+                ExportFrameRate::Fps60 => 60,
+            },
             encoder: EncoderPreference::HardwareFirst,
             webcam,
             sound: SoundConfig {
@@ -78,6 +97,10 @@ impl Recorder {
         *active = Some(Active {
             session,
             bundle: bundle.clone(),
+            options,
+            _awake: KeepAwake::new("Better Record is recording", true)
+                .inspect_err(|e| tracing::warn!("the computer may go to sleep: {e}"))
+                .ok(),
         });
         drop(active);
 
@@ -107,7 +130,7 @@ impl Recorder {
         let active = lock(&self.active)
             .take()
             .ok_or_else(|| AppError::new(ErrorCode::Internal, "no recording is running"))?;
-        Ok(finish(active, app))
+        Ok(finish(active, app, None))
     }
 }
 
@@ -132,28 +155,46 @@ fn monitor(active: &Mutex<Option<Active>>, stop: &AtomicBool, app: &AppHandle) {
             if let Err(e) = event.emit(app) {
                 tracing::warn!("could not send recording progress: {e}");
             }
-            p.source_lost || p.failed
+            if low_on_space(&a.bundle, SPACE_TO_GO_ON) {
+                Some(Some(AppError::new(ErrorCode::Io, "the disk is almost full")))
+            } else {
+                (p.source_lost || p.failed).then_some(None)
+            }
         };
-        if ended && !stop.load(Ordering::Acquire) {
-            tracing::warn!("the recording ended on its own (source lost or pipeline error)");
+        if let Some(reason) = ended
+            && !stop.load(Ordering::Acquire)
+        {
+            tracing::warn!("the recording ended on its own (source lost, pipeline error or full disk)");
             if let Some(a) = lock(active).take() {
-                finish(a, app);
+                finish(a, app, reason);
             }
             return;
         }
     }
 }
 
-/// Stops `active`, emits `RecordingFinished` and returns it.
-fn finish(active: Active, app: &AppHandle) -> RecordingFinished {
+/// Whether the disk of `bundle` has less than `needed` left. Unknown is no.
+fn low_on_space(bundle: &Path, needed: u64) -> bool {
+    bundle
+        .parent()
+        .and_then(|dir| br_platform::free_space(dir).ok())
+        .is_some_and(|free| free < needed)
+}
+
+/// Stops `active`, emits `RecordingFinished` and returns it. `reason`: why
+/// a recording that is complete ended early.
+fn finish(active: Active, app: &AppHandle, reason: Option<AppError>) -> RecordingFinished {
     let bundle = active.bundle.display().to_string();
+    let minimized = active.options.minimize;
     let event = match active.session.stop() {
         Ok(summary) => {
             // The recording itself is complete: without zooms it still opens.
-            if let Err(e) = crate::zooms::generate(&active.bundle) {
+            if active.options.automatic_zooms
+                && let Err(e) = crate::zooms::generate(&active.bundle)
+            {
                 tracing::warn!("no automatic zooms: {e}");
             }
-            finished(bundle, &summary)
+            finished(bundle, &summary, reason)
         }
         Err(e) => {
             tracing::error!("recording ended with an error: {e}");
@@ -168,16 +209,19 @@ fn finish(active: Active, app: &AppHandle) -> RecordingFinished {
     if let Err(e) = event.emit(app) {
         tracing::warn!("could not send the end of the recording: {e}");
     }
+    if minimized {
+        crate::show_main_window(app);
+    }
     event
 }
 
-fn finished(bundle: String, s: &SessionSummary) -> RecordingFinished {
+fn finished(bundle: String, s: &SessionSummary, error: Option<AppError>) -> RecordingFinished {
     let dropped = s.capture.dropped_backpressure + s.encoder.dropped_no_slot;
     RecordingFinished {
         bundle,
         duration_ms: crate::dto::ms(s.duration),
         dropped_frames: u32::try_from(dropped).unwrap_or(u32::MAX),
-        error: None,
+        error,
     }
 }
 

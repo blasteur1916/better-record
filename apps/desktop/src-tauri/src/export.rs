@@ -95,6 +95,8 @@ pub fn busy() -> AppError {
 
 fn run(app: &AppHandle, job: &ExportJob, control: &ExportControl) {
     let start = Instant::now();
+    let _awake = br_platform::KeepAwake::new("Better Record is exporting a video", false)
+        .inspect_err(|e| tracing::warn!("the computer may go to sleep: {e}"));
     let outcome = std::thread::scope(|scope| {
         let work = scope.spawn(|| export(&job.source, &job.edit, job.settings, &job.destination, control));
         while !work.is_finished() {

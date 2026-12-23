@@ -31,6 +31,7 @@ specta = { workspace = true }
 specta-typescript = { workspace = true }
 tauri = { workspace = true }
 tauri-plugin-dialog = { workspace = true }
+tauri-plugin-single-instance = { workspace = true }
 tauri-specta = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true, features = ["macros", "local-offset"] }
@@ -43,6 +44,7 @@ br-capture = { workspace = true }
 br-codec = { workspace = true }
 br-engine = { workspace = true }
 raw-window-handle = { workspace = true }
+webview2-com = { workspace = true }
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

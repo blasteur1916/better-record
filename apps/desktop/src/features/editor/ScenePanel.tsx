@@ -2,6 +2,7 @@ import { call, commands, describe, type Appearance, type SceneBackground } from 
 import { Button, cn, ColorField, Panel, SegmentedControl, Slider, Swatch } from "../../ui";
 import { gradients, sameBackground, solids, toCss } from "./scenes";
 import { useBackgroundCss } from "./useBackgroundCss";
+import { t, translated } from "../../i18n";
 
 type Props = {
   /** Path of the project, which holds the user's own picture. */
@@ -15,9 +16,9 @@ type Props = {
 type Kind = Exclude<SceneBackground["kind"], "image">;
 
 const kinds = [
-  { value: "wallpaper", label: "Images" },
-  { value: "gradient", label: "Gradients" },
-  { value: "solid", label: "Colors" },
+  { value: "wallpaper", label: t("Images") },
+  { value: "gradient", label: t("Gradients") },
+  { value: "solid", label: t("Colors") },
 ] as const;
 
 /** The defaults of a new recording (`Edit::default` in br-project). */
@@ -45,7 +46,7 @@ export function ScenePanel({ project, appearance, wallpapers, onChange, onError 
   }));
   const presets = { wallpaper: pictures, gradient: gradients, solid: solids }[kind];
   const pickPicture = () => {
-    call(commands.pickBackground())
+    call(commands.pickBackground(t("Choose a background"), t("Images")))
       .then((path) => {
         if (path !== null) set({ background: { kind: "image", path } });
       })
@@ -65,7 +66,7 @@ export function ScenePanel({ project, appearance, wallpapers, onChange, onError 
 
   return (
     <Panel
-      title="Scene"
+      title={t("Scene")}
       className="h-full"
       action={
         <Button
@@ -76,17 +77,17 @@ export function ScenePanel({ project, appearance, wallpapers, onChange, onError 
             set(defaults);
           }}
         >
-          Reset
+          {t("Reset")}
         </Button>
       }
     >
-      <Group title="Background">
-        <SegmentedControl label="Background type" options={kinds} value={kind} onChange={setKind} />
-        <div role="radiogroup" aria-label="Background" className={cn("grid gap-2", kind === "wallpaper" ? "grid-cols-3" : "grid-cols-5")}>
+      <Group title={t("Background")}>
+        <SegmentedControl label={t("Background type")} options={kinds} value={kind} onChange={setKind} />
+        <div role="radiogroup" aria-label={t("Background")} className={cn("grid gap-2", kind === "wallpaper" ? "grid-cols-3" : "grid-cols-5")}>
           {presets.map((p) => (
             <Swatch
               key={p.name}
-              label={p.name}
+              label={translated(p.name)}
               wide={kind === "wallpaper"}
               background={toCss(p.background)}
               selected={sameBackground(p.background, background)}
@@ -96,17 +97,17 @@ export function ScenePanel({ project, appearance, wallpapers, onChange, onError 
             />
           ))}
           {background.kind === "image" && (
-            <Swatch label="My picture" wide background={current} selected onSelect={() => undefined} />
+            <Swatch label={t("My picture")} wide background={current} selected onSelect={() => undefined} />
           )}
         </div>
         {kind === "wallpaper" && (
           <Button icon="scene" onClick={pickPicture}>
-            Use my own picture
+            {t("Use my own picture")}
           </Button>
         )}
         {background.kind === "solid" ? (
           <ColorField
-            label="Color"
+            label={t("Color")}
             value={background.color}
             onChange={(color) => {
               set({ background: { kind: "solid", color } });
@@ -118,7 +119,7 @@ export function ScenePanel({ project, appearance, wallpapers, onChange, onError 
               {background.stops.map((s, i) => (
                 <ColorField
                   key={i}
-                  label={`Gradient color ${(i + 1).toString()}`}
+                  label={t("Gradient color {n}", { n: i + 1 })}
                   value={s.color}
                   onChange={(color) => {
                     const stops = background.stops.map((t, j) => (j === i ? { ...t, color } : t));
@@ -128,7 +129,7 @@ export function ScenePanel({ project, appearance, wallpapers, onChange, onError 
               ))}
             </div>
             <Slider
-              label="Angle"
+              label={t("Angle")}
               value={background.angle}
               max={359}
               display={`${background.angle.toString()}°`}
@@ -140,11 +141,11 @@ export function ScenePanel({ project, appearance, wallpapers, onChange, onError 
         ) : null}
       </Group>
 
-      <Group title="Frame">
-        <Slider label="Padding" value={appearance.padding} max={250} step={5} display={percent(appearance.padding)} onChange={(padding) => { set({ padding }); }} />
-        <Slider label="Corners" value={appearance.cornerRadius} max={100} step={2} display={percent(appearance.cornerRadius)} onChange={(cornerRadius) => { set({ cornerRadius }); }} />
-        <Slider label="Shadow" value={appearance.shadowOpacity} max={1000} step={10} display={percent(appearance.shadowOpacity)} onChange={(shadowOpacity) => { set({ shadowOpacity }); }} />
-        <Slider label="Softness" value={appearance.shadowBlur} max={100} step={2} display={percent(appearance.shadowBlur)} onChange={(shadowBlur) => { set({ shadowBlur }); }} />
+      <Group title={t("Frame")}>
+        <Slider label={t("Padding")} value={appearance.padding} max={250} step={5} display={percent(appearance.padding)} onChange={(padding) => { set({ padding }); }} />
+        <Slider label={t("Corners")} value={appearance.cornerRadius} max={100} step={2} display={percent(appearance.cornerRadius)} onChange={(cornerRadius) => { set({ cornerRadius }); }} />
+        <Slider label={t("Shadow")} value={appearance.shadowOpacity} max={1000} step={10} display={percent(appearance.shadowOpacity)} onChange={(shadowOpacity) => { set({ shadowOpacity }); }} />
+        <Slider label={t("Softness")} value={appearance.shadowBlur} max={100} step={2} display={percent(appearance.shadowBlur)} onChange={(shadowBlur) => { set({ shadowBlur }); }} />
       </Group>
     </Panel>
   );

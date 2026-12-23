@@ -134,6 +134,8 @@ impl GpuContext {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("br-gpu"),
             required_features,
+            // Small blocks: the default ones reserve hundreds of MB at once.
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))?;
 

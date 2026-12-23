@@ -1,6 +1,7 @@
 import type { TimelineEvent } from "../../ipc";
 import { formatTime } from "../../lib/time";
 import { cn, Icon, Panel, Toggle } from "../../ui";
+import { t } from "../../i18n";
 
 type Props = {
   events: readonly TimelineEvent[];
@@ -16,19 +17,19 @@ export function EventsPanel({ events, timeMs, onSeek, showShortcuts, onShowShort
   const current = events.reduce((found, e, i) => (e.timeMs <= timeMs ? i : found), -1);
   return (
     <Panel
-      title="Events"
+      title={t("Events")}
       className="h-full"
       action={<span className="text-xs text-fg-subtle tabular">{events.length}</span>}
     >
       <div className="mb-5 flex items-center justify-between gap-4">
         <span className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-fg">Show shortcuts in the video</span>
-          <span className="text-xs text-fg-subtle">Ctrl+C and others appear when you press them.</span>
+          <span className="text-xs font-medium text-fg">{t("Show shortcuts in the video")}</span>
+          <span className="text-xs text-fg-subtle">{t("Ctrl+C and others appear when you press them.")}</span>
         </span>
-        <Toggle label="Show shortcuts in the video" checked={showShortcuts} onChange={onShowShortcuts} />
+        <Toggle label={t("Show shortcuts in the video")} checked={showShortcuts} onChange={onShowShortcuts} />
       </div>
       {events.length === 0 ? (
-        <p className="text-xs text-fg-subtle">No clicks or shortcuts were recorded.</p>
+        <p className="text-xs text-fg-subtle">{t("No clicks or shortcuts were recorded.")}</p>
       ) : (
         <ol className="-mx-2 flex flex-col gap-0.5">
           {events.map((e, i) => (

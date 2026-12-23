@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import { Button } from "./Button";
 import { spring } from "./motion";
+import { t } from "../i18n";
 
 type Props = {
   open: boolean;
@@ -46,7 +47,7 @@ export function ConfirmDialog({ open, title, detail, confirm, onConfirm, onCance
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <Button autoFocus className="bg-active" onClick={onCancel}>
-                Cancel
+                {t("Cancel")}
               </Button>
               <Button variant="record" onClick={onConfirm}>
                 {confirm}

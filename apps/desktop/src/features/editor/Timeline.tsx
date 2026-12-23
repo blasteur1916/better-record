@@ -10,6 +10,7 @@ import { Handle } from "./BlockTrack";
 import { BlurTrack } from "./BlurTrack";
 import { WebcamTrack } from "./WebcamTrack";
 import { ZoomTrack } from "./ZoomTrack";
+import { t } from "../../i18n";
 
 type Props = {
   project: ProjectInfo;
@@ -123,7 +124,7 @@ export function Timeline({ project, events, strip, player, enabled, zoom, select
   };
 
   return (
-    <section aria-label="Timeline" className="min-h-timeline shrink-0">
+    <section aria-label={t("Timeline")} className="min-h-timeline shrink-0">
       <div ref={scroller} className="min-h-timeline overflow-x-auto overflow-y-hidden px-7">
         <div
           ref={area}
@@ -139,7 +140,7 @@ export function Timeline({ project, events, strip, player, enabled, zoom, select
           <div
             role="slider"
             tabIndex={enabled ? 0 : -1}
-            aria-label="Playhead"
+            aria-label={t("Playhead")}
             aria-valuemin={0}
             aria-valuemax={duration}
             aria-valuenow={state.timeMs}

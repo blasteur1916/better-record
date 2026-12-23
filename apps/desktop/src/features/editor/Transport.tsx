@@ -5,6 +5,7 @@ import { formatTime } from "../../lib/time";
 import { nextEvent, previousEvent } from "../../lib/timeline";
 import { Icon, IconButton, SliderTrack, spring } from "../../ui";
 import type { Player } from "./usePlayer";
+import { t } from "../../i18n";
 
 type Props = {
   player: Player;
@@ -27,21 +28,21 @@ export function Transport({ player, events, enabled, zoom, onZoom, onUndo, onRed
   const { state, toggle, seek } = player;
   const previous = previousEvent(events, state.timeMs);
   const next = nextEvent(events, state.timeMs);
-  const label = state.playing ? "Pause (Space)" : "Play (Space)";
+  const label = state.playing ? t("Pause (Space)") : t("Play (Space)");
   return (
     <div className="grid h-transport shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 px-8">
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-1">
-          <IconButton icon="undo" label="Undo (Ctrl+Z)" disabled={!enabled || !onUndo} onClick={() => onUndo?.()} />
-          <IconButton icon="redo" label="Redo (Ctrl+Y)" disabled={!enabled || !onRedo} onClick={() => onRedo?.()} />
+          <IconButton icon="undo" label={t("Undo (Ctrl+Z)")} disabled={!enabled || !onUndo} onClick={() => onUndo?.()} />
+          <IconButton icon="redo" label={t("Redo (Ctrl+Y)")} disabled={!enabled || !onRedo} onClick={() => onRedo?.()} />
           <span className="mx-1.5 h-5 w-px bg-line-strong" aria-hidden="true" />
-          <IconButton icon="cut" label="Split at playhead (S)" disabled={!enabled || !onSplit} onClick={() => onSplit?.()} />
-          <IconButton icon="trash" label="Delete selection (Delete)" disabled={!enabled || !onDelete} onClick={() => onDelete?.()} />
+          <IconButton icon="cut" label={t("Split at playhead (S)")} disabled={!enabled || !onSplit} onClick={() => onSplit?.()} />
+          <IconButton icon="trash" label={t("Delete selection (Delete)")} disabled={!enabled || !onDelete} onClick={() => onDelete?.()} />
         </div>
         <span className="text-xs font-medium text-fg tabular">{formatTime(state.timeMs)}</span>
       </div>
       <div className="flex items-center gap-2">
-        <IconButton icon="previous" label="Previous event" size="lg" disabled={!enabled} className="rounded-full text-fg" onClick={() => { seek(previous ?? 0); }} />
+        <IconButton icon="previous" label={t("Previous event")} size="lg" disabled={!enabled} className="rounded-full text-fg" onClick={() => { seek(previous ?? 0); }} />
         <motion.button
           type="button"
           aria-label={label}
@@ -55,14 +56,14 @@ export function Transport({ player, events, enabled, zoom, onZoom, onUndo, onRed
         >
           <Icon name={state.playing ? "pause" : "play"} size={24} />
         </motion.button>
-        <IconButton icon="next" label="Next event" size="lg" disabled={!enabled} className="rounded-full text-fg" onClick={() => { seek(next ?? state.durationMs); }} />
+        <IconButton icon="next" label={t("Next event")} size="lg" disabled={!enabled} className="rounded-full text-fg" onClick={() => { seek(next ?? state.durationMs); }} />
       </div>
       <div className="flex items-center justify-between gap-4">
         <span className="text-xs font-medium text-fg-subtle tabular">{formatTime(state.durationMs)}</span>
         <div className="flex items-center gap-2.5 text-fg-subtle">
           <Icon name="zoomOut" size={18} />
           <div className="flex w-24 items-center">
-            <SliderTrack thin label="Timeline zoom" value={zoom} min={1} max={MAX_ZOOM} step={0.25} valueText={`${zoom.toString()}x`} onChange={onZoom} />
+            <SliderTrack thin label={t("Timeline zoom")} value={zoom} min={1} max={MAX_ZOOM} step={0.25} valueText={`${zoom.toString()}x`} onChange={onZoom} />
           </div>
         </div>
       </div>

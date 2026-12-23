@@ -1,6 +1,7 @@
 import type { WebcamSettings } from "../../ipc";
 import { places, type WebcamPlace } from "../../lib/webcam";
 import { Button, cn, Panel, Slider, Toggle } from "../../ui";
+import { t } from "../../i18n";
 
 type Props = {
   /** `null` for a recording without a webcam. */
@@ -16,18 +17,18 @@ type Props = {
 const options = (["full", "split", "hidden"] as const).map((value) => ({ value, ...places[value] }));
 
 const corners = [
-  { value: "topLeft", label: "Top left", place: "top-1.5 left-1.5" },
-  { value: "topRight", label: "Top right", place: "top-1.5 right-1.5" },
-  { value: "bottomLeft", label: "Bottom left", place: "bottom-1.5 left-1.5" },
-  { value: "bottomRight", label: "Bottom right", place: "right-1.5 bottom-1.5" },
+  { value: "topLeft", label: t("Top left"), place: "top-1.5 left-1.5" },
+  { value: "topRight", label: t("Top right"), place: "top-1.5 right-1.5" },
+  { value: "bottomLeft", label: t("Bottom left"), place: "bottom-1.5 left-1.5" },
+  { value: "bottomRight", label: t("Bottom right"), place: "right-1.5 bottom-1.5" },
 ] as const;
 
 /** Where the webcam is in the video, or the settings of the selected layout. */
 export function WebcamPanel({ webcam, selected, onSelect, onChange, onAdd, onRemove }: Props) {
   if (!webcam) {
     return (
-      <Panel title="Webcam" className="h-full">
-        <p className="text-xs text-fg-subtle">This recording has no webcam. Choose one before you record.</p>
+      <Panel title={t("Webcam")} className="h-full">
+        <p className="text-xs text-fg-subtle">{t("This recording has no webcam. Choose one before you record.")}</p>
       </Panel>
     );
   }
@@ -35,16 +36,16 @@ export function WebcamPanel({ webcam, selected, onSelect, onChange, onAdd, onRem
   if (block) {
     return (
       <Panel
-        title="Webcam"
+        title={t("Webcam")}
         className="h-full"
         action={
           <Button variant="ghost" size="sm" onClick={() => { onSelect(null); }}>
-            Done
+            {t("Done")}
           </Button>
         }
       >
         <div className="flex flex-col gap-6">
-          <div role="radiogroup" aria-label="Layout" className="flex flex-col gap-2">
+          <div role="radiogroup" aria-label={t("Layout")} className="flex flex-col gap-2">
             {options.map((o) => (
               <Button
                 key={o.value}
@@ -59,7 +60,7 @@ export function WebcamPanel({ webcam, selected, onSelect, onChange, onAdd, onRem
             ))}
           </div>
           <Button icon="trash" onClick={() => { onRemove(block.id); }}>
-            Back to the corner
+            {t("Back to the corner")}
           </Button>
         </div>
       </Panel>
@@ -70,23 +71,23 @@ export function WebcamPanel({ webcam, selected, onSelect, onChange, onAdd, onRem
   };
   return (
     <Panel
-      title="Webcam"
+      title={t("Webcam")}
       className="h-full"
-      action={<Toggle label="Show the webcam" checked={webcam.show} onChange={(show) => { set({ show }); }} />}
+      action={<Toggle label={t("Show the webcam")} checked={webcam.show} onChange={(show) => { set({ show }); }} />}
     >
       <div className={cn("flex flex-col gap-6", !webcam.show && "pointer-events-none opacity-50")} inert={!webcam.show}>
-        <section aria-label="Add at the playhead" className="flex flex-col gap-2">
-          <h3 className="mb-1 text-xs font-medium text-fg">Add at the playhead</h3>
+        <section aria-label={t("Add at the playhead")} className="flex flex-col gap-2">
+          <h3 className="mb-1 text-xs font-medium text-fg">{t("Add at the playhead")}</h3>
           {options.map((o) => (
             <Button key={o.value} icon={o.icon} disabled={onAdd === null} onClick={() => onAdd?.(o.value)}>
               {o.label}
             </Button>
           ))}
-          <p className="text-xs text-fg-subtle">The rest of the time, it is in its corner.</p>
+          <p className="text-xs text-fg-subtle">{t("The rest of the time, it is in its corner.")}</p>
         </section>
-        <section aria-label="Corner" className="flex flex-col gap-3">
-          <h3 className="text-xs font-medium text-fg">Corner</h3>
-          <div role="radiogroup" aria-label="Corner" className="grid grid-cols-4 gap-2">
+        <section aria-label={t("Corner")} className="flex flex-col gap-3">
+          <h3 className="text-xs font-medium text-fg">{t("Corner")}</h3>
+          <div role="radiogroup" aria-label={t("Corner")} className="grid grid-cols-4 gap-2">
             {corners.map((c) => (
               <button
                 key={c.value}
@@ -106,11 +107,11 @@ export function WebcamPanel({ webcam, selected, onSelect, onChange, onAdd, onRem
             ))}
           </div>
         </section>
-        <Slider label="Size" value={webcam.size} min={10} max={70} step={2} display={`${webcam.size.toString()}%`} onChange={(size) => { set({ size }); }} />
-        <Slider label="Roundness" value={webcam.roundness} max={100} step={5} display={webcam.roundness === 100 ? "Circle" : `${webcam.roundness.toString()}%`} onChange={(roundness) => { set({ roundness }); }} />
+        <Slider label={t("Size")} value={webcam.size} min={10} max={70} step={2} display={`${webcam.size.toString()}%`} onChange={(size) => { set({ size }); }} />
+        <Slider label={t("Roundness")} value={webcam.roundness} max={100} step={5} display={webcam.roundness === 100 ? t("Circle") : `${webcam.roundness.toString()}%`} onChange={(roundness) => { set({ roundness }); }} />
         <div className="flex items-center justify-between text-xs font-medium text-fg">
-          Mirror
-          <Toggle label="Mirror" checked={webcam.mirror} onChange={(mirror) => { set({ mirror }); }} />
+          {t("Mirror")}
+          <Toggle label={t("Mirror")} checked={webcam.mirror} onChange={(mirror) => { set({ mirror }); }} />
         </div>
       </div>
     </Panel>

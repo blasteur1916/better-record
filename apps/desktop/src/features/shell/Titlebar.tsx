@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { ReactNode } from "react";
 
 import { Icon, type IconName } from "../../ui";
+import { t } from "../../i18n";
 
 type Props = { children: ReactNode; center?: ReactNode; actions?: ReactNode };
 
@@ -20,9 +21,9 @@ export function Titlebar({ children, center, actions }: Props) {
       <div data-tauri-drag-region className="flex items-center justify-end gap-3">
         {actions}
         <div className="flex gap-1">
-          <WindowButton icon="minimize" label="Minimize" onClick={() => void appWindow.minimize()} />
-          <WindowButton icon="maximize" label="Maximize or restore" onClick={() => void appWindow.toggleMaximize()} />
-          <WindowButton icon="close" label="Close" onClick={() => void appWindow.close()} />
+          <WindowButton icon="minimize" label={t("Minimize")} onClick={() => void appWindow.minimize()} />
+          <WindowButton icon="maximize" label={t("Maximize or restore")} onClick={() => void appWindow.toggleMaximize()} />
+          <WindowButton icon="close" label={t("Close")} onClick={() => void appWindow.close()} />
         </div>
       </div>
     </header>

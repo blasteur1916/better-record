@@ -700,6 +700,46 @@ fn video_colours_pass_through_unchanged() {
 }
 
 #[test]
+fn a_shrunk_video_is_averaged_not_skipped() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(gpu) = gpu() else { return };
+    let mut compositor = Compositor::new(gpu.device(), TARGET).unwrap();
+    // Alternate black and white texels: half the light, wherever it is seen.
+    let size = PhysicalSize::new(960, 540);
+    let checks: Vec<u8> = (0..size.height)
+        .flat_map(|y| (0..size.width).flat_map(move |x| [[0, 0, 0, 255], [255; 4]][((x + y) % 2) as usize]))
+        .collect();
+    let view = video(&gpu, size, &checks);
+    let frame = plain_frame();
+    for (canvas, least, most) in [
+        (PhysicalSize::new(480, 270), 183, 193),
+        (PhysicalSize::new(320, 180), 170, 205),
+        (PhysicalSize::new(432, 243), 160, 212),
+    ] {
+        let layout = Layout::new(canvas, size, &frame);
+        let rgba = render(
+            &gpu,
+            &mut compositor,
+            &Scene {
+                layout,
+                shutter: None,
+                background: &black(),
+                video: &view,
+                cursor: None,
+                clicks: &[],
+                extras: Extras::default(),
+            },
+        );
+        for y in 4..canvas.height - 4 {
+            for x in 4..canvas.width - 4 {
+                let [v, ..] = pixel(&rgba, canvas, x, y);
+                assert!((least..=most).contains(&v), "{canvas:?}: {v} at {x}, {y}");
+            }
+        }
+    }
+}
+
+#[test]
 fn edges_have_no_dark_halo() {
     let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(gpu) = gpu() else { return };

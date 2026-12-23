@@ -4,6 +4,7 @@ pub(crate) mod clock;
 pub(crate) mod displays;
 pub(crate) mod dpi;
 pub mod qpc;
+pub(crate) mod system;
 pub(crate) mod windows;
 
 use ::windows::Win32::Foundation::{CloseHandle, HANDLE};

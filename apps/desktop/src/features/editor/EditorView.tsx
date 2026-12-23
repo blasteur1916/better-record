@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { call, commands, describe, type Appearance, type BlurBlock, type ClipBlock, type ProjectInfo, type SoundSettings, type WebcamSettings, type ZoomBlock } from "../../ipc";
+import { call, commands, describe, type Appearance, type BlurBlock, type ClipBlock, type ExportOptions, type ProjectInfo, type SoundSettings, type WebcamSettings, type ZoomBlock } from "../../ipc";
 import { Button, Callout, Icon, IconButton, Logo, ToolRail } from "../../ui";
 import { newBlur } from "../../lib/blurs";
 import { removeClip, shownAt, splitClip, toOutput, toSource } from "../../lib/clips";
@@ -25,20 +25,21 @@ import { useFilmstrip } from "./useFilmstrip";
 import { useSceneAssets } from "./useSceneAssets";
 import { WebcamPanel } from "./WebcamPanel";
 import { ZoomPanel } from "./ZoomPanel";
+import { t } from "../../i18n";
 
 type Tool = "blur" | "clips" | "sound" | "webcam" | "scene" | "zoom" | "cursor" | "events" | "details" | "export";
 
 const tools = [
-  { value: "scene", label: "Scene", icon: "scene" },
-  { value: "zoom", label: "Zoom", icon: "zoomIn" },
-  { value: "cursor", label: "Cursor", icon: "click" },
-  { value: "webcam", label: "Webcam", icon: "webcam" },
-  { value: "blur", label: "Blur", icon: "blur" },
-  { value: "clips", label: "Cut", icon: "cut" },
-  { value: "sound", label: "Sound", icon: "sound" },
-  { value: "events", label: "Events", icon: "events" },
-  { value: "details", label: "Details", icon: "info" },
-  { value: "export", label: "Export", icon: "export" },
+  { value: "scene", label: t("Scene"), icon: "scene" },
+  { value: "zoom", label: t("Zoom"), icon: "zoomIn" },
+  { value: "cursor", label: t("Cursor"), icon: "click" },
+  { value: "webcam", label: t("Webcam"), icon: "webcam" },
+  { value: "blur", label: t("Blur"), icon: "blur" },
+  { value: "clips", label: t("Cut"), icon: "cut" },
+  { value: "sound", label: t("Sound"), icon: "sound" },
+  { value: "events", label: t("Events"), icon: "events" },
+  { value: "details", label: t("Details"), icon: "info" },
+  { value: "export", label: t("Export"), icon: "export" },
 ] as const;
 
 type Props = {
@@ -47,6 +48,8 @@ type Props = {
   title: string;
   player: Player;
   exporting: Exporting;
+  /** What the export panel starts with. */
+  exportOptions: ExportOptions;
   notices: { error: string | null; onDismiss: () => void }[];
   onAppearance: (appearance: Appearance) => void;
   onZooms: (zooms: ZoomBlock[]) => void;
@@ -73,6 +76,7 @@ export function EditorView({
   title,
   player,
   exporting,
+  exportOptions,
   notices,
   onAppearance,
   onZooms,
@@ -246,12 +250,12 @@ export function EditorView({
       <Titlebar
         actions={
           <div className="flex items-center gap-2">
-            <IconButton icon="folder" label="Show in folder" onClick={reveal} disabled={!project} />
+            <IconButton icon="folder" label={t("Show in folder")} onClick={reveal} disabled={!project} />
             <Button size="sm" icon="record" onClick={onNewRecording}>
-              New recording
+              {t("New recording")}
             </Button>
             <Button variant="primary" size="sm" icon="export" disabled={!project} onClick={() => { setTool("export"); }}>
-              {exporting.state.kind === "running" ? `Exporting ${exporting.state.percent.toString()}%` : "Export"}
+              {exporting.state.kind === "running" ? t("Exporting {percent}%", { percent: exporting.state.percent }) : t("Export")}
             </Button>
           </div>
         }
@@ -263,7 +267,7 @@ export function EditorView({
           className="flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm font-semibold text-fg transition-colors hover:bg-panel"
         >
           <Icon name="home" size={21} />
-          Library
+          {t("Library")}
         </button>
         <span className="pointer-events-none text-fg-faint" aria-hidden="true">
           /
@@ -284,7 +288,7 @@ export function EditorView({
       )}
 
       <div className="grid min-h-0 flex-1 grid-cols-[var(--spacing-rail)_var(--spacing-panel)_1fr]">
-        <ToolRail label="Tools" tools={tools} value={tool} onChange={setTool} />
+        <ToolRail label={t("Tools")} tools={tools} value={tool} onChange={setTool} />
         <div className="min-h-0 pb-3">
           {project &&
             (tool === "scene" ? (
@@ -349,6 +353,7 @@ export function EditorView({
               <DetailsPanel project={project} onReveal={reveal} />
             ) : tool === "export" ? (
               <ExportPanel
+                initial={exportOptions}
                 exporting={exporting}
                 enabled={ready}
                 silent={!project.hasSystemSound && !project.hasMicrophone}

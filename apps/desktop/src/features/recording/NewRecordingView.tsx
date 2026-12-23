@@ -7,12 +7,13 @@ import type { SourcesState } from "../sources/useSources";
 import type { RecorderState } from "./useRecorder";
 import { useSound, type SoundChoice } from "./useSound";
 import { useWebcam, type WebcamChoice } from "./useWebcam";
+import { t } from "../../i18n";
 
 type Kind = SourceRef["kind"];
 
 const kinds = [
-  { value: "display", label: "Display", icon: "display" },
-  { value: "window", label: "Window", icon: "window" },
+  { value: "display", label: t("Display"), icon: "display" },
+  { value: "window", label: t("Window"), icon: "window" },
 ] as const;
 
 type Card = { id: string; icon: IconName; title: string; detail: string };
@@ -22,12 +23,12 @@ function cards(sources: Sources, kind: Kind): Card[] {
     return sources.displays.map((d) => ({
       id: d.id,
       icon: "display",
-      title: d.name || "Display",
+      title: d.name || t("Display"),
       detail: [
         `${d.width} × ${d.height}`,
         `${d.scalePercent}%`,
         d.refreshHz ? `${d.refreshHz} Hz` : null,
-        d.primary ? "Primary" : null,
+        d.primary ? t("Primary") : null,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -37,7 +38,7 @@ function cards(sources: Sources, kind: Kind): Card[] {
     id: w.id,
     icon: "window",
     title: w.title,
-    detail: `${w.app ?? "Unknown app"} · ${w.width} × ${w.height}`,
+    detail: `${w.app ?? t("Unknown app")} · ${w.width} × ${w.height}`,
   }));
 }
 
@@ -81,29 +82,29 @@ export function NewRecordingView({ sources, recorder }: Props) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 flex-col gap-1 px-9 pt-8 pb-6">
-        <h1 className="text-title font-semibold text-fg">New recording</h1>
-        <p className="text-sm text-fg-subtle">Choose a display or a window. The cursor is recorded separately, so it stays sharp at any zoom.</p>
+        <h1 className="text-title font-semibold text-fg">{t("New recording")}</h1>
+        <p className="text-sm text-fg-subtle">{t("Choose a display or a window. The cursor is recorded separately, so it stays sharp at any zoom.")}</p>
       </header>
 
       <div className="flex shrink-0 items-center gap-2 px-9 pb-5">
         <div className="w-64">
-          <SegmentedControl label="Source type" options={kinds} value={kind} onChange={setKind} disabled={busy} />
+          <SegmentedControl label={t("Source type")} options={kinds} value={kind} onChange={setKind} disabled={busy} />
         </div>
-        <IconButton icon="refresh" label="Refresh sources" onClick={() => { refresh(); refreshSound(); refreshWebcam(); }} disabled={sources.loading || busy} />
+        <IconButton icon="refresh" label={t("Refresh sources")} onClick={() => { refresh(); refreshSound(); refreshWebcam(); }} disabled={sources.loading || busy} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-9 pt-1 pb-6">
         {sources.error && <Callout tone="danger">{sources.error}</Callout>}
         {sources.loading && !sources.sources ? (
           <div className="flex items-center gap-2 py-6 text-sm text-fg-subtle">
-            <Spinner /> Looking for sources
+            <Spinner /> {t("Looking for sources")}
           </div>
         ) : list.length === 0 ? (
           <p className="py-6 text-sm text-fg-subtle">
-            {kind === "window" ? "No window to record. Open one, then refresh." : "No display found."}
+            {kind === "window" ? t("No window to record. Open one, then refresh.") : t("No display found.")}
           </p>
         ) : (
-          <div role="listbox" aria-label={kind === "display" ? "Displays" : "Windows"} className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-5">
+          <div role="listbox" aria-label={kind === "display" ? t("Displays") : t("Windows")} className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-5">
             {list.map((c) => {
               const isSelected = effective?.kind === kind && effective.id === c.id;
               return (
@@ -149,19 +150,18 @@ export function NewRecordingView({ sources, recorder }: Props) {
               {recorder.error}
             </Callout>
           ) : recorder.status === "counting" ? (
-            "Starting in a moment."
+            t("Starting in a moment.")
           ) : effective ? (
             <span className="truncate">
-              Records <span className="text-fg-muted">{list.find((c) => c.id === effective.id)?.title}</span> into your
-              Videos folder.
+              {t("Records {source}", { source: list.find((c) => c.id === effective.id)?.title ?? "" })}
             </span>
           ) : (
-            "Select what to record."
+            t("Select what to record.")
           )}
         </div>
         {recorder.status === "counting" ? (
           <Button size="lg" icon="close" className="min-w-36" onClick={recorder.cancel}>
-            Cancel
+            {t("Cancel")}
           </Button>
         ) : (
         <Button
@@ -175,7 +175,7 @@ export function NewRecordingView({ sources, recorder }: Props) {
             if (effective) recorder.start(effective, sound.sources, webcam.webcam?.id ?? null);
           }}
         >
-          Record
+          {t("Record")}
         </Button>
         )}
       </footer>
@@ -187,42 +187,42 @@ export function NewRecordingView({ sources, recorder }: Props) {
 function Extras({ sound, webcam: { webcams, webcam, setWebcam }, disabled }: { sound: SoundChoice; webcam: WebcamChoice; disabled: boolean }) {
   const { system, setSystem, microphones, microphone, setMicrophone } = sound;
   return (
-    <section aria-label="Sound and webcam" className={cn("grid shrink-0 grid-cols-3 gap-5 px-9 pb-5", disabled && "pointer-events-none opacity-60")}>
+    <section aria-label={t("Sound and webcam")} className={cn("grid shrink-0 grid-cols-3 gap-5 px-9 pb-5", disabled && "pointer-events-none opacity-60")}>
       <div className="flex items-center gap-4 rounded-lg bg-raised px-4 py-3">
         <Icon name="sound" size={26} className={system ? "text-fg" : "text-fg-faint"} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm font-semibold text-fg">Computer sound</span>
-          <span className="truncate text-2xs text-fg-subtle">Everything you hear</span>
+          <span className="text-sm font-semibold text-fg">{t("Computer sound")}</span>
+          <span className="truncate text-2xs text-fg-subtle">{t("Everything you hear")}</span>
         </span>
-        <Toggle label="Computer sound" checked={system} onChange={setSystem} />
+        <Toggle label={t("Computer sound")} checked={system} onChange={setSystem} />
       </div>
       <Menu
-        label="Microphone"
+        label={t("Microphone")}
         items={[
-          { label: "No microphone", icon: "close", onSelect: () => { setMicrophone(null); } },
+          { label: t("No microphone"), icon: "close", onSelect: () => { setMicrophone(null); } },
           ...microphones.map((m) => ({ label: m.name, icon: "microphone" as const, onSelect: () => { setMicrophone(m.id); } })),
         ]}
         className="flex items-center gap-4 rounded-lg bg-raised px-4 py-3 text-left transition-colors hover:bg-hover"
       >
         <Icon name="microphone" size={26} className={microphone ? "text-fg" : "text-fg-faint"} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm font-semibold text-fg">Microphone</span>
-          <span className="truncate text-2xs text-fg-subtle">{microphone?.name ?? (microphones.length === 0 ? "None found" : "Off")}</span>
+          <span className="text-sm font-semibold text-fg">{t("Microphone")}</span>
+          <span className="truncate text-2xs text-fg-subtle">{microphone?.name ?? (microphones.length === 0 ? t("None found") : t("Off"))}</span>
         </span>
         <Icon name="chevronDown" size={16} className="shrink-0 text-fg-muted" />
       </Menu>
       <Menu
-        label="Webcam"
+        label={t("Webcam")}
         items={[
-          { label: "No webcam", icon: "close", onSelect: () => { setWebcam(null); } },
+          { label: t("No webcam"), icon: "close", onSelect: () => { setWebcam(null); } },
           ...webcams.map((w) => ({ label: w.name, icon: "webcam" as const, onSelect: () => { setWebcam(w.id); } })),
         ]}
         className="flex items-center gap-4 rounded-lg bg-raised px-4 py-3 text-left transition-colors hover:bg-hover"
       >
         <Icon name="webcam" size={26} className={webcam ? "text-fg" : "text-fg-faint"} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm font-semibold text-fg">Webcam</span>
-          <span className="truncate text-2xs text-fg-subtle">{webcam?.name ?? (webcams.length === 0 ? "None found" : "Off")}</span>
+          <span className="text-sm font-semibold text-fg">{t("Webcam")}</span>
+          <span className="truncate text-2xs text-fg-subtle">{webcam?.name ?? (webcams.length === 0 ? t("None found") : t("Off"))}</span>
         </span>
         <Icon name="chevronDown" size={16} className="shrink-0 text-fg-muted" />
       </Menu>
@@ -237,20 +237,20 @@ function Recording({ recorder }: { recorder: RecorderState }) {
     <div className="flex h-full flex-col items-center justify-center gap-6 pb-12" aria-live="polite">
       <div className="flex items-center gap-2 text-base font-medium text-fg-muted">
         <span className={cn("size-3 rounded-full bg-record", !stopping && "animate-pulse")} aria-hidden="true" />
-        {stopping ? "Finishing the recording" : recorder.sourceLost ? "The source was closed" : "Recording"}
+        {stopping ? t("Finishing the recording") : recorder.sourceLost ? t("The source was closed") : t("Recording")}
       </div>
       <div className="text-clock font-semibold text-fg tabular">{formatClock(recorder.elapsedMs)}</div>
       <Button variant="record" size="lg" icon="stop" className="min-w-40" busy={stopping} onClick={recorder.stop}>
-        Stop recording
+        {t("Stop recording")}
       </Button>
       <p className="max-w-80 text-center text-xs text-fg-subtle">
         {recorder.microphoneLost && !stopping && (
-          <span className="mb-2 block font-semibold text-danger">The microphone is disconnected. Plug it back in to record your voice.</span>
+          <span className="mb-2 block font-semibold text-danger">{t("The microphone is disconnected. Plug it back in to record your voice.")}</span>
         )}
         {recorder.webcamLost && !stopping && (
-          <span className="mb-2 block font-semibold text-danger">The webcam stopped. The screen is still being recorded.</span>
+          <span className="mb-2 block font-semibold text-danger">{t("The webcam stopped. The screen is still being recorded.")}</span>
         )}
-        The recording opens when you stop. Closing the app also stops it and keeps what was recorded.
+        {t("Closing the app also stops the recording and keeps it.")}
       </p>
     </div>
   );

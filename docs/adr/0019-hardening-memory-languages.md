@@ -1,0 +1,69 @@
+# ADR 0019: Hardening, memory, languages and settings
+
+Status: accepted, 2026-12-23
+
+## Hardening
+
+- One app at a time: a second launch shows the running window.
+- A recording needs 1 GB free to start and ends cleanly below 400 MB. The
+  computer and its screen stay awake while recording, and the computer while
+  exporting.
+- Release builds write a log (`%LOCALAPPDATA%\Better Record\logs`), panics
+  included. The settings page shows its folder.
+- When the window closes, everything is stopped and saved, then the process
+  ends itself: drivers and media components can keep threads that would
+  otherwise hold it open.
+- A video shown smaller than it was recorded is averaged over the pixels each
+  output pixel covers, instead of skipping some of them.
+
+## Memory
+
+Most of the memory was the web view's, not ours.
+
+- The page is drawn without the GPU by default (`--disable-gpu`). Its GPU
+  process loaded a whole graphics driver to draw a few panels. The recording,
+  the preview and the export have their own device and are not affected. The
+  cost is a page limited to about 60 images per second; "Very smooth
+  animations" brings the GPU back at the next start.
+- Browser parts a local page never uses are off, there is one renderer
+  process, and the web view is asked to give memory back while its window is
+  not focused.
+- `wgpu` allocates in small blocks (`MemoryHints::MemoryUsage`).
+- The GPU device, the decoders and the preview exist only while a project is
+  open.
+
+Every window must be created with the same browser arguments: they share one
+browser process. That is why the main window is built in `lib.rs` from
+`tauri.conf.json` (`"create": false`).
+
+## Languages
+
+The page speaks English, French, Spanish, German, Portuguese and Italian. It
+takes the first language of the computer it knows, or else English; the
+settings can force one. Texts are written in English in the code and are the
+keys of the dictionaries (`src/i18n`): a text missing from one of them does not
+compile. Texts are read when the page loads, so changing the language reloads
+it. Titles of system dialogs are given by the page.
+
+## Settings
+
+What only the page needs is in its local storage; what the app needs without
+it (recordings folder, page drawn by the GPU) is in `settings.json`, in the
+app's configuration folder, replaced in one go.
+
+## macOS and Linux
+
+The app itself is Windows only. The project format, the zooms, the mixing and
+the rendering build on the three systems; capture, input, sound, encoding,
+decoding, the GPU sharing and the native preview do not exist elsewhere yet.
+
+- macOS: ScreenCaptureKit for the picture and the sound, VideoToolbox to
+  encode and decode, IOSurface to share pictures with Metal, a `CAMetalLayer`
+  view for the preview. It needs a Mac to be tested, and a paid Apple
+  Developer account to be distributed without warnings.
+- Linux: the ScreenCast portal and PipeWire for the picture and the cursor,
+  PipeWire for the sound, VA-API or Vulkan Video to encode, with a software
+  fallback. Global clicks and keys are not available to apps under Wayland, so
+  the automatic zooms would have to rely on the cursor alone. No supported way
+  was found to put a native preview inside a WebKitGTK window under Wayland:
+  it needs its own prototype first.

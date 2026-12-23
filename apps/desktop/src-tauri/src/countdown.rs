@@ -12,9 +12,8 @@ use crate::dto::SourceRef;
 use crate::error::AppError;
 
 /// Label of the window; the page draws the countdown when it is asked for
-/// `index.html#countdown=<end, milliseconds since 1970>`.
+/// `index.html#countdown=<end, milliseconds since 1970>-<seconds>`.
 pub const LABEL: &str = "countdown";
-const LENGTH: Duration = Duration::from_secs(3);
 /// Added for the window to appear.
 const LOADING: Duration = Duration::from_millis(400);
 const SIZE: f64 = 260.0;
@@ -33,19 +32,20 @@ impl Countdown {
         self.cancelled.store(true, Ordering::Release);
     }
 
-    /// Counts down over `source`; `false` if it was cancelled. Blocks: not
+    /// Counts `seconds` down over `source`; `false` if it was cancelled. Blocks: not
     /// for the main thread. Without its window it still waits.
-    pub fn run(&self, app: &AppHandle, source: &SourceRef) -> Result<bool, AppError> {
+    pub fn run(&self, app: &AppHandle, source: &SourceRef, seconds: u8) -> Result<bool, AppError> {
         if self.running.swap(true, Ordering::AcqRel) {
             return Err(AppError::internal("a countdown is already running"));
         }
         self.cancelled.store(false, Ordering::Release);
+        let length = Duration::from_secs(seconds.into()) + LOADING;
         let start = Instant::now();
-        let end = SystemTime::now() + LENGTH + LOADING;
-        let window = open(app, source, end)
+        let end = SystemTime::now() + length;
+        let window = open(app, source, end, seconds)
             .inspect_err(|e| tracing::warn!("the countdown cannot be shown: {e:?}"))
             .ok();
-        while start.elapsed() < LENGTH + LOADING && !self.cancelled.load(Ordering::Acquire) {
+        while start.elapsed() < length && !self.cancelled.load(Ordering::Acquire) {
             std::thread::sleep(POLL);
         }
         if let Some(window) = window {
@@ -59,7 +59,7 @@ impl Countdown {
     }
 }
 
-fn open(app: &AppHandle, source: &SourceRef, end: SystemTime) -> Result<WebviewWindow, AppError> {
+fn open(app: &AppHandle, source: &SourceRef, end: SystemTime, seconds: u8) -> Result<WebviewWindow, AppError> {
     let failed = |e: tauri::Error| AppError::internal(e.to_string());
     if let Some(old) = app.get_webview_window(LABEL) {
         old.destroy().map_err(failed)?;
@@ -68,8 +68,9 @@ fn open(app: &AppHandle, source: &SourceRef, end: SystemTime) -> Result<WebviewW
     let window = WebviewWindowBuilder::new(
         app,
         LABEL,
-        WebviewUrl::App(format!("index.html#countdown={end}").into()),
+        WebviewUrl::App(format!("index.html#countdown={end}-{seconds}").into()),
     )
+    .additional_browser_args(&crate::webview::arguments(app.state::<crate::webview::Gpu>().0))
     .title("Countdown")
     .inner_size(SIZE, SIZE)
     .decorations(false)

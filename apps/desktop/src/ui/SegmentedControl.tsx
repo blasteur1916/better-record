@@ -30,7 +30,7 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
               onChange(o.value);
             }}
             className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed",
+              "flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap font-semibold transition-colors disabled:cursor-not-allowed",
               selected ? "bg-accent-soft text-accent-text" : "bg-raised text-fg-muted hover:bg-hover hover:text-fg",
             )}
           >

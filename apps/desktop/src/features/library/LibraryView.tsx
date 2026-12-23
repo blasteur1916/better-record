@@ -6,17 +6,18 @@ import { Callout, cn, ConfirmDialog, FilterTabs, Icon, Logo, Menu, SearchField, 
 import { filterProjects, sortProjects, type Range, type Sort, type SortKey } from "./filter";
 import { ProjectCard } from "./ProjectCard";
 import type { LibraryState } from "./useLibrary";
+import { t } from "../../i18n";
 
 const ranges = [
-  { value: "all", label: "All" },
-  { value: "week", label: "Last 7 days" },
-  { value: "month", label: "Last 30 days" },
+  { value: "all", label: t("All") },
+  { value: "week", label: t("Last 7 days") },
+  { value: "month", label: t("Last 30 days") },
 ] as const;
 
 const sorts = [
-  { key: "date", label: "Date recorded", icon: "calendar" },
-  { key: "title", label: "Name", icon: "name" },
-  { key: "duration", label: "Duration", icon: "timer" },
+  { key: "date", label: t("Date recorded"), icon: "calendar" },
+  { key: "title", label: t("Name"), icon: "name" },
+  { key: "duration", label: t("Duration"), icon: "timer" },
 ] as const satisfies readonly { key: SortKey; label: string; icon: IconName }[];
 
 const textButton =
@@ -45,7 +46,6 @@ export function LibraryView({ library, onOpen, onOpenOther, onNewRecording, onEr
   );
   // Only what is on screen: a filter never hides something about to be deleted.
   const chosen = visible.filter((p) => p.status !== "recording" && selection?.has(p.path));
-  const count = `${chosen.length.toString()} recording${chosen.length === 1 ? "" : "s"}`;
 
   const toggle = (path: string) => {
     setSelection((current) => {
@@ -72,7 +72,7 @@ export function LibraryView({ library, onOpen, onOpenOther, onNewRecording, onEr
   const record = (
     <ActionButton primary onClick={onNewRecording}>
       <Icon name="record" />
-      New recording
+      {t("New recording")}
     </ActionButton>
   );
 
@@ -81,14 +81,14 @@ export function LibraryView({ library, onOpen, onOpenOther, onNewRecording, onEr
       <div className="flex h-full flex-col items-center justify-center gap-7 pb-20 text-center">
         <Logo size={92} />
         <div className="flex flex-col gap-2">
-          <h1 className="text-hero font-bold tracking-[-0.035em] text-fg">No recordings yet</h1>
-          <p className="text-lead text-fg-muted">Record a screen or a window to start.</p>
+          <h1 className="text-hero font-bold tracking-[-0.035em] text-fg">{t("No recordings yet")}</h1>
+          <p className="text-lead text-fg-muted">{t("Record a screen or a window to start.")}</p>
         </div>
         <div className="flex gap-2.5">
           {record}
           <ActionButton onClick={onOpenOther}>
             <Icon name="folder" />
-            Open
+            {t("Open")}
           </ActionButton>
         </div>
       </div>
@@ -100,17 +100,17 @@ export function LibraryView({ library, onOpen, onOpenOther, onNewRecording, onEr
     <div className="h-full overflow-x-hidden overflow-y-auto">
       <div className="mx-auto flex w-full max-w-360 flex-col gap-6 px-8 pt-3 pb-12">
         <header className="flex flex-col gap-3">
-          <h1 className="sr-only">Library</h1>
+          <h1 className="sr-only">{t("Library")}</h1>
           <div className="flex items-center gap-2.5">
-            <SearchField value={query} onChange={setQuery} placeholder="Search recordings..." label="Search recordings" />
+            <SearchField value={query} onChange={setQuery} placeholder={t("Search recordings...")} label={t("Search recordings")} />
             <ActionButton onClick={onOpenOther}>
               <Icon name="folder" />
-              Open
+              {t("Open")}
             </ActionButton>
             {record}
           </div>
           <div className="flex items-center gap-1">
-            <FilterTabs label="Recorded" options={ranges} value={range} onChange={setRange} />
+            <FilterTabs label={t("Recorded")} options={ranges} value={range} onChange={setRange} />
             <button
               type="button"
               aria-pressed={selection !== null}
@@ -120,7 +120,7 @@ export function LibraryView({ library, onOpen, onOpenOther, onNewRecording, onEr
               className={cn(textButton, selection !== null && "text-fg")}
             >
               <Icon name={selection === null ? "select" : "close"} size={17} />
-              {selection === null ? "Select" : "Cancel"}
+              {selection === null ? t("Select") : t("Cancel")}
             </button>
             {selection !== null && (
               <button
@@ -132,12 +132,12 @@ export function LibraryView({ library, onOpen, onOpenOther, onNewRecording, onEr
                 className={cn(textButton, "text-danger hover:text-danger")}
               >
                 <Icon name="trash" size={17} />
-                {chosen.length === 0 ? "Delete" : `Delete ${count}`}
+                {chosen.length === 0 ? t("Delete") : t("Delete {n}", { n: chosen.length })}
               </button>
             )}
             <div className="ml-auto flex items-center">
               <Menu
-                label="Sort by"
+                label={t("Sort by")}
                 className={textButton}
                 items={sorts.map(({ key, label, icon }) => ({
                   label,
@@ -153,8 +153,8 @@ export function LibraryView({ library, onOpen, onOpenOther, onNewRecording, onEr
               </Menu>
               <button
                 type="button"
-                aria-label={sort.descending ? "Descending order" : "Ascending order"}
-                title={sort.descending ? "Descending" : "Ascending"}
+                aria-label={sort.descending ? t("Descending order") : t("Ascending order")}
+                title={sort.descending ? t("Descending") : t("Ascending")}
                 onClick={() => {
                   setSort({ ...sort, descending: !sort.descending });
                 }}
@@ -173,10 +173,10 @@ export function LibraryView({ library, onOpen, onOpenOther, onNewRecording, onEr
         {library.error && <Callout tone="danger">{library.error}</Callout>}
         {library.loading && !library.library ? (
           <div className="flex items-center gap-2 py-10 text-sm text-fg-subtle">
-            <Spinner /> Loading recordings
+            <Spinner /> {t("Loading recordings")}
           </div>
         ) : visible.length === 0 ? (
-          <p className="py-16 text-center text-base text-fg-subtle">No recording matches.</p>
+          <p className="py-16 text-center text-base text-fg-subtle">{t("No recording matches.")}</p>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-x-7 gap-y-9">
             {visible.map((p, i) => (
@@ -197,9 +197,9 @@ export function LibraryView({ library, onOpen, onOpenOther, onNewRecording, onEr
 
       <ConfirmDialog
         open={deleting}
-        title={`Delete ${count}?`}
-        detail="They will be moved to the Recycle Bin."
-        confirm="Delete"
+        title={chosen.length === 1 ? t("Delete this recording?") : t("Delete {n} recordings?", { n: chosen.length })}
+        detail={t("They will be moved to the Recycle Bin.")}
+        confirm={t("Delete")}
         onCancel={() => {
           setDeleting(false);
         }}

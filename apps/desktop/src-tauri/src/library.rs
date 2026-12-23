@@ -12,7 +12,10 @@ use crate::error::AppError;
 
 /// `Videos\Better Record`, where new recordings go.
 pub fn recordings_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
-    Ok(app.path().video_dir()?.join("Better Record"))
+    match app.state::<crate::preferences::Preferences>().get().recordings_folder {
+        Some(chosen) => Ok(chosen),
+        None => Ok(app.path().video_dir()?.join("Better Record")),
+    }
 }
 
 /// Every readable bundle directly inside `dir`, newest first. A missing

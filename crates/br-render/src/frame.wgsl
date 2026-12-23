@@ -86,6 +86,27 @@ fn fs_shadow(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, a);
 }
 
+// How many texels of the video a pixel of the screen spans, at most `limit`.
+fn taps_for(dx: vec2<f32>, dy: vec2<f32>, limit: f32) -> i32 {
+    let size = vec2<f32>(textureDimensions(image, 0));
+    let span = max(length(dx * size), length(dy * size));
+    return i32(clamp(ceil(span - 0.1), 1.0, limit));
+}
+
+// The average of the video over a pixel whose sides are `dx` and `dy`. One
+// sample would skip texels when the video is shrunk: thin strokes of text
+// would break up into dots.
+fn shrunk(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, taps: i32) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var y = 0; y < taps; y++) {
+        for (var x = 0; x < taps; x++) {
+            let q = (vec2<f32>(f32(x), f32(y)) + 0.5) / f32(taps) - 0.5;
+            sum += textureSampleLevel(image, image_sampler, at + q.x * dx + q.y * dy, 0.0).rgb;
+        }
+    }
+    return sum / f32(taps * taps);
+}
+
 @fragment
 fn fs_video(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let p = frag.xy - frame.origin;
@@ -96,13 +117,17 @@ fn fs_video(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let middle = mix(first, last, 0.5) * frame.rect.zw;
     let pixel = max(max(length(dpdx(middle)), length(dpdy(middle))), 1e-4);
     let count = i32(frame.samples);
+    let dx = dpdx(middle) / frame.rect.zw * frame.crop.zw;
+    let dy = dpdy(middle) / frame.rect.zw * frame.crop.zw;
+    // The images of a movement already average its texels.
+    let taps = taps_for(dx, dy, select(5.0, 2.0, count > 1));
     var sum = vec4<f32>(0.0);
     for (var i = 0; i < count; i++) {
         let uv = mix(first, last, (f32(i) + 0.5) / f32(count));
         let d = sd_rounded_box(uv * frame.rect.zw - half, half, frame.radius) / pixel;
         let coverage = clamp(0.5 - d, 0.0, 1.0);
-        // The view decodes sRGB: the sample is linear light.
-        let color = textureSampleLevel(image, image_sampler, frame.crop.xy + uv * frame.crop.zw, 0.0).rgb;
+        // The view decodes sRGB: the samples are linear light.
+        let color = shrunk(frame.crop.xy + uv * frame.crop.zw, dx, dy, taps);
         sum += vec4<f32>(color * coverage, coverage);
     }
     return sum / f32(count);

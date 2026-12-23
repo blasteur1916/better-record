@@ -12,11 +12,12 @@ use crate::appearance::Saver;
 use crate::countdown::Countdown;
 use crate::dto::{
     Appearance, BlurBlock, ClipBlock, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip, Library,
-    MicrophoneSource, PlayerState, ProjectInfo, RecordingFinished, RecordingStarted, SceneAssets, SoundSettings,
-    SoundSources, SourceRef, Sources, ViewportLayout, WebcamSettings, WebcamSource, ZoomBlock,
+    MicrophoneSource, PlayerState, ProjectInfo, RecordingFinished, RecordingOptions, RecordingStarted, SceneAssets,
+    SoundSettings, SoundSources, SourceRef, Sources, ViewportLayout, WebcamSettings, WebcamSource, ZoomBlock,
 };
 use crate::error::AppError;
 use crate::export::{ExportJob, Exporter};
+use crate::preferences::Preferences;
 use crate::recording::Recorder;
 use crate::viewport::Viewport;
 
@@ -52,15 +53,36 @@ pub async fn start_recording(
     source: SourceRef,
     sound: SoundSources,
     webcam: Option<String>,
-    countdown: bool,
+    options: RecordingOptions,
 ) -> Result<Option<RecordingStarted>, AppError> {
     blocking(move || {
-        if countdown && !app.state::<Countdown>().run(&app, &source)? {
-            return Ok(None);
+        if options.minimize {
+            minimize(&app);
         }
-        app.state::<Recorder>().start(&app, &source, &sound, webcam).map(Some)
+        let started = if options.countdown > 0 && !app.state::<Countdown>().run(&app, &source, options.countdown)? {
+            Ok(None)
+        } else {
+            app.state::<Recorder>()
+                .start(&app, &source, &sound, webcam, options)
+                .map(Some)
+        };
+        if options.minimize && !matches!(started, Ok(Some(_))) {
+            crate::show_main_window(&app);
+        }
+        started
     })
     .await
+}
+
+/// Takes the window off the screen before it is recorded.
+fn minimize(app: &AppHandle) {
+    const GONE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
+    if let Some(window) = app.get_webview_window("main") {
+        match window.minimize() {
+            Ok(()) => std::thread::sleep(GONE_AFTER),
+            Err(e) => tracing::warn!("minimizing the window: {e}"),
+        }
+    }
 }
 
 #[tauri::command]
@@ -79,14 +101,48 @@ pub fn is_recording(app: AppHandle) -> bool {
     app.state::<Recorder>().is_recording()
 }
 
+/// Asks where the next recordings go, and shows the library of that folder.
+/// `false` when cancelled.
+#[tauri::command]
+pub async fn choose_recordings_folder(app: AppHandle, title: String) -> Result<bool, AppError> {
+    blocking(move || {
+        let mut dialog = app.dialog().file().set_title(title);
+        if let Ok(dir) = crate::library::recordings_dir(&app)
+            && dir.is_dir()
+        {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(chosen) = dialog.blocking_pick_folder() else {
+            return Ok(false);
+        };
+        let folder = chosen.into_path().map_err(|e| AppError::internal(e.to_string()))?;
+        app.state::<Preferences>()
+            .change(|v| v.recordings_folder = Some(folder))?;
+        Ok(true)
+    })
+    .await
+}
+
+/// Whether the page is drawn by the GPU (from the next start of the app).
+#[tauri::command]
+pub fn smooth_animations(app: AppHandle) -> bool {
+    app.state::<Preferences>().get().smooth_animations
+}
+
+#[tauri::command]
+pub async fn set_smooth_animations(app: AppHandle, on: bool) -> Result<(), AppError> {
+    blocking(move || app.state::<Preferences>().change(|v| v.smooth_animations = on)).await
+}
+
 /// Asks for a `.brec` bundle (a folder). `None` when cancelled.
 #[tauri::command]
-pub async fn pick_project(app: AppHandle) -> Result<Option<String>, AppError> {
+pub async fn pick_project(app: AppHandle, title: String) -> Result<Option<String>, AppError> {
     blocking(move || {
-        let mut dialog = app.dialog().file().set_title("Open a recording");
-        if let Ok(dir) = app.path().video_dir() {
-            let recordings = dir.join("Better Record");
-            dialog = dialog.set_directory(if recordings.is_dir() { recordings } else { dir });
+        let mut dialog = app.dialog().file().set_title(title);
+        if let Ok(dir) = crate::library::recordings_dir(&app)
+            && dir.is_dir()
+        {
+            dialog = dialog.set_directory(dir);
         }
         Ok(dialog.blocking_pick_folder().map(|p| p.to_string()))
     })
@@ -128,6 +184,14 @@ pub async fn delete_project(path: String) -> Result<(), AppError> {
 #[tauri::command]
 pub fn reveal_in_folder(path: String) -> Result<(), AppError> {
     crate::library::reveal(std::path::Path::new(&path))
+}
+
+/// Shows where the app writes what it does, to send with a problem.
+#[tauri::command]
+pub fn reveal_logs() -> Result<(), AppError> {
+    let dir = crate::log::dir().ok_or_else(|| AppError::internal("this computer has no folder for logs"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::new(br_core::ErrorCode::Io, e.to_string()))?;
+    crate::library::reveal(&dir)
 }
 
 /// Opens a bundle in the preview, repairing it first if a crash left it
@@ -184,14 +248,14 @@ pub fn set_blurs(app: AppHandle, blurs: Vec<BlurBlock>) -> Result<(), AppError> 
 /// Asks for a picture and copies it into the open project, to be used as a
 /// background. Its path in the project; `None` when cancelled.
 #[tauri::command]
-pub async fn pick_background(app: AppHandle) -> Result<Option<String>, AppError> {
+pub async fn pick_background(app: AppHandle, title: String, pictures: String) -> Result<Option<String>, AppError> {
     blocking(move || {
         let root = app.state::<Viewport>().shared().open_root()?;
         let mut dialog = app
             .dialog()
             .file()
-            .set_title("Choose a background")
-            .add_filter("Pictures", &["jpg", "jpeg", "png"]);
+            .set_title(title)
+            .add_filter(pictures, &["jpg", "jpeg", "png"]);
         if let Ok(dir) = app.path().picture_dir() {
             dialog = dialog.set_directory(dir);
         }
@@ -251,7 +315,7 @@ pub async fn project_filmstrip(app: AppHandle) -> Result<Filmstrip, AppError> {
 /// Asks where to save, then exports the open project as it is now. `false`
 /// when the dialog was cancelled. Progress and the end come as events.
 #[tauri::command]
-pub async fn start_export(app: AppHandle, options: ExportOptions) -> Result<bool, AppError> {
+pub async fn start_export(app: AppHandle, title: String, options: ExportOptions) -> Result<bool, AppError> {
     blocking(move || {
         let exporter = app.state::<Exporter>();
         if exporter.is_exporting() {
@@ -264,9 +328,9 @@ pub async fn start_export(app: AppHandle, options: ExportOptions) -> Result<bool
         let mut dialog = app
             .dialog()
             .file()
-            .set_title("Export")
+            .set_title(title)
             .set_file_name(format!("{}.mp4", crate::library::title_of(&source.root)))
-            .add_filter("MP4 video", &["mp4"]);
+            .add_filter("MP4", &["mp4"]);
         if let Ok(dir) = app.path().video_dir() {
             dialog = dialog.set_directory(dir);
         }

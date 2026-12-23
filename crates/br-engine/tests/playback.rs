@@ -97,6 +97,11 @@ fn frame_time(n: u32) -> MediaTime {
     MediaTime::from_nanos(FIRST_FRAME_NS + offset)
 }
 
+/// How much later each repetition of the test video is.
+fn length_ns() -> i64 {
+    frame_time(FRAMES).as_nanos() - FIRST_FRAME_NS
+}
+
 fn pixels(n: u32) -> Vec<u8> {
     let (w, h) = (SIZE.width, SIZE.height);
     let mut px = Vec::with_capacity((w * h * 4) as usize);
@@ -146,6 +151,11 @@ fn texture(device: &D3D11Device) -> ID3D11Texture2D {
 
 /// Encodes the test video with our encoder and muxer (as a recording does).
 fn make_video(path: &Path) {
+    make_long_video(path, 1);
+}
+
+/// The test video `repeats` times, one after the other.
+fn make_long_video(path: &Path, repeats: u32) {
     let device = D3D11Device::create(&AdapterSelection::Default).unwrap();
     let origin = MonoTime::from_nanos(10_000_000_000);
     let config = EncoderConfig::new(SIZE, 60);
@@ -179,14 +189,17 @@ fn make_video(path: &Path) {
         br_mux::h264::avc_decoder_configuration_record(sps, pps).ok()
     });
     let mut mux = Mp4Writer::create(path, &VideoTrackConfig::new(avcc.unwrap(), 60)).unwrap();
-    for p in &packets {
-        mux.write(&VideoSample {
-            pts: p.pts,
-            dts: p.dts,
-            keyframe: p.keyframe,
-            annex_b: &p.data,
-        })
-        .unwrap();
+    for repeat in 0..repeats {
+        let later = |t: MediaTime| MediaTime::from_nanos(t.as_nanos() + i64::from(repeat) * length_ns());
+        for p in &packets {
+            mux.write(&VideoSample {
+                pts: later(p.pts),
+                dts: later(p.dts),
+                keyframe: p.keyframe,
+                annex_b: &p.data,
+            })
+            .unwrap();
+        }
     }
     let mux = mux.finish().unwrap();
     eprintln!(
@@ -721,9 +734,10 @@ fn a_webcam_is_recorded_from_the_origin_until_it_is_unplugged() {
     webcam.stop().unwrap();
     let mut playback = VideoPlayback::open(&path, adapter()).unwrap();
     let times = playback.frame_times();
-    assert!((20..=60).contains(&times.len()), "{} pictures", times.len());
-    assert!(times[0].as_nanos() < 100_000_000, "{:?}", times[0]);
-    assert_eq!(shown(&mut playback, times[10]), 7);
+    assert!((6..=60).contains(&times.len()), "{} pictures", times.len());
+    // Few, without a graphics card to encode them.
+    assert!(times[0].as_nanos() < 300_000_000, "{:?}", times[0]);
+    assert_eq!(shown(&mut playback, times[times.len() / 2]), 7);
     drop(playback);
 
     // Unplugged: what was filmed can be played.
@@ -788,4 +802,97 @@ fn an_export_shows_the_webcam_in_its_corner() {
             );
         }
     }
+}
+
+/// Memory this process has allocated.
+fn private_memory() -> u64 {
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let mut counters = PROCESS_MEMORY_COUNTERS::default();
+    // SAFETY: a pseudo-handle, always valid.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: a valid out pointer and its size.
+    let ok = unsafe { K32GetProcessMemoryInfo(process, &raw mut counters, size_of_val(&counters) as u32) };
+    assert!(ok.as_bool());
+    counters.PagefileUsage as u64
+}
+
+/// A long export: memory does not grow, and picture and sound are still in
+/// their place at the end. BR_SOAK_MINUTES (5) is the length of the video.
+#[test]
+#[ignore = "takes minutes"]
+fn a_long_export_stays_exact_and_does_not_leak() {
+    use br_audio::wav::WavWriter;
+    use br_engine::export::{ExportControl, ExportSettings, export};
+
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    init_logs();
+    let minutes: u32 = std::env::var("BR_SOAK_MINUTES").map_or(5, |v| v.parse().unwrap());
+    let repeats = u32::try_from(i64::from(minutes) * 60_000_000_000 / length_ns()).unwrap() + 1;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("screen.mp4");
+    make_long_video(&path, repeats);
+    let gpu = GpuContext::acquire(adapter()).unwrap();
+    let mut source = source(tmp.path(), &path);
+    source.duration = MediaTime::from_nanos(i64::from(minutes) * 60_000_000_000);
+    let sound = tmp.path().join("system.wav");
+    let mut wav = WavWriter::create(&sound, 2).unwrap();
+    for second in 0..minutes * 60 {
+        let tone: Vec<f32> = (0..48_000u32)
+            .flat_map(|n| {
+                [(f64::from(n * (300 + second % 7 * 100)) / 48_000.0 * std::f64::consts::TAU).sin() as f32 * 0.2; 2]
+            })
+            .collect();
+        wav.write(&tone).unwrap();
+    }
+    drop(wav);
+    source.sounds.system = Some(sound);
+
+    let destination = tmp.path().join("out.mp4");
+    let control = ExportControl::default();
+    let settings = ExportSettings { size: SIZE, fps: 60 };
+    let mut memory: Vec<(u32, u64, u64)> = Vec::new();
+    let start = Instant::now();
+    let summary = std::thread::scope(|scope| {
+        let work = scope.spawn(|| export(&source, &plain_edit(), settings, &destination, &control));
+        while !work.is_finished() {
+            let (done, total) = control.progress();
+            if done > 0 {
+                memory.push((done * 100 / total, private_memory() >> 20, video_memory(&gpu) >> 20));
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        work.join().unwrap().unwrap().unwrap()
+    });
+    eprintln!("{minutes} min exported in {:.1?}: {summary:?}", start.elapsed());
+    let between = |from: u32, to: u32| {
+        let part = memory.iter().filter(|m| (from..to).contains(&m.0));
+        part.fold((0, 0), |a, m| (a.0.max(m.1), a.1.max(m.2)))
+    };
+    let (early, late) = (between(10, 40), between(80, 100));
+    eprintln!("memory (process, video) in MB: {early:?}, then {late:?}");
+    assert!(late.0 < early.0 + 40 && late.1 < early.1 + 40);
+
+    let frames = minutes * 60 * 60;
+    assert_eq!(summary.mux.frames, frames);
+    let file = std::fs::read(&destination).unwrap();
+    let (mut exported, _) = reopen(&file, tmp.path());
+    for n in (0..frames).step_by(frames as usize / 40).chain(frames - 60..frames) {
+        let time = i64::from(n) * 1_000_000_000 / 60;
+        let (repeat, inside) = (time / length_ns(), MediaTime::from_nanos(time % length_ns()));
+        let shown_then = match (0..FRAMES).rfind(|i| frame_time(*i) <= inside) {
+            Some(i) => i,
+            // Still the last picture of the repetition before.
+            None if repeat > 0 => FRAMES - 1,
+            None => 0,
+        };
+        assert_eq!(
+            shown(&mut exported, MediaTime::from_nanos(time + 8_000_000)),
+            shown_then,
+            "exported frame {n}"
+        );
+    }
+    // The sound lasts as long as the picture, in milliseconds.
+    let at = file.windows(4).rposition(|w| w == b"elst").unwrap() + 8;
+    assert_eq!(be32(&file[at..], 4), minutes * 60_000);
 }

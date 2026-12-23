@@ -18,16 +18,31 @@ pub mod events;
 pub mod export;
 pub mod ipc;
 pub mod library;
+pub mod log;
 pub mod picture;
+pub mod preferences;
 pub mod project;
 pub mod recording;
 pub mod sources;
 pub mod thumbnail;
 pub mod viewport;
+pub mod webview;
 pub mod zooms;
 
 /// Scene changes are written once they pause for this long.
 const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// Brings the window back from wherever it is.
+pub(crate) fn show_main_window(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        for shown in [window.unminimize(), window.show(), window.set_focus()] {
+            if let Err(e) = shown {
+                tracing::warn!("showing the window: {e}");
+            }
+        }
+    }
+}
 
 /// Runs the app until its window closes.
 #[allow(
@@ -38,18 +53,18 @@ pub fn run() {
     use tauri::Manager;
     use tauri_specta::Event;
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,wgpu_core=warn,wgpu_hal=warn,naga=warn".into()),
-        )
-        .init();
+    log::start();
+    tracing::info!("Better Record {}", env!("CARGO_PKG_VERSION"));
     if let Err(e) = br_platform::ensure_dpi_awareness() {
         tracing::warn!("DPI awareness: {e}");
     }
 
     let ipc = ipc::builder();
-    let result = tauri::Builder::default()
+    let app = tauri::Builder::default()
+        // First: a second launch shows the running app and ends there.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_main_window(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .manage(recording::Recorder::default())
         .manage(export::Exporter::default())
@@ -57,9 +72,19 @@ pub fn run() {
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
             ipc.mount_events(app)?;
-            let window = app
-                .get_webview_window("main")
+            let preferences = preferences::Preferences::load(&app.path().app_config_dir()?);
+            let config = app
+                .config()
+                .app
+                .windows
+                .first()
                 .ok_or("the main window is missing from tauri.conf.json")?;
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+                .additional_browser_args(&webview::arguments(preferences.get().smooth_animations))
+                .build()?;
+            // What this run started with: a change applies to the next one.
+            app.manage(webview::Gpu(preferences.get().smooth_animations));
+            app.manage(preferences);
             let viewport = viewport::Viewport::attach(app.handle(), window.hwnd()?)?;
             app.manage(viewport);
             let handle = app.handle().clone();
@@ -71,6 +96,12 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "main"
+                && let tauri::WindowEvent::Focused(focused) = event
+                && let Some(window) = window.app_handle().get_webview_window("main")
+            {
+                webview::set_low_memory(&window, !focused);
+            }
             // Closing the window while recording finishes the bundle cleanly
             // (bounded, see `RecordingSession::stop`) instead of leaving it
             // to crash recovery.
@@ -91,10 +122,19 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!());
 
-    if let Err(e) = result {
-        tracing::error!("application error: {e}");
-        std::process::exit(1);
+    match app {
+        Ok(app) => app.run(|_, event| {
+            // Everything was stopped and saved when the window closed.
+            if let tauri::RunEvent::Exit = event {
+                tracing::info!("closed");
+                br_platform::terminate(0);
+            }
+        }),
+        Err(e) => {
+            tracing::error!("application error: {e}");
+            std::process::exit(1);
+        }
     }
 }

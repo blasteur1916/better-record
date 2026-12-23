@@ -1,6 +1,7 @@
 
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
+import { t } from "../i18n";
 
 type Props = {
   value: string;
@@ -26,7 +27,7 @@ export function SearchField({ value, onChange, placeholder, label }: Props) {
       {value !== "" && (
         <IconButton
           icon="close"
-          label="Clear search"
+          label={t("Clear search")}
           size="sm"
           className="-mr-1.5"
           onClick={() => {

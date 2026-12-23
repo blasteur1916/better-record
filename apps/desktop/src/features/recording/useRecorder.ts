@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { call, commands, describe, events, useEvent, type RecordingFinished, type SoundSources, type SourceRef } from "../../ipc";
+import { call, commands, describe, events, useEvent, type RecordingFinished, type RecordingOptions, type SoundSources, type SourceRef } from "../../ipc";
+import { t, translated } from "../../i18n";
 
 export type RecorderStatus = "idle" | "counting" | "starting" | "recording" | "stopping";
 
@@ -25,7 +26,7 @@ export type RecorderState = {
  * Recording state. The end of a recording is always reported by the
  * `recordingFinished` event, whether it was stopped here or ended on its own.
  */
-export function useRecorder(onFinished: (finished: RecordingFinished) => void, countdown: boolean): RecorderState {
+export function useRecorder(onFinished: (finished: RecordingFinished) => void, options: RecordingOptions): RecorderState {
   const [status, setStatus] = useState<RecorderStatus>("idle");
   const [elapsedMs, setElapsedMs] = useState(0);
   const [sourceLost, setSourceLost] = useState(false);
@@ -53,14 +54,15 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void, c
     setSourceLost(false);
     setMicrophoneLost(false);
     setWebcamLost(false);
-    if (f.error) setError(`The recording ended early: ${f.error.message}`);
+    if (f.error) setError(t("The recording ended early: {reason}", { reason: translated(f.error.message) }));
     onFinished(f);
   });
 
+  const { countdown, frameRate, minimize, automaticZooms } = options;
   const start = useCallback((source: SourceRef, sound: SoundSources, webcam: string | null) => {
-    setStatus(countdown ? "counting" : "starting");
+    setStatus(countdown > 0 ? "counting" : "starting");
     setError(null);
-    call(commands.startRecording(source, sound, webcam, countdown))
+    call(commands.startRecording(source, sound, webcam, { countdown, frameRate, minimize, automaticZooms }))
       .then((started) => {
         setElapsedMs(0);
         // Nothing started: the countdown was cancelled.
@@ -70,7 +72,7 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void, c
         setError(describe(e));
         setStatus("idle");
       });
-  }, [countdown]);
+  }, [countdown, frameRate, minimize, automaticZooms]);
 
   const cancel = useCallback(() => {
     void commands.cancelCountdown();

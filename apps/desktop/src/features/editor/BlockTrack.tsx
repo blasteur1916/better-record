@@ -4,6 +4,7 @@ import type { ClipBlock } from "../../ipc";
 import { toOutput, toSource } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
 import { cn, Icon, type IconName } from "../../ui";
+import { t } from "../../i18n";
 
 /** Something that lasts from one time to another. */
 type Block = { id: string; startMs: number; endMs: number };
@@ -125,7 +126,7 @@ export function BlockTrack<T extends Block>({
             key={b.id}
             type="button"
             disabled={!enabled}
-            aria-label={`${name} from ${formatTime(start)} to ${formatTime(end)}`}
+            aria-label={t("{name} from {start} to {end}", { name, start: formatTime(start), end: formatTime(end) })}
             aria-pressed={b.id === selected}
             onPointerDown={(e) => { onPointerDown(e, b.id); }}
             onPointerMove={onPointerMove}

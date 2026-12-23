@@ -6,6 +6,7 @@ import { toOutput } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
 import { Button, Icon, Panel, Slider } from "../../ui";
 import { stillStyle } from "./still";
+import { t } from "../../i18n";
 
 type Props = {
   project: ProjectInfo;
@@ -27,22 +28,22 @@ export function BlurPanel({ project, strip, selected, onSelect, onChange, onAdd,
     };
     return (
       <Panel
-        title="Blur"
+        title={t("Blur")}
         className="h-full"
         action={
           <Button variant="ghost" size="sm" onClick={() => { onSelect(null); }}>
-            Done
+            {t("Done")}
           </Button>
         }
       >
         <div className="flex flex-col gap-6">
-          <section aria-label="Area" className="flex flex-col gap-3">
-            <h3 className="text-xs font-medium text-fg">Area</h3>
+          <section aria-label={t("Area")} className="flex flex-col gap-3">
+            <h3 className="text-xs font-medium text-fg">{t("Area")}</h3>
             <AreaPicker project={project} strip={strip} blur={blur} onChange={set} />
-            <p className="text-xs text-fg-subtle">Draw a rectangle over what to hide, or drag the one there to move it.</p>
+            <p className="text-xs text-fg-subtle">{t("Draw a rectangle over what to hide, or drag the one there to move it.")}</p>
           </section>
           <Slider
-            label="Strength"
+            label={t("Strength")}
             value={blur.strength}
             min={5}
             max={100}
@@ -50,21 +51,21 @@ export function BlurPanel({ project, strip, selected, onSelect, onChange, onAdd,
             display={`${blur.strength.toString()}%`}
             onChange={(strength) => { set({ strength }); }}
           />
-          <Button onClick={() => { set({ startMs: 0, endMs: project.durationMs }); }}>Whole recording</Button>
+          <Button onClick={() => { set({ startMs: 0, endMs: project.durationMs }); }}>{t("Whole recording")}</Button>
           <Button icon="trash" onClick={() => { onRemove(blur.id); }}>
-            Delete blur
+            {t("Delete blur")}
           </Button>
         </div>
       </Panel>
     );
   }
   return (
-    <Panel title="Blur" className="h-full" action={<span className="text-xs text-fg-subtle tabular">{blurs.length}</span>}>
+    <Panel title={t("Blur")} className="h-full" action={<span className="text-xs text-fg-subtle tabular">{blurs.length}</span>}>
       <div className="flex flex-col gap-2.5">
         <Button variant="primary" icon="blur" onClick={onAdd}>
-          Blur an area
+          {t("Blur an area")}
         </Button>
-        <p className="text-xs text-fg-subtle">Hides a password, an address or a face for as long as you want.</p>
+        <p className="text-xs text-fg-subtle">{t("Hides a password, an address or a face for as long as you want.")}</p>
       </div>
       <ol className="-mx-2 mt-5 flex flex-col gap-0.5">
         {blurs.map((b) => (

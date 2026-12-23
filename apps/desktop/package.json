@@ -1,7 +1,7 @@
 {
   "name": "better-record-desktop",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "packageManager": "pnpm@10.33.2",
   "engines": {
@@ -14,7 +14,8 @@
     "lint": "eslint --max-warnings 0 .",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "package": "node ../../tools/licenses/generate.mjs ../../target/licenses/THIRD-PARTY-LICENSES.txt && tauri build --config src-tauri/tauri.installer.conf.json"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.1",

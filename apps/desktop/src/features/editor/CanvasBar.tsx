@@ -1,10 +1,11 @@
 import type { Appearance } from "../../ipc";
 import { cn, Icon, type IconName } from "../../ui";
+import { t } from "../../i18n";
 
 type Aspect = Appearance["aspect"];
 
 const shapes: readonly { value: Aspect; label: string; icon: IconName }[] = [
-  { value: "source", label: "Auto", icon: "auto" },
+  { value: "source", label: t("Auto"), icon: "auto" },
   { value: "landscape", label: "16:9", icon: "wide" },
   { value: "square", label: "1:1", icon: "square" },
   { value: "portrait", label: "9:16", icon: "tall" },
@@ -23,7 +24,7 @@ export function CanvasBar({ aspect, cover, onChange, enabled }: Props) {
     );
   return (
     <div className="flex h-11 shrink-0 items-center justify-center gap-1">
-    <div role="radiogroup" aria-label="Canvas shape" className="flex gap-1">
+    <div role="radiogroup" aria-label={t("Canvas shape")} className="flex gap-1">
       {shapes.map((o) => (
         <button
           key={o.value}
@@ -48,7 +49,7 @@ export function CanvasBar({ aspect, cover, onChange, enabled }: Props) {
           <button
             type="button"
             aria-pressed={cover}
-            title="Fill the frame and follow the cursor, instead of showing the whole recording"
+            title={t("Fill the frame and follow the cursor, instead of showing the whole recording")}
             disabled={!enabled}
             onClick={() => {
               onChange({ aspect, cover: !cover });
@@ -56,7 +57,7 @@ export function CanvasBar({ aspect, cover, onChange, enabled }: Props) {
             className={button(cover)}
           >
             <Icon name="maximize" size={18} />
-            Fill
+            {t("Fill")}
           </button>
         </>
       )}

@@ -15,6 +15,7 @@ import { Titlebar } from "./features/shell/Titlebar";
 import { TopNav, type Page } from "./features/shell/TopNav";
 import { useSources } from "./features/sources/useSources";
 import { call, commands, describe, type RecordingFinished } from "./ipc";
+import { t, translated } from "./i18n";
 import { appear, Callout, Logo } from "./ui";
 
 type View = Page | "editor";
@@ -46,25 +47,32 @@ export function App() {
   );
 
   const { refresh } = library;
+  const { openEditor } = settings;
   const onFinished = useCallback(
     (f: RecordingFinished) => {
       refresh();
       // What reached the disk is kept even when the recording failed.
-      if (f.durationMs > 0 || f.error === null) openPath(f.bundle);
-      if (f.droppedFrames > 0) setNotice(`${f.droppedFrames} frames were dropped during the recording.`);
+      if (openEditor && (f.durationMs > 0 || f.error === null)) openPath(f.bundle);
+      if (f.error) setNotice(t("The recording ended early: {reason}", { reason: translated(f.error.message) }));
+      else if (f.droppedFrames > 0) setNotice(t("{n} frames were dropped during the recording.", { n: f.droppedFrames }));
     },
-    [refresh, openPath],
+    [refresh, openPath, openEditor],
   );
-  const recorder = useRecorder(onFinished, settings.countdown);
+  const recorder = useRecorder(onFinished, {
+    countdown: Number(settings.countdown),
+    frameRate: settings.recordingRate,
+    minimize: settings.minimize,
+    automaticZooms: settings.automaticZooms,
+  });
   const exporting = useExport((f) => {
     // In the editor, the export panel says it.
     if (view === "editor") return;
-    if (f.error) setNotice(`The export failed: ${f.error.message}`);
-    else if (!f.cancelled) setNotice(`Exported to ${f.path}`);
+    if (f.error) setNotice(t("The export failed: {reason}", { reason: translated(f.error.message) }));
+    else if (!f.cancelled) setNotice(t("Exported to {path}", { path: f.path }));
   });
 
   const pickOther = () => {
-    call(commands.pickProject())
+    call(commands.pickProject(t("Open a recording")))
       .then((path) => {
         if (path !== null) openPath(path);
       })
@@ -95,6 +103,7 @@ export function App() {
           title={project.project?.title ?? titleOf(project.path)}
           player={player}
           exporting={exporting}
+          exportOptions={{ resolution: settings.exportResolution, frameRate: settings.exportRate }}
           notices={[
             { error: project.error, onDismiss: project.clearError },
             { error: player.fault, onDismiss: () => undefined },
@@ -138,7 +147,9 @@ export function App() {
       />
     ),
     record: <NewRecordingView sources={sources} recorder={recorder} />,
-    settings: <SettingsView settings={settings} folder={folder} onRevealFolder={revealFolder} />,
+    settings: (
+      <SettingsView settings={settings} folder={folder} onRevealFolder={revealFolder} onFolderChanged={refresh} />
+    ),
   };
 
   return (

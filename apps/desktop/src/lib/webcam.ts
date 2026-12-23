@@ -1,5 +1,6 @@
 import type { WebcamBlock } from "../ipc";
 import { addSpan, moveSpan, resizeSpan } from "./spans";
+import { t } from "../i18n";
 
 const SHORTEST_MS = 700;
 const NEW_MS = 3000;
@@ -7,9 +8,9 @@ const NEW_MS = 3000;
 export type WebcamPlace = WebcamBlock["layout"];
 
 export const places = {
-  full: { label: "Full screen", icon: "person" },
-  split: { label: "Side by side", icon: "split" },
-  hidden: { label: "Hidden", icon: "hidden" },
+  full: { label: t("Full screen"), icon: "person" },
+  split: { label: t("Side by side"), icon: "split" },
+  hidden: { label: t("Hidden"), icon: "hidden" },
 } as const satisfies Record<WebcamPlace, { label: string; icon: string }>;
 
 export const moveLayout = (layouts: readonly WebcamBlock[], id: string, startMs: number, durationMs: number) =>

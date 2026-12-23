@@ -15,6 +15,7 @@ import {
   type ZoomBlock,
 } from "../../ipc";
 import { emptyHistory, record, redo, undo, type History } from "../../lib/history";
+import { t, translated } from "../../i18n";
 
 /** What the editor changes, and undo brings back. */
 type Edit = Pick<ProjectInfo, "appearance" | "zooms" | "clips" | "sound" | "blurs" | "webcam">;
@@ -192,7 +193,7 @@ export function useProject(): ProjectState {
   }, [send, show]);
   useEffect(() => send, [send]);
   useEvent(events.saveFailed, (f) => {
-    setError(`The changes could not be saved: ${f.error.message}`);
+    setError(t("The changes could not be saved: {reason}", { reason: translated(f.error.message) }));
   });
 
   const close = useCallback(() => {

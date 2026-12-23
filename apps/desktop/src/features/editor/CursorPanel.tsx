@@ -1,5 +1,6 @@
 import type { Appearance, SceneAssets } from "../../ipc";
 import { Button, cn, Icon, Panel, SegmentedControl, Slider, Toggle } from "../../ui";
+import { t } from "../../i18n";
 
 type Props = {
   appearance: Appearance;
@@ -19,12 +20,12 @@ const defaults = {
 } as const;
 
 const clickEffects = [
-  { value: "press", label: "Simple" },
-  { value: "tilt", label: "3D tilt" },
-  { value: "ring", label: "Ring" },
-  { value: "ripple", label: "Ripple" },
-  { value: "pulse", label: "Pulse" },
-  { value: "none", label: "Off" },
+  { value: "press", label: t("Simple") },
+  { value: "tilt", label: t("3D tilt") },
+  { value: "ring", label: t("Ring") },
+  { value: "ripple", label: t("Ripple") },
+  { value: "pulse", label: t("Pulse") },
+  { value: "none", label: t("Off") },
 ] as const;
 
 /** How the recorded pointer is drawn: its movement and its style. */
@@ -35,7 +36,7 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
   };
   return (
     <Panel
-      title="Cursor"
+      title={t("Cursor")}
       className="h-full"
       action={
         <Button
@@ -54,13 +55,13 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
             onChange({ ...appearance, ...defaults });
           }}
         >
-          Reset
+          {t("Reset")}
         </Button>
       }
     >
       <div className="flex flex-col gap-6">
         <Slider
-          label="Size"
+          label={t("Size")}
           value={cursorSize}
           min={50}
           max={400}
@@ -71,39 +72,39 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
           }}
         />
         <Slider
-          label="Smoothing"
+          label={t("Smoothing")}
           value={cursorSmoothing}
           max={100}
           step={5}
-          display={cursorSmoothing === 0 ? "Off" : `${cursorSmoothing.toString()}%`}
+          display={cursorSmoothing === 0 ? t("Off") : `${cursorSmoothing.toString()}%`}
           onChange={(smoothing) => {
             onChange({ ...appearance, cursorSmoothing: smoothing });
           }}
         />
         <Slider
-          label="Motion blur"
+          label={t("Motion blur")}
           value={cursorMotionBlur}
           max={100}
           step={5}
-          display={cursorMotionBlur === 0 ? "Off" : `${cursorMotionBlur.toString()}%`}
+          display={cursorMotionBlur === 0 ? t("Off") : `${cursorMotionBlur.toString()}%`}
           onChange={(blur) => {
             onChange({ ...appearance, cursorMotionBlur: blur });
           }}
         />
         <Slider
-          label="Lean on big moves"
+          label={t("Lean on big moves")}
           value={cursorLean}
           max={100}
           step={5}
-          display={cursorLean === 0 ? "Off" : `${cursorLean.toString()}%`}
+          display={cursorLean === 0 ? t("Off") : `${cursorLean.toString()}%`}
           onChange={(lean) => {
             onChange({ ...appearance, cursorLean: lean });
           }}
         />
-        <section aria-label="Click animation" className="flex flex-col gap-3">
-          <h3 className="text-xs font-medium text-fg">Click animation</h3>
+        <section aria-label={t("Click animation")} className="flex flex-col gap-3">
+          <h3 className="text-xs font-medium text-fg">{t("Click animation")}</h3>
           <SegmentedControl
-            label="Click animation"
+            label={t("Click animation")}
             columns={3}
             options={clickEffects}
             value={clickEffect}
@@ -113,16 +114,16 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
           />
         </section>
         <div className="flex items-center justify-between text-xs font-medium text-fg">
-          Hide when not used
+          {t("Hide when not used")}
           <Toggle
-            label="Hide when not used"
+            label={t("Hide when not used")}
             checked={cursorAutoHide}
             onChange={(hide) => {
               onChange({ ...appearance, cursorAutoHide: hide });
             }}
           />
         </div>
-        <div role="radiogroup" aria-label="Cursor style" className="grid grid-cols-2 gap-2.5">
+        <div role="radiogroup" aria-label={t("Cursor style")} className="grid grid-cols-2 gap-2.5">
           {cursors.map((c) => (
             <Tile
               key={c.pack}
@@ -137,7 +138,7 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
             </Tile>
           ))}
           <Tile
-            label="As recorded"
+            label={t("As recorded")}
             selected={cursorPack === "system"}
             onSelect={() => {
               choose("system");

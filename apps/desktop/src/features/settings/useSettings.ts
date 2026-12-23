@@ -1,27 +1,74 @@
 import { useCallback, useState } from "react";
 
-const ANIMATIONS = "animations";
-const COUNTDOWN = "countdown";
+import type { ExportFrameRate, ExportResolution } from "../../ipc";
 
-export type Settings = {
+export type Values = {
   animations: boolean;
-  setAnimations: (on: boolean) => void;
-  /** Count down before a recording starts. */
-  countdown: boolean;
-  setCountdown: (on: boolean) => void;
+  /** Seconds counted down before a recording starts. */
+  countdown: "0" | "3" | "5" | "10";
+  /** Images recorded per second. */
+  recordingRate: ExportFrameRate;
+  /** The app leaves the screen while it records. */
+  minimize: boolean;
+  automaticZooms: boolean;
+  /** Open the editor when a recording ends. */
+  openEditor: boolean;
+  exportResolution: ExportResolution;
+  exportRate: ExportFrameRate;
 };
+
+const defaults: Values = {
+  animations: true,
+  countdown: "3",
+  recordingRate: "fps60",
+  minimize: false,
+  automaticZooms: true,
+  openEditor: true,
+  exportResolution: "hd",
+  exportRate: "fps60",
+};
+
+/** What each setting may be; anything else saved is ignored. */
+const allowed: { readonly [K in keyof Values]: readonly Values[K][] } = {
+  animations: [true, false],
+  countdown: ["0", "3", "5", "10"],
+  recordingRate: ["fps30", "fps60"],
+  minimize: [true, false],
+  automaticZooms: [true, false],
+  openEditor: [true, false],
+  exportResolution: ["hd", "uhd"],
+  exportRate: ["fps30", "fps60"],
+};
+
+const text = (value: string | boolean) => (value === true ? "on" : value === false ? "off" : value);
+
+function read<K extends keyof Values>(key: K, saved: string | null): Values[K] {
+  // The countdown used to be on or off.
+  const value = key === "countdown" && saved === "off" ? "0" : saved;
+  return allowed[key].find((v) => text(v) === value) ?? defaults[key];
+}
+
+export function readSettings(get: (key: string) => string | null): Values {
+  return {
+    animations: read("animations", get("animations")),
+    countdown: read("countdown", get("countdown")),
+    recordingRate: read("recordingRate", get("recordingRate")),
+    minimize: read("minimize", get("minimize")),
+    automaticZooms: read("automaticZooms", get("automaticZooms")),
+    openEditor: read("openEditor", get("openEditor")),
+    exportResolution: read("exportResolution", get("exportResolution")),
+    exportRate: read("exportRate", get("exportRate")),
+  };
+}
+
+export type Settings = Values & { set: <K extends keyof Values>(key: K, value: Values[K]) => void };
 
 /** Preferences of this computer, kept by the web view. */
 export function useSettings(): Settings {
-  const [animations, set] = useState(() => localStorage.getItem(ANIMATIONS) !== "off");
-  const setAnimations = useCallback((on: boolean) => {
-    localStorage.setItem(ANIMATIONS, on ? "on" : "off");
-    set(on);
+  const [values, setValues] = useState(() => readSettings((key) => localStorage.getItem(key)));
+  const set = useCallback(<K extends keyof Values>(key: K, value: Values[K]) => {
+    localStorage.setItem(key, text(value));
+    setValues((v) => ({ ...v, [key]: value }));
   }, []);
-  const [countdown, setCount] = useState(() => localStorage.getItem(COUNTDOWN) !== "off");
-  const setCountdown = useCallback((on: boolean) => {
-    localStorage.setItem(COUNTDOWN, on ? "on" : "off");
-    setCount(on);
-  }, []);
-  return { animations, setAnimations, countdown, setCountdown };
+  return { ...values, set };
 }

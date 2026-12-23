@@ -6,6 +6,7 @@ import { formatDate, formatDuration } from "../../lib/time";
 import { appear, Badge, cn, ConfirmDialog, Icon, Menu, Spinner, spring } from "../../ui";
 import { useBackgroundCss } from "../editor/useBackgroundCss";
 import { useThumbnail } from "./useThumbnail";
+import { t } from "../../i18n";
 
 type Props = {
   project: ProjectSummary;
@@ -22,8 +23,8 @@ type Props = {
 
 const statusLabel = {
   complete: null,
-  recovered: "Recovered",
-  interrupted: "Interrupted",
+  recovered: t("Recovered"),
+  interrupted: t("Interrupted"),
   recording: null,
 } as const;
 
@@ -69,18 +70,18 @@ export function ProjectCard({ project, index = 0, onOpen, selected = null, onTog
           selected === false && "opacity-60 hover:opacity-100",
         )}
         aria-pressed={selected ?? undefined}
-        aria-label={live ? `${project.title}, recording` : `${selecting ? "Select" : "Open"} ${project.title}`}
+        aria-label={live ? t("{title}, recording", { title: project.title }) : t(selecting ? "Select {title}" : "Open {title}", { title: project.title })}
       >
         {live ? (
           <span className="flex size-full items-center justify-center gap-2 text-xs text-fg-muted">
             <span className="size-2 animate-pulse rounded-full bg-record" aria-hidden="true" />
-            Recording
+            {t("Recording")}
           </span>
         ) : thumbnail.url ? (
           <Framed project={project} url={thumbnail.url} />
         ) : (
           <span className="flex size-full items-center justify-center text-fg-faint">
-            {thumbnail.failed ? <span className="text-2xs">No preview</span> : <Spinner size={14} />}
+            {thumbnail.failed ? <span className="text-2xs">{t("No preview")}</span> : <Spinner size={14} />}
           </span>
         )}
         {!live && selecting && (
@@ -106,7 +107,7 @@ export function ProjectCard({ project, index = 0, onOpen, selected = null, onTog
           {renaming ? (
             <input
               autoFocus
-              aria-label="Name"
+              aria-label={t("Name")}
               defaultValue={project.title}
               maxLength={120}
               onFocus={(e) => {
@@ -126,18 +127,18 @@ export function ProjectCard({ project, index = 0, onOpen, selected = null, onTog
               <span className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{project.title}</span>
               {!live && !selecting && (
                 <Menu
-                  label={`Options for ${project.title}`}
+                  label={t("Options for {title}", { title: project.title })}
                   className="-mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-full text-fg-subtle transition-all duration-300 hover:rotate-45 hover:bg-fg/10 hover:text-fg"
                   items={[
                     {
-                      label: "Rename",
+                      label: t("Rename"),
                       icon: "rename",
                       onSelect: () => {
                         setRenaming(true);
                       },
                     },
                     {
-                      label: "Show in folder",
+                      label: t("Show in folder"),
                       icon: "folder",
                       onSelect: () => {
                         call(commands.revealInFolder(project.path)).catch((e: unknown) => {
@@ -146,7 +147,7 @@ export function ProjectCard({ project, index = 0, onOpen, selected = null, onTog
                       },
                     },
                     {
-                      label: "Delete",
+                      label: t("Delete"),
                       icon: "trash",
                       danger: true,
                       onSelect: () => {
@@ -169,9 +170,9 @@ export function ProjectCard({ project, index = 0, onOpen, selected = null, onTog
 
       <ConfirmDialog
         open={deleting}
-        title="Delete this recording?"
-        detail={`"${project.title}" will be moved to the Recycle Bin.`}
-        confirm="Delete"
+        title={t("Delete this recording?")}
+        detail={t('"{title}" will be moved to the Recycle Bin.', { title: project.title })}
+        confirm={t("Delete")}
         onCancel={() => {
           setDeleting(false);
         }}

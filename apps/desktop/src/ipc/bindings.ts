@@ -17,7 +17,7 @@ export const commands = {
 	 * Starts recording `source` into a new bundle in the user's Videos folder,
 	 * after a countdown if asked. `None` when that was cancelled.
 	 */
-	startRecording: (source: SourceRef, sound: SoundSources, webcam: string | null, countdown: boolean, options?: InvokeOptions) => typedError<RecordingStarted | null, AppError>(__TAURI_INVOKE("start_recording", { source, sound, webcam, countdown }, options)),
+	startRecording: (source: SourceRef, sound: SoundSources, webcam: string | null, options: RecordingOptions, _options?: InvokeOptions) => typedError<RecordingStarted | null, AppError>(__TAURI_INVOKE("start_recording", { source, sound, webcam, options }, _options)),
 	cancelCountdown: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_countdown", undefined, options),
 	/** Stops the recording. `RecordingFinished` is also emitted. */
 	stopRecording: (options?: InvokeOptions) => typedError<RecordingFinished_Serialize, AppError>(__TAURI_INVOKE("stop_recording", undefined, options)),
@@ -32,8 +32,18 @@ export const commands = {
 	deleteProject: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("delete_project", { path }, options)),
 	/** Shows the bundle in File Explorer. */
 	revealInFolder: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_in_folder", { path }, options)),
+	/** Shows where the app writes what it does, to send with a problem. */
+	revealLogs: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_logs", undefined, options)),
+	/**
+	 * Asks where the next recordings go, and shows the library of that folder.
+	 * `false` when cancelled.
+	 */
+	chooseRecordingsFolder: (title: string, options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("choose_recordings_folder", { title }, options)),
+	/** Whether the page is drawn by the GPU (from the next start of the app). */
+	smoothAnimations: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("smooth_animations", undefined, options),
+	setSmoothAnimations: (on: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_smooth_animations", { on }, options)),
 	/** Asks for a `.brec` bundle (a folder). `None` when cancelled. */
-	pickProject: (options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("pick_project", undefined, options)),
+	pickProject: (title: string, options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("pick_project", { title }, options)),
 	/**
 	 * Opens a bundle in the preview, repairing it first if a crash left it
 	 * recording.
@@ -65,7 +75,7 @@ export const commands = {
 	 * Asks for a picture and copies it into the open project, to be used as a
 	 * background. Its path in the project; `None` when cancelled.
 	 */
-	pickBackground: (options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("pick_background", undefined, options)),
+	pickBackground: (title: string, pictures: string, options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("pick_background", { title, pictures }, options)),
 	/** A small copy of a picture of a project, as a `data:` URL. */
 	backgroundSample: (project: string, path: string, options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("background_sample", { project, path }, options)),
 	/** Makes zooms from the clicks again, keeping the user's own. */
@@ -78,7 +88,7 @@ export const commands = {
 	 * Asks where to save, then exports the open project as it is now. `false`
 	 * when the dialog was cancelled. Progress and the end come as events.
 	 */
-	startExport: (options: ExportOptions, _options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("start_export", { options }, _options)),
+	startExport: (title: string, options: ExportOptions, _options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("start_export", { title, options }, _options)),
 	cancelExport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_export", undefined, options),
 	playerPlay: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_play", undefined, options),
 	playerPause: (options?: InvokeOptions) => __TAURI_INVOKE<void>("player_pause", undefined, options),
@@ -416,8 +426,9 @@ export type RecordingFinished_Deserialize = {
 	/**  Frames dropped anywhere in the pipeline (capture or encoder). */
 	droppedFrames: number,
 	/**
-	 *  Set when the recording ended on an error; the bundle then holds what
-	 *  reached the disk, marked recovered.
+	 *  Set when the recording ended on an error. With a duration, it is
+	 *  complete up to there; else the bundle holds what reached the disk,
+	 *  marked recovered.
 	 */
 	error?: AppError | null,
 };
@@ -432,10 +443,22 @@ export type RecordingFinished_Serialize = {
 	/**  Frames dropped anywhere in the pipeline (capture or encoder). */
 	droppedFrames: number,
 	/**
-	 *  Set when the recording ended on an error; the bundle then holds what
-	 *  reached the disk, marked recovered.
+	 *  Set when the recording ended on an error. With a duration, it is
+	 *  complete up to there; else the bundle holds what reached the disk,
+	 *  marked recovered.
 	 */
 	error: AppError | null,
+};
+
+/**  How a recording is made. */
+export type RecordingOptions = {
+	/**  Seconds counted down before it starts; 0 for none. */
+	countdown: number,
+	frameRate: ExportFrameRate,
+	/**  The app leaves the screen meanwhile. */
+	minimize: boolean,
+	/**  Zooms on the clicks and the typing are added when it ends. */
+	automaticZooms: boolean,
 };
 
 /**  Sent about four times a second while recording. */

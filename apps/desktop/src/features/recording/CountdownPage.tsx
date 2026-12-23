@@ -1,14 +1,13 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-
-const SECONDS = 3;
+import { t } from "../../i18n";
 
 /**
  * The page of the small window over what is about to be recorded. `endsAt` is
- * when the recording starts, in milliseconds since 1970.
+ * when the recording starts, in milliseconds since 1970, after `seconds`.
  */
-export function CountdownPage({ endsAt }: { endsAt: number }) {
-  const left = () => Math.min(Math.max(Math.ceil((endsAt - Date.now()) / 1000), 1), SECONDS);
+export function CountdownPage({ endsAt, seconds }: { endsAt: number; seconds: number }) {
+  const left = () => Math.min(Math.max(Math.ceil((endsAt - Date.now()) / 1000), 1), seconds);
   const [count, setCount] = useState(left);
   useEffect(() => {
     const timer = setInterval(() => {
@@ -19,7 +18,7 @@ export function CountdownPage({ endsAt }: { endsAt: number }) {
     };
   });
   return (
-    <div className="flex h-full items-center justify-center" role="timer" aria-label="The recording is about to start">
+    <div className="flex h-full items-center justify-center" role="timer" aria-label={t("The recording is about to start")}>
       <div className="relative flex size-[80vmin] items-center justify-center rounded-full bg-bg/85">
         <AnimatePresence initial={false}>
           <motion.span

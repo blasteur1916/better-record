@@ -6,6 +6,7 @@ import { formatTime } from "../../lib/time";
 import { stillStyle } from "./still";
 import { changeZoom, formatScale, SCALE } from "../../lib/zooms";
 import { Button, cn, Icon, Panel, SegmentedControl, Slider, Toggle } from "../../ui";
+import { t } from "../../i18n";
 
 type Props = {
   project: ProjectInfo;
@@ -21,18 +22,18 @@ type Props = {
 };
 
 const focuses = [
-  { value: "cursor", label: "Cursor" },
-  { value: "point", label: "Fixed point" },
+  { value: "cursor", label: t("Cursor") },
+  { value: "point", label: t("Fixed point") },
 ] as const;
 
 const styles = [
-  { value: "camera", label: "Camera", icon: "zoomIn" },
-  { value: "lens", label: "Circle", icon: "lens" },
+  { value: "camera", label: t("Camera"), icon: "zoomIn" },
+  { value: "lens", label: t("Circle"), icon: "lens" },
 ] as const;
 
 const follows = [
-  { value: "natural", label: "Natural" },
-  { value: "centered", label: "Centered" },
+  { value: "natural", label: t("Natural") },
+  { value: "centered", label: t("Centered") },
 ] as const;
 
 /** The zooms of the recording, or the settings of the selected one. */
@@ -46,23 +47,23 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
     };
     return (
       <Panel
-        title="Zoom"
+        title={t("Zoom")}
         className="h-full"
         action={
           <Button variant="ghost" size="sm" onClick={() => { onSelect(null); }}>
-            Done
+            {t("Done")}
           </Button>
         }
       >
         <div className="flex flex-col gap-6">
-          <section aria-label="Zoom style" className="flex flex-col gap-3">
-            <SegmentedControl label="Zoom style" options={styles} value={zoom.style} onChange={(style) => { set({ style }); }} />
+          <section aria-label={t("Zoom style")} className="flex flex-col gap-3">
+            <SegmentedControl label={t("Zoom style")} options={styles} value={zoom.style} onChange={(style) => { set({ style }); }} />
             <p className="text-xs text-fg-subtle">
-              {zoom.style === "lens" ? "A round magnifying glass over the video." : "The whole picture comes closer."}
+              {zoom.style === "lens" ? t("A round magnifying glass over the video.") : t("The whole picture comes closer.")}
             </p>
           </section>
           <Slider
-            label="Strength"
+            label={t("Strength")}
             value={zoom.scale}
             min={SCALE.min}
             max={SCALE.max}
@@ -70,10 +71,10 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
             display={formatScale(zoom.scale)}
             onChange={(scale) => { set({ scale }); }}
           />
-          <section aria-label="Follow" className="flex flex-col gap-3">
-            <h3 className="text-xs font-medium text-fg">Follow</h3>
+          <section aria-label={t("Follow")} className="flex flex-col gap-3">
+            <h3 className="text-xs font-medium text-fg">{t("Follow")}</h3>
             <SegmentedControl
-              label="Follow"
+              label={t("Follow")}
               options={focuses}
               value={focus.kind}
               onChange={(kind) => {
@@ -92,59 +93,59 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
             )}
           </section>
           <Button icon="trash" onClick={() => { onRemove(zoom.id); }}>
-            Delete zoom
+            {t("Delete zoom")}
           </Button>
         </div>
       </Panel>
     );
   }
   const { appearance } = project;
-  const strength = (value: number) => (value === 0 ? "Off" : `${value.toString()}%`);
+  const strength = (value: number) => (value === 0 ? t("Off") : `${value.toString()}%`);
   return (
     <Panel
-      title="Zoom"
+      title={t("Zoom")}
       className="h-full"
       action={<span className="text-xs text-fg-subtle tabular">{project.zooms.length}</span>}
     >
       <div className="flex flex-col gap-2.5">
         <Button variant="primary" icon="zoomIn" disabled={onAdd === null} onClick={() => onAdd?.()}>
-          Add at playhead
+          {t("Add at playhead")}
         </Button>
         <Button icon="sparkle" disabled={!suggestable} onClick={onSuggest}>
-          Zoom automatically
+          {t("Zoom automatically")}
         </Button>
         <p className="text-xs text-fg-subtle">
-          {suggestable ? "Zooms on your clicks and on the text you type." : "There are no clicks or typing in this recording."}
+          {suggestable ? t("Zooms on your clicks and on the text you type.") : t("There are no clicks or typing in this recording.")}
         </p>
       </div>
-      <section aria-label="Camera movement" className="mt-6 flex flex-col gap-6">
+      <section aria-label={t("Camera movement")} className="mt-6 flex flex-col gap-6">
         <div className="flex flex-col gap-3">
-          <h3 className="text-xs font-medium text-fg">Cursor in the frame</h3>
+          <h3 className="text-xs font-medium text-fg">{t("Cursor in the frame")}</h3>
           <SegmentedControl
-            label="Cursor in the frame"
+            label={t("Cursor in the frame")}
             options={follows}
             value={appearance.follow}
             onChange={(follow) => { onAppearance({ ...appearance, follow }); }}
           />
           <p className="text-xs text-fg-subtle">
             {appearance.follow === "centered"
-              ? "Always in the middle, even near the edges."
-              : "Ignores small moves and stops at the edges."}
+              ? t("Always in the middle, even near the edges.")
+              : t("Ignores small moves and stops at the edges.")}
           </p>
         </div>
         <div className="flex items-center justify-between gap-4">
           <span className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-fg">Closer when typing</span>
-            <span className="text-xs text-fg-subtle">Zooms further in on text and follows it.</span>
+            <span className="text-xs font-medium text-fg">{t("Closer when typing")}</span>
+            <span className="text-xs text-fg-subtle">{t("Zooms further in on text and follows it.")}</span>
           </span>
           <Toggle
-            label="Closer when typing"
+            label={t("Closer when typing")}
             checked={appearance.closeText}
             onChange={(closeText) => { onAppearance({ ...appearance, closeText }); }}
           />
         </div>
         <Slider
-          label="3D tilt"
+          label={t("3D tilt")}
           value={appearance.tilt}
           max={100}
           step={5}
@@ -152,7 +153,7 @@ export function ZoomPanel({ project, strip, selected, onSelect, onChange, onAdd,
           onChange={(tilt) => { onAppearance({ ...appearance, tilt }); }}
         />
         <Slider
-          label="Motion blur"
+          label={t("Motion blur")}
           value={appearance.motionBlur}
           max={100}
           step={5}
