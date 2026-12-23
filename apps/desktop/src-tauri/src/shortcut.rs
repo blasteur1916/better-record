@@ -60,6 +60,8 @@ pub fn choose(app: &AppHandle, keys: Option<String>) -> Result<(), AppError> {
 
 /// Stops listening, while other keys are being chosen.
 pub fn ignore(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    app.state::<desktop::Shared>().forget();
     if let Err(e) = app.global_shortcut().unregister_all() {
         tracing::warn!("releasing the recording shortcut: {e}");
     }
@@ -78,6 +80,11 @@ fn parse(keys: &str) -> Result<Shortcut, AppError> {
 
 fn listen(app: &AppHandle, keys: &str) -> Result<(), AppError> {
     let shortcut = parse(keys)?;
+    #[cfg(target_os = "linux")]
+    if br_capture::portal::is_needed() {
+        desktop::listen(app, &shortcut);
+        return Ok(());
+    }
     app.global_shortcut()
         .on_shortcut(shortcut, |app, _, event| {
             if event.state == ShortcutState::Pressed {
@@ -150,6 +157,96 @@ fn hid(name: &str) -> Option<i32> {
     })
 }
 
+/// Under Wayland, the desktop listens to the keys and tells the app.
+#[cfg(target_os = "linux")]
+pub mod desktop {
+    use std::sync::{Mutex, PoisonError};
+
+    use br_capture::portal::DesktopShortcut;
+    use tauri::{AppHandle, Manager};
+    use tauri_plugin_global_shortcut::{Modifiers, Shortcut};
+
+    #[derive(Debug, Default)]
+    struct Kept {
+        /// Counts the choices: an answer to an older one is not kept.
+        choice: u64,
+        shortcut: Option<DesktopShortcut>,
+    }
+
+    /// The shortcut in use, if the desktop gave one.
+    #[derive(Debug, Default)]
+    pub struct Shared(Mutex<Kept>);
+
+    impl Shared {
+        fn next(&self) -> u64 {
+            let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.shortcut = None;
+            kept.choice += 1;
+            kept.choice
+        }
+
+        pub(super) fn forget(&self) {
+            self.next();
+        }
+
+        fn keep(&self, choice: u64, shortcut: DesktopShortcut) {
+            let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if kept.choice == choice {
+                kept.shortcut = Some(shortcut);
+            }
+        }
+    }
+
+    /// Asks for the keys without waiting: the desktop may ask the user.
+    pub(super) fn listen(app: &AppHandle, shortcut: &Shortcut) {
+        let choice = app.state::<Shared>().next();
+        let keys = written(shortcut);
+        let app = app.clone();
+        let asking = std::thread::Builder::new().name("ask-shortcut".into()).spawn(move || {
+            let pressed = {
+                let app = app.clone();
+                move || super::pressed(&app)
+            };
+            match DesktopShortcut::bind("Start or stop a recording", &keys, pressed) {
+                Ok(shortcut) => app.state::<Shared>().keep(choice, shortcut),
+                Err(e) => tracing::warn!("the desktop does not share {keys}: {e}"),
+            }
+        });
+        if let Err(e) = asking {
+            tracing::error!("asking for the recording shortcut: {e}");
+        }
+    }
+
+    /// As the "shortcuts" specification of freedesktop.org writes it: `CTRL+SHIFT+F9`.
+    pub(super) fn written(shortcut: &Shortcut) -> String {
+        let mut keys = Vec::new();
+        for (modifier, name) in [
+            (Modifiers::CONTROL, "CTRL"),
+            (Modifiers::ALT, "ALT"),
+            (Modifiers::SHIFT, "SHIFT"),
+            (Modifiers::SUPER, "LOGO"),
+        ] {
+            if shortcut.mods.contains(modifier) {
+                keys.push(name.to_owned());
+            }
+        }
+        let key = shortcut.key.to_string();
+        keys.push(match key.as_str() {
+            "Space" => "space".into(),
+            "PrintScreen" => "Print".into(),
+            "ScrollLock" => "Scroll_Lock".into(),
+            "PageUp" => "Page_Up".into(),
+            "PageDown" => "Page_Down".into(),
+            other => match (other.strip_prefix("Key"), other.strip_prefix("Digit")) {
+                (Some(letter), _) => letter.to_lowercase(),
+                (_, Some(digit)) => digit.to_owned(),
+                _ => other.to_owned(),
+            },
+        });
+        keys.join("+")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,6 +258,19 @@ mod tests {
         }
         for bad in ["KeyR", "Shift+KeyR", "Space", "Ctrl+", "nothing", ""] {
             parse(bad).unwrap_err();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn keys_are_written_as_the_desktop_reads_them() {
+        for (keys, wanted) in [
+            (DEFAULT, "CTRL+SHIFT+F9"),
+            ("Ctrl+Alt+KeyR", "CTRL+ALT+r"),
+            ("Super+Digit1", "LOGO+1"),
+            ("Ctrl+PageUp", "CTRL+Page_Up"),
+        ] {
+            assert_eq!(desktop::written(&parse(keys).unwrap()), wanted);
         }
     }
 

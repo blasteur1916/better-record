@@ -25,6 +25,10 @@ working as before where the session is X11.
 - Buttons and wheels are read from `/dev/input` when the user may read it (the
   `input` group), from devices that have a left button. Keyboards are never
   opened: without this right, or for the keys, nothing is recorded.
+- The shortcut that starts and stops a recording goes through the portal's
+  `GlobalShortcuts`: the desktop shows it, lets the user change the keys, and
+  tells us when they are pressed. No keyboard is read. A desktop without this
+  portal has no shortcut from other apps, and the log says so.
 
 ## Consequences
 
@@ -40,5 +44,5 @@ working as before where the session is X11.
 On GNOME's compositor (Mutter 46) without a screen, with a stand-in for its
 dialog: 1280 x 720, up to 60 pictures per second, none dropped, first picture 1 ms after
 the start; pointer followed; the app from the choice of the source to the
-editor. Not verified: a physical computer, KDE, Hyprland and Sway, the reading of
+editor. The shortcut, with a stand-in for the desktop's portal. Not verified: a physical computer, KDE, Hyprland and Sway, the reading of
 a real mouse, a window (Mutter's window streams come with a crop).

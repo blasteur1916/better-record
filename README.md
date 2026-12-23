@@ -89,7 +89,7 @@ system.
 | Encoding by the graphics card | Yes | **No**, by the processor | Yes |
 | 3-2-1 countdown | Yes | Yes | _Not tried yet_ |
 | Pause and stop bar | Yes | Yes, in the desktop's panel with a single screen | _Not tried yet_ |
-| Start and stop with a shortcut, from any app | Yes | Yes, on X11 | _Not tried yet_ |
+| Start and stop with a shortcut, from any app | Yes | _On X11; tried with a stand-in on Wayland_ | _Not tried yet_ |
 | Recording kept after a crash | Yes | Yes | Yes |
 
 **Edit**
@@ -109,7 +109,7 @@ system.
 | Shortcuts shown in the video | Yes | Yes, on X11 | Yes, with a permission |
 | Webcam that places itself | Yes | Yes | Yes |
 | Noise removal and clearer voice | Yes | Yes | Yes |
-| Subtitles in about thirty languages | Yes | Yes | _Not tried yet_ |
+| Subtitles in about thirty languages | Yes | Yes | Yes |
 
 **Export and share**
 
@@ -141,6 +141,9 @@ apps about clicks. To get the clicks, and the automatic zooms on them, let your
 user read the mouse: `sudo usermod -aG input $USER`, then log in again. This
 lets every program you run read your mouse and keyboard, so it is your choice.
 Better Record never opens the keyboard.
+
+The shortcut that starts and stops a recording is handed to your desktop, which
+may ask you to accept it. GNOME (48 and later), KDE and Hyprland can do it.
 
 The zoom on what you type needs apps to say where their text cursor is. On
 Linux, GTK apps do; browsers and Qt apps do when accessibility is on in your

@@ -119,6 +119,8 @@ pub fn run() {
             // What this run started with: a change applies to the next one.
             app.manage(webview::Gpu(preferences.get().smooth_animations));
             app.manage(preferences);
+            #[cfg(target_os = "linux")]
+            app.manage(shortcut::desktop::Shared::default());
             shortcut::start(app.handle());
             let viewport = viewport::Viewport::attach(app.handle(), &window)?;
             app.manage(viewport);

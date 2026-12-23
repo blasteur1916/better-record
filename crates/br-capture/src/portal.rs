@@ -7,6 +7,7 @@
 //! what it shows last.
 
 mod dialog;
+mod shortcut;
 mod stream;
 
 use std::sync::Arc;
@@ -19,6 +20,7 @@ use br_core::PhysicalSize;
 use br_platform::PointerFeed;
 
 pub use self::dialog::{Picked, What, is_needed, pick};
+pub use self::shortcut::DesktopShortcut;
 use crate::CaptureError;
 use crate::linux::{CHANNEL_CAPACITY, CaptureInfo, Frame, Shared, lock};
 

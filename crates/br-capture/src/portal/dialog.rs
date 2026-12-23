@@ -80,12 +80,16 @@ impl Picked {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let closed = Proxy::new(&self.connection, SERVICE, &self.path, "org.freedesktop.portal.Session")
-            .and_then(|session| session.call_method("Close", &()));
-        if let Err(e) = closed {
-            // The desktop may have closed it first.
-            tracing::debug!("closing the screen session: {e}");
-        }
+        close_session(&self.connection, &self.path);
+    }
+}
+
+pub(super) fn close_session(connection: &Connection, path: &OwnedObjectPath) {
+    let closed = Proxy::new(connection, SERVICE, path, "org.freedesktop.portal.Session")
+        .and_then(|session| session.call_method("Close", &()));
+    if let Err(e) = closed {
+        // The desktop may have closed it first.
+        tracing::debug!("closing a session of the desktop portal: {e}");
     }
 }
 
@@ -95,7 +99,7 @@ pub fn is_needed() -> bool {
         || std::env::var("XDG_SESSION_TYPE").is_ok_and(|v| v == "wayland")
 }
 
-fn failed(operation: &'static str) -> impl FnOnce(zbus::Error) -> CaptureError {
+pub(super) fn failed(operation: &'static str) -> impl FnOnce(zbus::Error) -> CaptureError {
     move |e| {
         CaptureError::Platform(PlatformError::System {
             operation,
@@ -104,8 +108,30 @@ fn failed(operation: &'static str) -> impl FnOnce(zbus::Error) -> CaptureError {
     }
 }
 
+/// One of the things that the portal does.
+pub(super) fn open(connection: &Connection, interface: &'static str) -> Result<Proxy<'static>, CaptureError> {
+    Proxy::new(connection, SERVICE, PATH, interface).map_err(failed("opening the desktop portal"))
+}
+
 fn screen_cast(connection: &Connection) -> Result<Proxy<'static>, CaptureError> {
-    Proxy::new(connection, SERVICE, PATH, SCREEN_CAST).map_err(failed("opening the desktop portal"))
+    open(connection, SCREEN_CAST)
+}
+
+/// Starts a session, which the caller has to close.
+pub(super) fn create_session(connection: &Connection, portal: &Proxy<'_>) -> Result<OwnedObjectPath, CaptureError> {
+    let session = token();
+    let created = request(connection, |handle| {
+        let options = HashMap::from([
+            ("handle_token", Value::from(handle)),
+            ("session_handle_token", Value::from(session.as_str())),
+        ]);
+        portal.call_method("CreateSession", &(options,))
+    })?;
+    created
+        .get("session_handle")
+        .and_then(|v| v.downcast_ref::<&str>().ok())
+        .and_then(|p| OwnedObjectPath::try_from(p).ok())
+        .ok_or(CaptureError::Unsupported("the desktop portal gave no session"))
 }
 
 /// Shows the dialog of the desktop, and waits for the answer.
@@ -120,19 +146,7 @@ pub fn pick(what: What) -> Result<Picked, CaptureError> {
         .find(|mode| modes & mode != 0)
         .unwrap_or(POINTER_HIDDEN);
 
-    let session = token();
-    let created = request(&connection, |handle| {
-        let options = HashMap::from([
-            ("handle_token", Value::from(handle)),
-            ("session_handle_token", Value::from(session.as_str())),
-        ]);
-        portal.call_method("CreateSession", &(options,))
-    })?;
-    let path = created
-        .get("session_handle")
-        .and_then(|v| v.downcast_ref::<&str>().ok())
-        .and_then(|p| OwnedObjectPath::try_from(p).ok())
-        .ok_or(CaptureError::Unsupported("the desktop portal gave no session"))?;
+    let path = create_session(&connection, &portal)?;
     // From here on, a failure closes the session.
     let mut session = Session {
         connection: connection.clone(),
@@ -187,7 +201,7 @@ fn token() -> String {
 
 /// Calls the portal, which answers later with a signal: the user may have to
 /// decide first.
-fn request(
+pub(super) fn request(
     connection: &Connection,
     call: impl FnOnce(&str) -> zbus::Result<zbus::Message>,
 ) -> Result<HashMap<String, OwnedValue>, CaptureError> {
@@ -212,6 +226,6 @@ fn request(
     match code {
         0 => Ok(results),
         1 => Err(CaptureError::Cancelled),
-        _ => Err(CaptureError::Unsupported("the desktop refused to share the screen")),
+        _ => Err(CaptureError::Unsupported("the desktop refused")),
     }
 }

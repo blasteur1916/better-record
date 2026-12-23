@@ -29,7 +29,7 @@ export const groups = [
       ["Encoding by the graphics card", "Encodage par la carte graphique", yes, no("By the processor", "Par le processeur"), yes],
       ["3-2-1 countdown", "Décompte 3-2-1", yes, yes, untried],
       ["Pause and stop bar", "Barre avec pause et stop", yes, but("In the desktop's panel with a single screen", "Dans la barre du bureau avec un seul écran"), untried],
-      ["Start and stop with a shortcut, from any app", "Raccourci pour lancer et arrêter, depuis toute app", yes, x11, untried],
+      ["Start and stop with a shortcut, from any app", "Raccourci pour lancer et arrêter, depuis toute app", yes, trying("On X11; tried with a stand-in on Wayland", "Sur X11 ; essayé avec un faux bureau sous Wayland"), untried],
       ["Recording kept after a crash", "Enregistrement gardé après un plantage", yes, yes, yes],
     ],
   },
@@ -49,7 +49,7 @@ export const groups = [
       ["Shortcuts shown in the video", "Raccourcis affichés dans la vidéo", yes, x11, permission],
       ["Webcam that places itself", "Webcam qui se place seule", yes, yes, yes],
       ["Noise removal and clearer voice", "Bruit de fond enlevé et voix plus claire", yes, yes, yes],
-      ["Subtitles in about thirty languages", "Sous-titres dans une trentaine de langues", yes, yes, untried],
+      ["Subtitles in about thirty languages", "Sous-titres dans une trentaine de langues", yes, yes, yes],
     ],
   },
   {

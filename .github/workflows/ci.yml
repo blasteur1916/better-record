@@ -75,6 +75,12 @@ jobs:
           sudo apt-get install --yes python3-gi gir1.2-gtk-3.0 at-spi2-core dbus &&
           dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24"
           cargo test -p br-input --test caret_x11 --locked -- --nocapture
+      # A stand-in for the desktop, which presses the shortcut itself.
+      - name: Shortcut through the desktop portal
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          BR_TEST_PORTAL: "1"
+        run: dbus-run-session -- cargo test -p br-capture --test portal_shortcut --locked
       # A virtual camera, like the one of OBS, that films colour bars.
       - name: Record a webcam
         if: matrix.os == 'ubuntu-latest'
