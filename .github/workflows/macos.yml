@@ -26,16 +26,16 @@ jobs:
   test:
     name: clippy + test (macos-latest)
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Clippy
-        run: cargo clippy --workspace --exclude br-desktop --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
-        run: cargo test --workspace --exclude br-desktop --all-targets --locked --no-fail-fast
+        run: cargo test --workspace --all-targets --locked --no-fail-fast
       # GitHub lets programs of its macOS runners record their (virtual) screen.
       - name: Record the display
         if: ${{ !cancelled() }}
@@ -52,4 +52,33 @@ jobs:
           cargo build --release -p br-cli --locked
           /usr/bin/time -l target/release/br record --duration 10 --system-audio --out "$RUNNER_TEMP/cost.brec"
       - name: Doc tests
-        run: cargo test --workspace --exclude br-desktop --doc --locked
+        run: cargo test --workspace --doc --locked
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: "25"
+      - name: Build the app
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --global pnpm@10.33.2
+          pnpm --dir apps/desktop install --frozen-lockfile
+          node tools/licenses/generate.mjs target/licenses/THIRD-PARTY-LICENSES.txt
+          pnpm --dir apps/desktop tauri build --config src-tauri/tauri.installer.conf.json --bundles app,dmg
+      # The runner's screen is virtual, with nothing on it but the app.
+      - name: Open the app
+        if: ${{ !cancelled() }}
+        run: |
+          open "target/release/bundle/macos/Better Record.app"
+          sleep 12
+          screencapture -x app.png
+          pgrep -x better-record
+          ps -o rss=,time=,comm= -p "$(pgrep -x better-record)"
+          cat "$HOME/Library/Logs/Better Record/"*.log || find "$HOME/Library" -name "better-record.log" -exec cat {} +
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: macOS app
+          retention-days: 7
+          path: |
+            app.png
+            target/release/bundle/dmg/*.dmg
