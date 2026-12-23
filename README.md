@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://better-record.blasteur1916.workers.dev"><b>Website</b></a> ·
+  <a href="https://better-record.com"><b>better-record.com</b></a> ·
   <a href="#every-feature-system-by-system">Every feature, system by system</a> ·
   <a href="#building-it">Building it</a>
 </p>
@@ -163,7 +163,7 @@ updates itself; its updates are signed with the project's own key.
 
 ## Privacy
 
-In short (the [full policy](https://better-record.blasteur1916.workers.dev/privacy/) is on the website):
+In short (the [full policy](https://better-record.com/privacy/) is on the website):
 
 - Recordings are folders on your disk (`.brec`), in your videos folder.
 - **What you type is not recorded.** Only shortcuts (Ctrl+S), special keys and
@@ -232,7 +232,7 @@ why they look the same. The reasons behind each choice are in
 | `crates/br-cli` | `br`, a headless CLI used by integration tests |
 | `apps/desktop` | Desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
 | `assets/windows` | Application manifest shared by Windows executables (DPI, long paths) |
-| `site` | The [website](https://better-record.blasteur1916.workers.dev): `node site/build.mjs`, `node site/serve.mjs` to look at it, `npx wrangler deploy` in `site` to publish |
+| `site` | The [website](https://better-record.com): `node site/build.mjs`, `node site/serve.mjs` to look at it, `npx wrangler deploy` in `site` to publish |
 | `tools/wallpapers` | Generator of the built-in wallpapers |
 | `docs/adr` | Architecture decision records |
 | `spikes` | Throwaway experiments, outside the workspace |
