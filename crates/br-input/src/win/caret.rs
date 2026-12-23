@@ -1,21 +1,10 @@
-//! Where text is being typed, so that the editor can keep it in view.
-//!
-//! A thread of its own asks the focused application for its text caret, since
-//! such a request can take long when that application is busy. It does so
-//! only after a key was pressed, at most every [`PERIOD`], and learns from the
-//! keyboard hook nothing but that fact: not which key, nor how many.
-//!
-//! What is kept is never more than the recorded picture shows: a caret
-//! outside the recorded area (or, for a recorded window, in another window)
-//! is ignored, and so are password fields that identify themselves.
+//! The text caret on Windows: the one of the system, or the one that the
+//! application publishes through its accessibility interfaces.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
 
-use br_core::{MonotonicClock, PhysicalPoint, PhysicalRect};
-use br_platform::SystemClock;
+use br_core::PhysicalPoint;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Com::{
@@ -35,43 +24,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::Interface;
 
 use crate::GeometrySource;
-use crate::raw::{RawEvent, RawKind};
+use crate::caret::{contains, follow};
+use crate::raw::RawEvent;
 
-const PERIOD: Duration = Duration::from_millis(120);
 /// A focused field without a readable caret stands for it up to this height.
 const MAX_FIELD_HEIGHT: i32 = 120;
 
-/// Runs until `stop`, sending the caret's place while keys are pressed.
-pub(crate) fn run(typed: &AtomicBool, stop: &Arc<AtomicBool>, source: Option<&GeometrySource>, out: &Sender<RawEvent>) {
+/// Runs until `stop`.
+pub(crate) fn run(typed: &AtomicBool, stop: &AtomicBool, source: Option<&GeometrySource>, out: &Sender<RawEvent>) {
     // Physical coordinates, like the hooks report.
     let _ = br_platform::ensure_dpi_awareness();
     let mut finder = CaretFinder::new();
-    let mut last = None;
-    let mut again = false;
-    while !stop.load(Ordering::Acquire) {
-        std::thread::sleep(PERIOD);
-        // Once more after the last key: the application may lag behind it.
-        let typing = typed.swap(false, Ordering::AcqRel);
-        if !typing && !std::mem::replace(&mut again, false) {
-            continue;
-        }
-        again = typing;
-        let Some(at) = finder.find(source) else { continue };
-        if last == Some(at) {
-            continue;
-        }
-        last = Some(at);
-        let event = RawEvent {
-            time: SystemClock.now(),
-            x: at.x,
-            y: at.y,
-            modifiers: 0,
-            kind: RawKind::Caret,
-        };
-        if out.send(event).is_err() {
-            return;
-        }
-    }
+    follow(typed, stop, out, || finder.find(source));
 }
 
 /// Finds the text caret of the application in use.
@@ -186,14 +150,6 @@ impl Drop for CaretFinder {
 
 fn centre(r: RECT) -> PhysicalPoint {
     PhysicalPoint::new(r.left + (r.right - r.left) / 2, r.top + (r.bottom - r.top) / 2)
-}
-
-fn contains(area: &PhysicalRect, p: PhysicalPoint) -> bool {
-    let inside = |v: i32, start: i32, size: u32| {
-        let offset = i64::from(v) - i64::from(start);
-        (0..i64::from(size)).contains(&offset)
-    };
-    inside(p.x, area.x, area.width) && inside(p.y, area.y, area.height)
 }
 
 fn is_password_edit(window: HWND) -> bool {

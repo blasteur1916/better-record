@@ -5,15 +5,15 @@ use br_capture::wgc::{AdapterSelection, D3D11Device, graphics_cards};
 pub(crate) use br_capture::wgc::{Frame, WgcCapture as Capture};
 use br_capture::{CaptureOptions, frame_interval};
 pub(crate) use br_codec::mf::MfH264Encoder as Encoder;
+use br_codec::webcam::{Device, Image};
 use br_codec::{EncoderConfig, EncoderPreference};
-use br_core::{MonoTime, MonotonicClock};
+use br_core::{MonoTime, MonotonicClock, PhysicalSize};
 pub(crate) use br_input::win::InputRecorder;
 use br_platform::{DisplayInfo, SystemClock};
 
 use super::{Prepared, sustained_fps};
 use crate::EngineError;
 use crate::session::RecordingConfig;
-pub(crate) use crate::webcam::WebcamRecorder;
 
 /// Chooses the graphics card and opens the capture and the encoder on it.
 pub(crate) fn prepare(config: &RecordingConfig, display: Option<&DisplayInfo>) -> Result<Prepared, EngineError> {
@@ -86,4 +86,22 @@ pub(crate) fn encode(encoder: &mut Encoder, frame: &Frame, pts: MonoTime) -> Res
 
 pub(crate) fn avcc(encoder: &Encoder) -> Option<Vec<u8>> {
     encoder.avcc()
+}
+
+pub(crate) fn webcam_device() -> Result<Device, EngineError> {
+    Ok(D3D11Device::create(&AdapterSelection::Default)?)
+}
+
+pub(crate) fn webcam_encoder(device: Device, config: &EncoderConfig) -> Result<Encoder, EngineError> {
+    Ok(Encoder::new(device, config, SystemClock.now())?)
+}
+
+pub(crate) fn encode_image(
+    encoder: &mut Encoder,
+    image: &Image,
+    size: PhysicalSize,
+    pts: MonoTime,
+) -> Result<(), EngineError> {
+    encoder.encode(image, size, pts)?;
+    Ok(())
 }

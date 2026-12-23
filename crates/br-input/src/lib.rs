@@ -5,6 +5,7 @@
 //! segment's `input.bin`, `cursors/` and `geometry.json` (see `br-project`).
 //! Coordinates are physical pixels of the virtual desktop.
 
+mod caret;
 mod cursors;
 #[cfg(target_os = "linux")]
 mod fed;

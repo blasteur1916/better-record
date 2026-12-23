@@ -38,16 +38,25 @@ windows = { workspace = true, features = [
 tracing-subscriber = { workspace = true }
 windows = { workspace = true, features = ["Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Threading"] }
 
+[target.'cfg(unix)'.dependencies]
+br-platform = { workspace = true }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 openh264 = { workspace = true }
 openh264-sys2 = { workspace = true }
 oxideav-aac = { workspace = true }
+v4l = { workspace = true }
+zune-jpeg = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }
+dispatch2 = { workspace = true }
+objc2 = { workspace = true }
+objc2-av-foundation = { workspace = true }
 objc2-core-foundation = { workspace = true }
 objc2-core-media = { workspace = true }
 objc2-core-video = { workspace = true }
+objc2-foundation = { workspace = true }
 objc2-video-toolbox = { workspace = true }
 oxideav-aac = { workspace = true }
 

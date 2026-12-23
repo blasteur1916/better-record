@@ -48,8 +48,8 @@ i7-12700H, release, virtual 1920 x 1080 display:
 
 ## Not done
 
-- Wayland, encoding on the graphics card (VA-API, NVENC), webcam, position of
-  the text cursor (used by the zoom on typed text).
+- Encoding on the graphics card (VA-API, NVENC): see ADR 0026. Wayland came
+  with ADR 0025, the webcam and the text cursor with ADR 0026.
 - Playback, preview and export, so the desktop app.
 
 ## Not verified

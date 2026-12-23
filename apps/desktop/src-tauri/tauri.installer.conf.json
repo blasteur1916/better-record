@@ -14,8 +14,8 @@
       "../../../target/licenses/THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt"
     },
     "linux": {
-      "deb": { "depends": ["libvulkan1"] },
-      "rpm": { "depends": ["vulkan-loader"] }
+      "deb": { "depends": ["libpipewire-0.3-0", "libvulkan1"] },
+      "rpm": { "depends": ["pipewire-libs", "vulkan-loader"] }
     },
     "macOS": { "minimumSystemVersion": "12.3", "signingIdentity": "-", "hardenedRuntime": false },
     "windows": {

@@ -16,19 +16,21 @@ use br_codec::EncoderInfo;
 #[cfg(target_os = "linux")]
 pub use self::linux::CaptureInfo;
 #[cfg(target_os = "linux")]
-pub(crate) use self::linux::{Capture, Encoder, Frame, encode};
+pub(crate) use self::linux::{Capture, Encoder, Frame, encode, encode_image};
 #[cfg(target_os = "macos")]
 pub use self::macos::CaptureInfo;
 #[cfg(target_os = "macos")]
-pub(crate) use self::macos::{Capture, Encoder, Frame, encode};
+pub(crate) use self::macos::{Capture, Encoder, Frame, encode, encode_image};
 #[cfg(unix)]
 pub use self::unix::Adapter;
 #[cfg(unix)]
-pub(crate) use self::unix::{InputRecorder, WebcamRecorder, avcc, prepare};
+pub(crate) use self::unix::{InputRecorder, avcc, prepare, webcam_device, webcam_encoder};
 #[cfg(windows)]
 pub use self::windows::{Adapter, CaptureInfo};
 #[cfg(windows)]
-pub(crate) use self::windows::{Capture, Encoder, Frame, InputRecorder, WebcamRecorder, avcc, encode, prepare};
+pub(crate) use self::windows::{
+    Capture, Encoder, Frame, InputRecorder, avcc, encode, encode_image, prepare, webcam_device, webcam_encoder,
+};
 
 /// What is ready before the clock of a recording starts.
 pub(crate) struct Prepared {

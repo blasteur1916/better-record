@@ -15,10 +15,10 @@ use br_project::tracks::CursorKind;
 use crate::GeometrySource;
 use crate::cursors::{CursorImage, CursorSource};
 #[cfg(target_os = "macos")]
-use crate::mac::run;
+use crate::mac::{caret, run};
 use crate::recorder::{Files, RING_CAPACITY, WriterThread};
 #[cfg(target_os = "linux")]
-use crate::x11::run;
+use crate::x11::{caret, run};
 use crate::{InputError, InputOptions, InputStats};
 
 #[cfg(target_os = "linux")]
@@ -45,17 +45,18 @@ impl InputRecorder {
         let stop = Arc::new(AtomicBool::new(false));
         let (ready, opened) = sync_channel(1);
         let (shapes, received) = channel();
+        let typed = Arc::new(AtomicBool::new(false));
         let thread = std::thread::Builder::new()
             .name("input-listener".into())
             .spawn({
-                let (dropped, stop) = (Arc::clone(&dropped), Arc::clone(&stop));
+                let (dropped, stop, typed) = (Arc::clone(&dropped), Arc::clone(&stop), Arc::clone(&typed));
                 let geometry = options.geometry.clone();
                 move || {
                     #[cfg(target_os = "linux")]
                     if let Some(GeometrySource::Feed(feed)) = &geometry {
                         return crate::fed::run(ring, dropped, feed, shapes, &ready, &stop);
                     }
-                    run(ring, dropped, geometry.as_ref(), shapes, &ready, &stop);
+                    run(ring, dropped, geometry.as_ref(), shapes, typed, &ready, &stop);
                 }
             })
             .map_err(|e| InputError::Thread(e.to_string()))?;
@@ -63,8 +64,20 @@ impl InputRecorder {
             .recv()
             .map_err(|_| InputError::Thread("the input thread exited during setup".into()))?
             .map_err(InputError::Hooks)?;
-        // No caret thread: this channel is closed from the start.
-        let (_, carets) = channel();
+        let (caret_tx, carets) = channel();
+        #[cfg(target_os = "linux")]
+        let follows = !matches!(options.geometry, Some(GeometrySource::Feed(_)));
+        #[cfg(target_os = "macos")]
+        let follows = true;
+        if follows {
+            // Never joined: it may be waiting for another application's
+            // answer. It holds nothing of the recording and ends at its next step.
+            let (stop, source) = (Arc::clone(&stop), options.geometry.clone());
+            std::thread::Builder::new()
+                .name("input-caret".into())
+                .spawn(move || caret::run(&typed, &stop, source.as_ref(), &caret_tx))
+                .map_err(|e| InputError::Thread(e.to_string()))?;
+        }
         let source = ReceivedCursors {
             received,
             shapes: HashMap::new(),

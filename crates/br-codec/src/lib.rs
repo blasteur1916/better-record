@@ -24,6 +24,7 @@ pub mod picture;
 pub mod reader;
 #[cfg(target_os = "macos")]
 pub mod videotoolbox;
+pub mod webcam;
 
 use std::time::Duration;
 
@@ -202,6 +203,10 @@ pub enum CodecError {
     #[cfg(target_os = "macos")]
     #[error("{operation} failed in VideoToolbox: status {status}")]
     VideoToolbox { operation: &'static str, status: i32 },
+    #[error("the webcam: {0}")]
+    Webcam(String),
+    #[error("the camera may not be used: allow Better Record in System Settings, Privacy & Security, Camera")]
+    CameraDenied,
     #[error("the encoder thread stopped: {0}")]
     WorkerStopped(String),
     #[error("the encoder did not finish draining within {0:?}")]
@@ -227,7 +232,8 @@ impl CodecError {
             Self::WorkerStopped(_) | Self::DrainTimeout(_) => ErrorCode::Internal,
             // The device is gone or was never usable.
             Self::Nvenc { status: 4 | 5, .. } => ErrorCode::DeviceLost,
-            Self::Nvenc { .. } => ErrorCode::Os,
+            Self::Nvenc { .. } | Self::Webcam(_) => ErrorCode::Os,
+            Self::CameraDenied => ErrorCode::PermissionDenied,
             #[cfg(target_os = "macos")]
             Self::VideoToolbox { .. } => ErrorCode::Os,
             #[cfg(windows)]

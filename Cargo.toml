@@ -57,6 +57,8 @@ block2 = "0.6.2"
 dispatch2 = "0.3.1"
 gtk = "0.19.0"
 objc2 = "0.6.5"
+objc2-application-services = { version = "0.3.2", default-features = false, features = ["std", "HIServices", "AXError", "AXUIElement", "AXValue", "libc"] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureSessionPreset", "AVCaptureVideoDataOutput", "AVMediaFormat", "block2", "dispatch2", "objc2-core-media", "objc2-core-video"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSCursor", "NSGraphicsContext", "NSImage", "NSImageRep", "objc2-core-foundation", "objc2-core-graphics"] }
 objc2-audio-toolbox = { version = "0.3.2", default-features = false, features = ["std", "AudioQueue", "objc2-core-audio-types", "objc2-core-foundation"] }
 objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware", "HostTime", "objc2", "objc2-core-audio-types"] }
@@ -71,6 +73,7 @@ objc2-screen-capture-kit = { version = "0.3.2", default-features = false, featur
 objc2-video-toolbox = { version = "0.3.2", default-features = false, features = ["std", "VTCompressionProperties", "VTCompressionSession", "VTDecompressionProperties", "VTDecompressionSession", "VTErrors", "VTPixelTransferProperties", "VTSession", "VTVideoEncoderList", "block2", "objc2", "objc2-core-media", "objc2-core-video"] }
 # PipeWire carries the screen of a Wayland desktop, zbus asks the desktop for it.
 pipewire = "0.10.1"
+v4l = "0.14.0"
 xcursor = "0.3.12"
 zbus = "5.19.0"
 x11rb = { version = "0.14.0", features = ["composite", "damage", "randr", "resource_manager", "screensaver", "shm", "xfixes", "xinput"] }

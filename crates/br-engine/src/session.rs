@@ -37,10 +37,11 @@ use br_project::{Bundle, BundlePath, ItemId, Project, SegmentId};
 use serde::Serialize;
 
 use crate::EngineError;
-use crate::backend::{self, Capture, Encoder, Frame, InputRecorder, Prepared, WebcamRecorder};
+use crate::backend::{self, Capture, Encoder, Frame, InputRecorder, Prepared};
 pub use crate::backend::{Adapter, CaptureInfo};
 use crate::lock::BundleLock;
 use crate::video_file::{VideoFile, Written};
+use crate::webcam::WebcamRecorder;
 
 /// How often the frame loop checks for a stop request when no frame comes.
 const POLL: Duration = Duration::from_millis(50);
@@ -62,7 +63,7 @@ pub struct RecordingConfig {
     /// display: its pictures are already there.
     pub adapter: Option<Adapter>,
     pub sound: SoundConfig,
-    /// From `br_codec::mf::webcams`.
+    /// From `crate::webcam::webcams`.
     pub webcam: Option<String>,
     /// The shortcut that stops the recording: not part of it.
     pub own_shortcut: Option<br_input::Chord>,

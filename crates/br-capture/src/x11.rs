@@ -98,7 +98,7 @@ impl X11Capture {
     }
 
     /// Captured frames, in order. The channel disconnects when the source is
-    /// lost; check [`end_reason`](Self::end_reason) then.
+    /// lost; check `end_reason` then.
     pub fn frames(&self) -> &Receiver<Frame> {
         &self.frames
     }

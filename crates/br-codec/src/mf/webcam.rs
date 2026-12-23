@@ -28,6 +28,7 @@ use windows::core::{GUID, Interface, PWSTR};
 
 use super::{pack, startup, win32};
 use crate::CodecError;
+pub use crate::webcam::{PictureSource, WebcamInfo};
 
 /// The largest picture asked for: a webcam is rarely shown larger.
 const LARGEST: PhysicalSize = PhysicalSize::new(1920, 1080);
@@ -35,34 +36,6 @@ const LARGEST: PhysicalSize = PhysicalSize::new(1920, 1080);
 const SMOOTH: u32 = 24;
 /// A device time further than this from now is not on our clock.
 const PLAUSIBLE_NS: u64 = 1_000_000_000;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WebcamInfo {
-    pub id: String,
-    pub name: String,
-}
-
-/// Pictures that come one after the other, with the time each was taken.
-pub trait PictureSource {
-    fn size(&self) -> PhysicalSize;
-    fn fps(&self) -> u32;
-    /// Waits for the next picture; `None` when this one was not usable.
-    fn next_picture(&mut self) -> Result<Option<(&ID3D11Texture2D, MonoTime)>, CodecError>;
-}
-
-impl<S: PictureSource + ?Sized> PictureSource for Box<S> {
-    fn size(&self) -> PhysicalSize {
-        (**self).size()
-    }
-
-    fn fps(&self) -> u32 {
-        (**self).fps()
-    }
-
-    fn next_picture(&mut self) -> Result<Option<(&ID3D11Texture2D, MonoTime)>, CodecError> {
-        (**self).next_picture()
-    }
-}
 
 /// The webcams plugged in and the virtual cameras. Does not turn them on.
 pub fn webcams() -> Result<Vec<WebcamInfo>, CodecError> {

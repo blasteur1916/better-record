@@ -33,7 +33,7 @@ same bundle as on Windows and Linux. macOS 13 or later.
 
 ## Not done
 
-- Webcam, position of the text cursor (used by the zoom on typed text).
+- The webcam and the text cursor came later: see ADR 0026.
 - Playback, preview and export, so the desktop app.
 - Signing and notarization, needed to distribute an app. They require a paid
   Apple developer account.

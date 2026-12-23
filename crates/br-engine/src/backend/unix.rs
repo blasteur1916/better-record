@@ -2,11 +2,11 @@
 //! needs no graphics device from us.
 
 use std::convert::Infallible;
-use std::path::PathBuf;
 
-use br_capture::{CaptureError, CaptureOptions, frame_interval};
+use br_capture::{CaptureOptions, frame_interval};
 use br_codec::EncoderConfig;
-use br_core::{MonoTime, MonotonicClock, PhysicalSize};
+use br_codec::webcam::Device;
+use br_core::MonotonicClock;
 pub(crate) use br_input::InputRecorder;
 use br_platform::{DisplayInfo, SystemClock};
 
@@ -58,32 +58,10 @@ pub(crate) fn avcc(_: &Encoder) -> Option<Vec<u8>> {
     None
 }
 
-/// The webcam is not recorded on Linux and macOS yet: there is never one of these.
-pub(crate) struct WebcamRecorder(Infallible);
-
-pub(crate) struct WebcamTrack {
-    pub(crate) size: PhysicalSize,
-    pub(crate) fps: u32,
+pub(crate) fn webcam_device() -> Result<Device, EngineError> {
+    Ok(Device)
 }
 
-impl WebcamRecorder {
-    pub(crate) fn prepare(_: &str, _: PathBuf) -> Result<(Self, WebcamTrack), EngineError> {
-        Err(CaptureError::Unsupported("webcams on this system, for now").into())
-    }
-
-    pub(crate) fn begin(&self, _: MonoTime) {
-        match self.0 {}
-    }
-
-    pub(crate) fn set_paused(&self, _: bool) {
-        match self.0 {}
-    }
-
-    pub(crate) fn is_lost(&self) -> bool {
-        match self.0 {}
-    }
-
-    pub(crate) fn stop(self) -> Result<(), EngineError> {
-        match self.0 {}
-    }
+pub(crate) fn webcam_encoder(_: Device, config: &EncoderConfig) -> Result<Encoder, EngineError> {
+    Ok(Encoder::new(config, SystemClock.now())?)
 }

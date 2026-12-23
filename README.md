@@ -53,8 +53,8 @@ The app speaks English, French, Spanish, German, Portuguese and Italian.
 |---|---|---|---|
 | Recording the screen and sound | Yes | Yes (Wayland and X11) | Yes |
 | Editing and exporting | Yes | Yes | Being finished |
-| Webcam | Yes | Not yet | Not yet |
-| Zoom on what you type | Yes | Not yet | Not yet |
+| Webcam | Yes | Yes | Yes |
+| Zoom on what you type | Yes | On X11 | With a permission |
 
 The Linux version has only run on virtual desktops (X11, and GNOME under
 Wayland) so far. On macOS, recording is tested with the command line, `br`, and
@@ -65,6 +65,13 @@ apps about clicks. To get the clicks, and the automatic zooms on them, let your
 user read the mouse: `sudo usermod -aG input $USER`, then log in again. This
 lets every program you run read your mouse and keyboard, so it is your choice.
 Better Record never opens the keyboard.
+
+The zoom on what you type needs apps to say where their text cursor is. On
+Linux, GTK apps do; browsers and Qt apps do when accessibility is on in your
+desktop's settings. On macOS, allow Better Record in System Settings > Privacy
+& Security > Accessibility.
+
+The webcam on Linux and macOS has not been tried with a real camera yet.
 
 Recording has not been tried on a computer with an AMD
 card yet: [tell us](https://github.com/blasteur1916/better-record/issues) how

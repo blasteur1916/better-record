@@ -5,8 +5,9 @@
 //! that are not shortcuts are dropped as soon as they are read and are never
 //! stored. Option alone is not a shortcut here: it types characters.
 //!
-//! The place of the text being typed is not recorded on macOS yet.
+//! The place of the text being typed needs the one named Accessibility.
 
+pub(crate) mod caret;
 mod cursor;
 mod keymap;
 
@@ -79,6 +80,10 @@ struct Listener {
     stopped_tap: bool,
     /// Without a tap for the mouse, its buttons are read instead.
     polled_buttons: Option<[bool; 3]>,
+    /// Set when a key is pressed, and nothing more: see [`crate::caret`].
+    typed: Arc<AtomicBool>,
+    /// Keys pressed since the session began. Needs no permission.
+    presses: u32,
 }
 
 /// A tap listens as long as this exists.
@@ -132,6 +137,7 @@ pub(crate) fn run(
     dropped: Arc<AtomicU64>,
     geometry: Option<&GeometrySource>,
     shapes: Sender<Shape>,
+    typed: Arc<AtomicBool>,
     ready: &SyncSender<Result<ScaleFactor, String>>,
     stop: &AtomicBool,
 ) {
@@ -155,6 +161,8 @@ pub(crate) fn run(
         geometry: None,
         stopped_tap: false,
         polled_buttons: None,
+        typed,
+        presses: presses(),
     });
     listener.locate();
     listener.push(SystemClock.now(), RawKind::Move);
@@ -190,6 +198,10 @@ pub(crate) fn run(
             if now >= shape {
                 shape = now + CURSOR_PERIOD;
                 listener.look_at_cursor();
+                let before = std::mem::replace(&mut listener.presses, presses());
+                if before != listener.presses {
+                    listener.typed.store(true, Ordering::Release);
+                }
             }
             listener.poll();
         });
@@ -227,6 +239,10 @@ unsafe fn open_taps(listener: *mut Listener) -> Vec<Tap> {
         );
     }
     mouse.into_iter().chain(keyboard).collect()
+}
+
+fn presses() -> u32 {
+    CGEventSource::counter_for_event_type(CGEventSourceStateID::CombinedSessionState, CGEventType::KeyDown)
 }
 
 /// The time of an event: nanoseconds on the clock of everything else. One that

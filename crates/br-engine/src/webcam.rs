@@ -8,14 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_channel};
 use std::time::Duration;
 
-use br_capture::wgc::{AdapterSelection, D3D11Device};
-pub use br_codec::mf::WebcamInfo;
-use br_codec::mf::{MfH264Encoder, PictureSource, open_webcam};
+pub use br_codec::webcam::WebcamInfo;
+use br_codec::webcam::{Device, PictureSource, ask_permission, open_webcam};
 use br_codec::{EncoderConfig, EncoderPreference};
-use br_core::{MonoTime, MonotonicClock, PhysicalSize};
-use br_platform::SystemClock;
+use br_core::{MonoTime, PhysicalSize};
 
 use crate::EngineError;
+use crate::backend::{avcc, encode_image, webcam_device, webcam_encoder};
 use crate::video_file::VideoFile;
 
 /// Webcams can take seconds to turn on.
@@ -25,7 +24,7 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The webcams plugged in and the virtual cameras. Does not turn them on.
 pub fn webcams() -> Result<Vec<WebcamInfo>, EngineError> {
-    Ok(br_codec::mf::webcams()?)
+    Ok(br_codec::webcam::webcams()?)
 }
 
 /// What the project says of the track.
@@ -53,13 +52,14 @@ impl WebcamRecorder {
     /// Turns on the webcam `id` and gets everything ready to record it into
     /// the MP4 at `path`.
     pub fn prepare(id: &str, path: PathBuf) -> Result<(Self, WebcamTrack), EngineError> {
+        ask_permission()?;
         let id = id.to_owned();
         Self::prepare_source(move |device| Ok(open_webcam(&id, device)?), path)
     }
 
     /// Records what `open` gives (it is called on the recording thread).
     pub fn prepare_source<S: PictureSource>(
-        open: impl FnOnce(Arc<D3D11Device>) -> Result<S, EngineError> + Send + 'static,
+        open: impl FnOnce(Device) -> Result<S, EngineError> + Send + 'static,
         path: PathBuf,
     ) -> Result<(Self, WebcamTrack), EngineError> {
         let (origin, origin_rx) = channel();
@@ -128,22 +128,21 @@ impl Drop for WebcamRecorder {
 }
 
 fn record<S: PictureSource>(
-    open: impl FnOnce(Arc<D3D11Device>) -> Result<S, EngineError>,
+    open: impl FnOnce(Device) -> Result<S, EngineError>,
     path: PathBuf,
     origin: &Receiver<MonoTime>,
     ready: &SyncSender<WebcamTrack>,
     flags: &Flags,
 ) -> Result<(), EngineError> {
-    let device = D3D11Device::create(&AdapterSelection::Default)?;
-    let mut source = open(Arc::clone(&device))?;
+    let device = webcam_device()?;
+    let mut source = open(device.clone())?;
     let (size, fps) = (source.size(), source.fps().clamp(1, 60));
-    let mut encoder = MfH264Encoder::new(
+    let mut encoder = webcam_encoder(
         device,
         &EncoderConfig {
             preference: EncoderPreference::HardwareFirst,
             ..EncoderConfig::new(size, fps)
         },
-        SystemClock.now(),
     )?;
     let mut file = VideoFile::new(path, fps);
     let _ = ready.send(WebcamTrack {
@@ -171,13 +170,13 @@ fn record<S: PictureSource>(
             }
         }
         match source.next_picture() {
-            Ok(Some((texture, time)))
+            Ok(Some((image, time)))
                 if begun
                     && !flags.paused.load(Ordering::Acquire)
                     && last.is_none_or(|l| time.as_nanos() >= l.as_nanos() + shortest) =>
             {
                 last = Some(time);
-                encoder.encode(texture, size, time)?;
+                encode_image(&mut encoder, image, size, time)?;
             }
             Ok(_) => {}
             Err(e) => {
@@ -187,12 +186,12 @@ fn record<S: PictureSource>(
         }
         let packets: Vec<_> = encoder.packets().collect();
         for p in &packets {
-            file.write(p, || encoder.avcc())?;
+            file.write(p, || avcc(&encoder))?;
         }
     }
     // Off as soon as it is not used.
     drop(source);
-    let avcc = encoder.avcc();
+    let avcc = avcc(&encoder);
     let (rest, _) = encoder.finish()?;
     for p in &rest {
         file.write(p, || avcc.clone())?;

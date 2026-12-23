@@ -66,6 +66,24 @@ jobs:
         env:
           BR_TEST_X11: "1"
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" cargo test -p br-cli --test record_x11 --locked
+      # Types in a GTK application, in a session of its own.
+      - name: Follow the text cursor on X11
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          BR_TEST_CARET: "1"
+        run: >
+          sudo apt-get install --yes python3-gi gir1.2-gtk-3.0 at-spi2-core dbus &&
+          dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24"
+          cargo test -p br-input --test caret_x11 --locked -- --nocapture
+      # The kernel's virtual camera: colour bars.
+      - name: Record a webcam
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          BR_TEST_V4L2: "1"
+        run: >
+          sudo apt-get install --yes "linux-modules-extra-$(uname -r)" &&
+          sudo modprobe vivid n_devs=1 node_types=0x1 && sudo chmod a+rw /dev/video* &&
+          cargo test -p br-engine --test playback --locked a_camera_of_the_system -- --nocapture
       - name: Doc tests
         run: cargo test --workspace --doc --locked
       # The tests regenerate apps/desktop/src/ipc/bindings.ts from the Rust

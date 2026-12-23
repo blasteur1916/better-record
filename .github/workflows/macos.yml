@@ -7,6 +7,12 @@ on:
   schedule:
     - cron: "0 3 * * *" # nightly, 03:00 UTC
   workflow_dispatch:
+    inputs:
+      runner:
+        description: The Mac to use. Apple Silicon ones are often all taken.
+        type: choice
+        options: [macos-latest, macos-15-intel]
+        default: macos-latest
 
 permissions:
   contents: read
@@ -24,9 +30,9 @@ env:
 
 jobs:
   test:
-    name: clippy + test (macos-latest)
-    runs-on: macos-latest
-    timeout-minutes: 45
+    name: clippy + test (${{ inputs.runner || 'macos-latest' }})
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install toolchain from rust-toolchain.toml

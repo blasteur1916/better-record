@@ -712,17 +712,90 @@ fn an_export_holds_every_frame_and_replaces_only_when_complete() {
     }
 }
 
+/// The memory of a webcam's picture, and how to fill it.
+#[cfg(windows)]
+struct Film(Arc<D3D11Device>, ID3D11Texture2D);
+#[cfg(target_os = "linux")]
+struct Film(Vec<u8>);
+#[cfg(target_os = "macos")]
+struct Film(objc2_core_foundation::CFRetained<br_codec::webcam::Image>);
+
+#[cfg(windows)]
+impl Film {
+    fn new(device: br_codec::webcam::Device) -> Self {
+        let texture = texture(&device);
+        Self(device, texture)
+    }
+
+    fn show(&mut self, px: &[u8]) -> &br_codec::webcam::Image {
+        // SAFETY: `px` holds SIZE BGRA pixels with a row pitch of width * 4.
+        unsafe {
+            self.0
+                .immediate_context()
+                .UpdateSubresource(&self.1, 0, None, px.as_ptr().cast(), SIZE.width * 4, 0);
+        }
+        &self.1
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Film {
+    fn new(_: br_codec::webcam::Device) -> Self {
+        Self(Vec::new())
+    }
+
+    fn show(&mut self, px: &[u8]) -> &br_codec::webcam::Image {
+        self.0 = px.to_vec();
+        &self.0
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Film {
+    fn new(_: br_codec::webcam::Device) -> Self {
+        use std::ptr::NonNull;
+
+        use objc2_core_video::{CVPixelBufferCreate, kCVPixelFormatType_32BGRA};
+        let (width, height) = (SIZE.width as usize, SIZE.height as usize);
+        let mut buffer = std::ptr::null_mut();
+        let place = NonNull::from(&mut buffer);
+        // SAFETY: a valid size, format and place for the result.
+        let status = unsafe { CVPixelBufferCreate(None, width, height, kCVPixelFormatType_32BGRA, None, place) };
+        assert_eq!(status, 0);
+        // SAFETY: created above, and owned by us.
+        Self(unsafe { objc2_core_foundation::CFRetained::from_raw(NonNull::new(buffer).unwrap()) })
+    }
+
+    fn show(&mut self, px: &[u8]) -> &br_codec::webcam::Image {
+        use objc2_core_video::{
+            CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferLockBaseAddress,
+            CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+        };
+        let flags = CVPixelBufferLockFlags(0);
+        // SAFETY: a valid buffer, unlocked below.
+        assert_eq!(unsafe { CVPixelBufferLockBaseAddress(&self.0, flags) }, 0);
+        let stride = CVPixelBufferGetBytesPerRow(&self.0);
+        let start = CVPixelBufferGetBaseAddress(&self.0).cast::<u8>();
+        // SAFETY: the memory of the buffer, while it is locked.
+        let bytes = unsafe { std::slice::from_raw_parts_mut(start, stride * SIZE.height as usize) };
+        let row = SIZE.width as usize * 4;
+        for (to, from) in bytes.chunks_mut(stride).zip(px.chunks(row)) {
+            to[..row].copy_from_slice(from);
+        }
+        // SAFETY: locked above.
+        unsafe { CVPixelBufferUnlockBaseAddress(&self.0, flags) };
+        &self.0
+    }
+}
+
 /// A webcam that films the test video, one picture every 20 ms, and is
 /// unplugged after `left` pictures.
-#[cfg(windows)]
 struct FakeWebcam {
-    device: Arc<D3D11Device>,
-    texture: ID3D11Texture2D,
+    film: Film,
     left: u32,
 }
 
-#[cfg(windows)]
-impl br_codec::mf::PictureSource for FakeWebcam {
+impl br_codec::webcam::PictureSource for FakeWebcam {
     fn size(&self) -> PhysicalSize {
         SIZE
     }
@@ -731,30 +804,17 @@ impl br_codec::mf::PictureSource for FakeWebcam {
         30
     }
 
-    fn next_picture(&mut self) -> Result<Option<(&ID3D11Texture2D, MonoTime)>, br_codec::CodecError> {
+    fn next_picture(&mut self) -> Result<Option<(&br_codec::webcam::Image, MonoTime)>, br_codec::CodecError> {
         use br_core::MonotonicClock;
         self.left = self
             .left
             .checked_sub(1)
             .ok_or(br_codec::CodecError::Unsupported("unplugged"))?;
         std::thread::sleep(Duration::from_millis(20));
-        let px = pixels(7);
-        // SAFETY: `px` holds SIZE BGRA pixels with a row pitch of width * 4.
-        unsafe {
-            self.device.immediate_context().UpdateSubresource(
-                &self.texture,
-                0,
-                None,
-                px.as_ptr().cast(),
-                SIZE.width * 4,
-                0,
-            );
-        }
-        Ok(Some((&self.texture, br_platform::SystemClock.now())))
+        Ok(Some((self.film.show(&pixels(7)), br_platform::SystemClock.now())))
     }
 }
 
-#[cfg(windows)]
 #[test]
 fn a_webcam_is_recorded_from_the_origin_until_it_is_unplugged() {
     use br_core::MonotonicClock;
@@ -765,10 +825,9 @@ fn a_webcam_is_recorded_from_the_origin_until_it_is_unplugged() {
     let tmp = tempfile::tempdir().unwrap();
     let record = |name: &str, left| {
         let path = tmp.path().join(name);
-        let open = move |device: Arc<D3D11Device>| {
+        let open = move |device: br_codec::webcam::Device| {
             Ok(FakeWebcam {
-                texture: texture(&device),
-                device,
+                film: Film::new(device),
                 left,
             })
         };
@@ -803,7 +862,48 @@ fn a_webcam_is_recorded_from_the_origin_until_it_is_unplugged() {
     assert!(playback.frame_times().len() >= 5);
 }
 
-#[cfg(windows)]
+/// With the kernel's virtual camera (`modprobe vivid`), or a real one.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_camera_of_the_system_is_recorded() {
+    use br_core::MonotonicClock;
+    use br_engine::webcam::{WebcamRecorder, webcams};
+
+    if std::env::var_os("BR_TEST_V4L2").is_none() {
+        eprintln!("skipped: BR_TEST_V4L2 is not set");
+        return;
+    }
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    init_logs();
+    let cameras = webcams().unwrap();
+    eprintln!("{cameras:?}");
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("webcam.mp4");
+    let (webcam, track) = WebcamRecorder::prepare(&cameras[0].id, path.clone()).unwrap();
+    eprintln!("{track:?}");
+    webcam.begin(br_platform::SystemClock.now());
+    std::thread::sleep(Duration::from_secs(2));
+    webcam.stop().unwrap();
+    let mut playback = VideoPlayback::open(&path, adapter()).unwrap();
+    let times = playback.frame_times();
+    let expected = track.fps as usize * 2;
+    assert!(
+        times.len() * 2 > expected && times.len() <= expected + 5,
+        "{} pictures for {expected}",
+        times.len()
+    );
+    // Colour bars: a picture that was read wrongly would be all alike.
+    let texture = playback.frame_at(times[times.len() / 2]).unwrap().clone();
+    let gpu = Arc::clone(playback.gpu().unwrap());
+    let mut colours: Vec<_> = read_back(&gpu, &texture)
+        .chunks_exact(4)
+        .map(|p| [p[0] >> 6, p[1] >> 6, p[2] >> 6])
+        .collect();
+    colours.sort_unstable();
+    colours.dedup();
+    assert!(colours.len() >= 6, "{colours:?}");
+}
+
 #[test]
 fn a_webcam_that_does_not_open_says_why() {
     let tmp = tempfile::tempdir().unwrap();

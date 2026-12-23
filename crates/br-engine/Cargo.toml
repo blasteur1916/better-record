@@ -42,5 +42,9 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-core-foundation = { workspace = true }
+objc2-core-video = { workspace = true }
+
 [lints]
 workspace = true

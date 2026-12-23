@@ -5,8 +5,9 @@
 //! shape. Key presses that are not shortcuts are dropped as soon as they are
 //! read and are never stored. Under Wayland, `fed` takes over.
 //!
-//! The place of the text being typed is not recorded on Linux yet.
+//! The place of the text being typed comes from the accessibility bus.
 
+pub(crate) mod caret;
 mod keymap;
 
 use std::os::fd::{AsFd, AsRawFd};
@@ -55,6 +56,8 @@ struct Listener {
     held_shortcut: Option<u8>,
     cursor: Option<(usize, bool)>,
     geometry: Option<(PhysicalRect, ScaleFactor)>,
+    /// Set when a key is pressed, and nothing more: see [`crate::caret`].
+    typed: Arc<AtomicBool>,
 }
 
 type Failure = Box<dyn std::error::Error>;
@@ -64,10 +67,11 @@ pub(crate) fn run(
     dropped: Arc<AtomicU64>,
     geometry: Option<&GeometrySource>,
     shapes: Sender<Shape>,
+    typed: Arc<AtomicBool>,
     ready: &SyncSender<Result<ScaleFactor, String>>,
     stop: &AtomicBool,
 ) {
-    let mut listener = match Listener::open(ring, dropped, shapes) {
+    let mut listener = match Listener::open(ring, dropped, shapes, typed) {
         Ok(l) => l,
         Err(e) => {
             let _ = ready.send(Err(e.to_string()));
@@ -94,7 +98,12 @@ pub(crate) fn run(
 }
 
 impl Listener {
-    fn open(ring: rtrb::Producer<RawEvent>, dropped: Arc<AtomicU64>, shapes: Sender<Shape>) -> Result<Self, Failure> {
+    fn open(
+        ring: rtrb::Producer<RawEvent>,
+        dropped: Arc<AtomicU64>,
+        shapes: Sender<Shape>,
+        typed: Arc<AtomicBool>,
+    ) -> Result<Self, Failure> {
         let desktop = Desktop::open()?;
         let connection = desktop.connection();
         let root = desktop.root();
@@ -126,6 +135,7 @@ impl Listener {
             held_shortcut: None,
             cursor: None,
             geometry: None,
+            typed,
         };
         let now = SystemClock.now();
         listener.locate()?;
@@ -223,6 +233,9 @@ impl Listener {
     }
 
     fn key(&mut self, now: MonoTime, code: u32, down: bool) {
+        if down {
+            self.typed.store(true, Ordering::Release);
+        }
         let Ok(code) = u8::try_from(code) else { return };
         // Typed text stops here: only shortcuts go further.
         let Some(key) = self.keymap.virtual_key(code) else {

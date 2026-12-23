@@ -39,10 +39,16 @@ libc = { workspace = true }
 tracing = { workspace = true }
 x11rb = { workspace = true }
 xcursor = { workspace = true }
+zbus = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile = { workspace = true }
+x11rb = { workspace = true, features = ["xtest"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true }
+objc2-application-services = { workspace = true }
 objc2-core-foundation = { workspace = true }
 objc2-core-graphics = { workspace = true }
 objc2-foundation = { workspace = true }
