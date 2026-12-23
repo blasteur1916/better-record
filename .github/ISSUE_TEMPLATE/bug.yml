@@ -19,11 +19,11 @@ body:
     attributes:
       label: How can we see it too?
       description: What you did, step by step. A picture or a video helps a lot.
-  - type: dropdown
+  - type: input
     id: system
     attributes:
       label: System
-      options: [Windows, Linux, macOS]
+      placeholder: Windows, Linux or macOS
     validations:
       required: true
   - type: input
