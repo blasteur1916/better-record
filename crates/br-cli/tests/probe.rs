@@ -26,9 +26,10 @@ fn probe_json_is_valid_and_succeeds() {
             report["dpi"]
         );
         assert!(report["displays"].is_array());
-    } else {
-        assert_eq!(report["displays"]["error"]["code"], "unsupported");
+    } else if cfg!(target_os = "macos") {
+        assert!(!report["displays"].as_array().unwrap().is_empty());
     }
+    // On Linux, there may be no X server to ask.
 }
 
 #[test]

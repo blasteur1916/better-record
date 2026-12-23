@@ -8,7 +8,7 @@ the export.
 
 Status: early development. The desktop app runs on Windows. On Linux, only
 the command line records, on X11 ([docs/adr/0021-linux.md](docs/adr/0021-linux.md)).
-macOS does not record yet.
+On macOS, the command line records too ([docs/adr/0022-macos.md](docs/adr/0022-macos.md)).
 
 ## Repository layout
 
