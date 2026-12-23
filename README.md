@@ -60,8 +60,8 @@ These videos are one recording, exported by the app without any manual editing.
 **Exports**
 
 - MP4 in 1080p or 4K, at 30 or 60 images per second
-- To your own Dropbox, with a link to share, or by hand to your Google Drive. There is no
-  Better Record server and no Better Record account
+- To your own Google Drive or Dropbox, with a link to share. There is no Better
+  Record server and no Better Record account
 
 The app speaks English, French, Spanish, German, Portuguese and Italian.
 
@@ -117,7 +117,7 @@ system.
 |---|---|---|---|
 | MP4 in 1080p or 4K, 30 or 60 images per second | Yes | Yes | Yes |
 | Link from your own Dropbox | Yes | _Not tried yet_ | _Not tried yet_ |
-| Google Drive, by dropping the video in | Yes | _Not tried yet_ | _Not tried yet_ |
+| Link from your own Google Drive | _Not tried yet_ | _Not tried yet_ | _Not tried yet_ |
 
 **The app**
 
@@ -161,6 +161,13 @@ version is published. They are not signed by Microsoft or Apple, which costs
 money every year, so your system warns you the first time. The app then
 updates itself; its updates are signed with the project's own key.
 
+## A bug, an idea
+
+In the app: Settings, *Report a bug*. Or [open a report
+here](https://github.com/blasteur1916/better-record/issues/new/choose), in
+English or in French. The number of downloads is
+[public](https://better-record.com/stats/).
+
 ## Privacy
 
 In short (the [full policy](https://better-record.com/privacy/) is on the website):
@@ -200,9 +207,9 @@ cargo deny check                      # cargo install cargo-deny --locked
 pnpm --dir apps/desktop check         # types, lint, unit tests
 ```
 
-Sharing with a link needs a free identifier from Dropbox:
-[docs/sharing.md](docs/sharing.md). Without one from Google, the Google Drive
-button opens Drive beside the video, to be dropped in by hand.
+Sharing with a link needs free identifiers from Google and Dropbox:
+[docs/sharing.md](docs/sharing.md). Without the one from Google, the Google
+Drive button opens Drive beside the video, to be dropped in by hand.
 
 ## How it is made
 

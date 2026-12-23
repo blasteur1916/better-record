@@ -57,7 +57,7 @@ export const groups = [
     rows: [
       ["MP4 in 1080p or 4K, 30 or 60 images per second", "MP4 en 1080p ou 4K, 30 ou 60 images par seconde", yes, yes, yes],
       ["Link from your own Dropbox", "Lien depuis ton propre Dropbox", yes, untried, untried],
-      ["Google Drive, by dropping the video in", "Google Drive, en y glissant la vidéo", yes, untried, untried],
+      ["Link from your own Google Drive", "Lien depuis ton propre Google Drive", untried, untried, untried],
     ],
   },
   {
