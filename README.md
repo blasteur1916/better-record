@@ -70,6 +70,9 @@ The app speaks English, French, Spanish, German, Portuguese and Italian.
 In _italics_: the feature is made, but it still has to be tried for real on that
 system.
 
+<details>
+<summary><b>See the full table</b></summary>
+
 <!-- features -->
 
 **Record**
@@ -125,6 +128,8 @@ system.
 | Automatic updates | _From the second version on_ | _From the second version on_ | _From the second version on_ |
 
 <!-- /features -->
+
+</details>
 
 ### Good to know
 

@@ -36,12 +36,13 @@ jobs:
           - name: Linux
             os: ubuntu-22.04
             arguments: --bundles deb,rpm,appimage
+          # Intel runners make both: the Apple Silicon ones are often all taken.
           - name: macOS (Apple Silicon)
-            os: macos-latest
+            os: macos-15-intel
             target: aarch64-apple-darwin
             arguments: --bundles app,dmg --target aarch64-apple-darwin
           - name: macOS (Intel)
-            os: macos-latest
+            os: macos-15-intel
             target: x86_64-apple-darwin
             arguments: --bundles app,dmg --target x86_64-apple-darwin
     runs-on: ${{ matrix.os }}

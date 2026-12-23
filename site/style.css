@@ -112,6 +112,13 @@ summary::-webkit-details-marker{display:none}
 summary svg{color:var(--subtle);transition:transform .4s var(--ease)}
 details[open] summary svg{transform:rotate(180deg)}
 details p{color:var(--muted);padding:0 44px 26px 0}
+.more,.more:first-child{border:0}
+.more summary{width:fit-content;margin:28px auto 0;gap:10px;min-height:54px;padding:0 26px;border-radius:17px;background:var(--raised);font-size:1rem;font-weight:650;transition:background .2s}
+.more summary:hover{background:#2e2e33}
+.more summary svg{color:inherit}
+.more summary span+span,.more[open] summary span:first-child{display:none}
+.more[open] summary span+span{display:inline}
+.more .all{margin-top:28px}
 .end{text-align:center;padding-bottom:clamp(112px,15vw,190px)}
 .end svg.logo{margin:0 auto 34px}
 .end .lead{margin:20px 0 32px}

@@ -84,6 +84,8 @@ const en = {
     ],
     feature: "Feature",
     all: "Every feature, system by system",
+    more: "See every feature",
+    less: "Hide the features",
     states: { yes: "Yes", no: "No" },
   },
   questions: {
@@ -191,6 +193,8 @@ const fr = {
     ],
     feature: "Fonction",
     all: "Toutes les fonctions, système par système",
+    more: "Voir toutes les fonctions",
+    less: "Masquer les fonctions",
     states: { yes: "Oui", no: "Non" },
   },
   questions: {
