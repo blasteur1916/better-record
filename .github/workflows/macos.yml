@@ -109,6 +109,9 @@ jobs:
           cliclick kp:esc; sleep 2; shot 1-library
           cliclick c:190,360; sleep 7; shot 2-editor
           cliclick c:870,690; sleep 2; shot 3-playing
+          # The runner's only sound device is also a microphone, so macOS asks
+          # for it as soon as anything plays: "Don't Allow".
+          cliclick c:900,394; sleep 1
           cliclick kp:space; sleep 1
           cliclick c:308,260; sleep 2; shot 4-other-background
           cliclick kd:cmd t:z ku:cmd; sleep 2; shot 5-undone
