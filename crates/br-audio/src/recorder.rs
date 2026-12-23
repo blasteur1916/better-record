@@ -18,6 +18,8 @@ use br_platform::SystemClock;
 use crate::align::Aligner;
 #[cfg(target_os = "linux")]
 use crate::linux::Pulse as System;
+#[cfg(target_os = "macos")]
+use crate::mac::CoreAudio as System;
 use crate::wav::WavWriter;
 #[cfg(windows)]
 use crate::win::capture::Wasapi as System;

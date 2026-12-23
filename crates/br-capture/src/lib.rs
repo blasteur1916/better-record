@@ -3,8 +3,11 @@
 //!
 //! Windows (the `wgc` module): frames stay on the GPU, as textures of the capture
 //! device. Linux (the `x11` module): frames are in memory.
+//! macOS (the `sck` module): frames stay on the GPU, already in the encoder's format.
 
 pub mod cadence;
+#[cfg(target_os = "macos")]
+pub mod sck;
 #[cfg(windows)]
 pub mod wgc;
 #[cfg(target_os = "linux")]

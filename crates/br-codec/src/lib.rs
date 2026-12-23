@@ -3,7 +3,8 @@
 //!
 //! H.264 through Media Foundation on Windows (the `mf` module): encoding, and
 //! DXVA decoding with frame-accurate access to recorded fMP4 files. On Linux,
-//! encoding on the processor (the `openh264` module). The encoder's output is what the MP4 muxer expects: Annex B access
+//! encoding on the processor (the `openh264` module). On macOS, encoding with
+//! VideoToolbox (the `videotoolbox` module). The encoder's output is what the MP4 muxer expects: Annex B access
 //! units, no B-frames (`pts == dts`), a keyframe at least every second,
 //! timestamps taken from the capture (variable frame rate), and BT.709
 //! limited-range colour signalled in the bitstream.
@@ -16,6 +17,8 @@ pub mod mf;
 pub mod nv12;
 #[cfg(target_os = "linux")]
 pub mod openh264;
+#[cfg(target_os = "macos")]
+pub mod videotoolbox;
 
 use std::time::Duration;
 
@@ -191,6 +194,9 @@ pub enum CodecError {
         status: u32,
         detail: String,
     },
+    #[cfg(target_os = "macos")]
+    #[error("{operation} failed in VideoToolbox: status {status}")]
+    VideoToolbox { operation: &'static str, status: i32 },
     #[error("the encoder thread stopped: {0}")]
     WorkerStopped(String),
     #[error("the encoder did not finish draining within {0:?}")]
@@ -217,6 +223,8 @@ impl CodecError {
             // The device is gone or was never usable.
             Self::Nvenc { status: 4 | 5, .. } => ErrorCode::DeviceLost,
             Self::Nvenc { .. } => ErrorCode::Os,
+            #[cfg(target_os = "macos")]
+            Self::VideoToolbox { .. } => ErrorCode::Os,
             #[cfg(windows)]
             Self::Win32 { source, .. } => {
                 use windows::Win32::Graphics::Dxgi::{

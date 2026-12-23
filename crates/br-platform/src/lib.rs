@@ -30,6 +30,16 @@ pub mod x11 {
     pub use crate::linux::{Desktop, Grabber, Picture, Redirected, WindowPlace};
 }
 
+#[cfg(any(target_os = "macos", test))]
+mod layout;
+#[cfg(target_os = "macos")]
+mod mac;
+/// The desktop and its sources, for other macOS backends of this workspace.
+#[cfg(target_os = "macos")]
+pub mod macos {
+    pub use crate::mac::{Desktop, Source, allow_screen_recording, find_source, rect_of, wait_for};
+}
+
 /// The process-wide monotonic clock that every producer timestamps against.
 ///
 /// - Windows: `QueryPerformanceCounter`, the base of WGC `SystemRelativeTime`.
@@ -135,7 +145,7 @@ pub fn list_displays() -> Result<Vec<DisplayInfo>, PlatformError> {
     #[cfg(target_os = "linux")]
     return linux::displays();
     #[cfg(target_os = "macos")]
-    return Err(PlatformError::Unsupported("display enumeration on this OS (Phase 2)"));
+    return mac::displays();
 }
 
 /// Windows a user could pick for capture, front to back. Excludes this
@@ -147,7 +157,7 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, PlatformError> {
     #[cfg(target_os = "linux")]
     return linux::windows();
     #[cfg(target_os = "macos")]
-    return Err(PlatformError::Unsupported("window enumeration on this OS (Phase 2)"));
+    return mac::windows();
 }
 
 /// Where the display is now, in the coordinates of the desktop, and its scale.
@@ -157,10 +167,7 @@ pub fn display_geometry(id: &DisplayId) -> Option<(PhysicalRect, ScaleFactor)> {
     #[cfg(target_os = "linux")]
     return linux::display_geometry(id);
     #[cfg(target_os = "macos")]
-    {
-        let _ = id;
-        None
-    }
+    return mac::Desktop::now().ok()?.display_geometry(id);
 }
 
 /// Where the visible part of the window is now. `None` while it is minimized.
@@ -170,10 +177,7 @@ pub fn window_geometry(id: WindowId) -> Option<(PhysicalRect, ScaleFactor)> {
     #[cfg(target_os = "linux")]
     return linux::window_geometry(id);
     #[cfg(target_os = "macos")]
-    {
-        let _ = id;
-        None
-    }
+    return mac::Desktop::now().ok()?.window_geometry(id);
 }
 
 /// A small still picture.
@@ -200,7 +204,7 @@ pub fn display_preview(id: &DisplayId, max_width: u32) -> Result<Preview, Platfo
     #[cfg(target_os = "macos")]
     {
         let _ = (id, max_width);
-        Err(PlatformError::Unsupported("display previews on this OS (Phase 2)"))
+        Err(PlatformError::Unsupported("display previews on macOS, for now"))
     }
 }
 
@@ -214,7 +218,7 @@ pub fn window_preview(id: WindowId, max_width: u32) -> Result<Preview, PlatformE
     #[cfg(target_os = "macos")]
     {
         let _ = (id, max_width);
-        Err(PlatformError::Unsupported("window previews on this OS (Phase 2)"))
+        Err(PlatformError::Unsupported("window previews on macOS, for now"))
     }
 }
 
@@ -224,6 +228,8 @@ pub struct KeepAwake {
     _request: win::system::PowerRequest,
     #[cfg(target_os = "linux")]
     _request: linux::awake::KeptAwake,
+    #[cfg(target_os = "macos")]
+    _request: mac::awake::Assertion,
 }
 
 impl std::fmt::Debug for KeepAwake {
@@ -250,10 +256,9 @@ impl KeepAwake {
         }
         #[cfg(target_os = "macos")]
         {
-            let _ = (reason, display);
-            Err(PlatformError::Unsupported(
-                "keeping the computer awake on this OS (Phase 2)",
-            ))
+            Ok(Self {
+                _request: mac::awake::keep_awake(reason, display)?,
+            })
         }
     }
 }
@@ -284,6 +289,11 @@ pub enum PlatformError {
     WindowNotFound(WindowId),
     #[error("could not enable per-monitor DPI awareness (current: {0:?})")]
     DpiAwarenessUnavailable(DpiAwareness),
+    #[cfg(target_os = "macos")]
+    #[error(
+        "macOS does not let the app record the screen. Allow it in System Settings > Privacy & Security > Screen & System Audio Recording, then start it again"
+    )]
+    ScreenRecordingDenied,
     #[cfg(unix)]
     #[error("{operation} failed: {detail}")]
     System { operation: &'static str, detail: String },
@@ -301,6 +311,8 @@ impl PlatformError {
         match self {
             Self::Unsupported(_) | Self::DpiAwarenessUnavailable(_) => ErrorCode::Unsupported,
             Self::DisplayNotFound(_) | Self::WindowNotFound(_) => ErrorCode::SourceNotFound,
+            #[cfg(target_os = "macos")]
+            Self::ScreenRecordingDenied => ErrorCode::PermissionDenied,
             #[cfg(unix)]
             Self::System { .. } => ErrorCode::Os,
             #[cfg(windows)]

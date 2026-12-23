@@ -2,6 +2,10 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(unix)]
+mod unix;
 #[cfg(windows)]
 mod windows;
 
@@ -10,9 +14,17 @@ use std::time::Duration;
 use br_codec::EncoderInfo;
 
 #[cfg(target_os = "linux")]
-pub use self::linux::{Adapter, CaptureInfo};
+pub use self::linux::CaptureInfo;
 #[cfg(target_os = "linux")]
-pub(crate) use self::linux::{Capture, Encoder, Frame, InputRecorder, WebcamRecorder, avcc, encode, prepare};
+pub(crate) use self::linux::{Capture, Encoder, Frame, encode};
+#[cfg(target_os = "macos")]
+pub use self::macos::CaptureInfo;
+#[cfg(target_os = "macos")]
+pub(crate) use self::macos::{Capture, Encoder, Frame, encode};
+#[cfg(unix)]
+pub use self::unix::Adapter;
+#[cfg(unix)]
+pub(crate) use self::unix::{InputRecorder, WebcamRecorder, avcc, prepare};
 #[cfg(windows)]
 pub use self::windows::{Adapter, CaptureInfo};
 #[cfg(windows)]

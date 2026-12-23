@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+br-platform = { workspace = true }
 br-core = { workspace = true }
 br-project = { workspace = true }
 nnnoiseless = { workspace = true }
@@ -15,7 +16,6 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-br-platform = { workspace = true }
 windows = { workspace = true, features = [
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
@@ -32,9 +32,20 @@ windows = { workspace = true, features = [
 tempfile = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-br-platform = { workspace = true }
 pollster = { workspace = true }
 pulseaudio = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { workspace = true }
+dispatch2 = { workspace = true }
+objc2 = { workspace = true }
+objc2-audio-toolbox = { workspace = true }
+objc2-core-audio = { workspace = true }
+objc2-core-audio-types = { workspace = true }
+objc2-core-foundation = { workspace = true }
+objc2-core-media = { workspace = true }
+objc2-foundation = { workspace = true }
+objc2-screen-capture-kit = { workspace = true }
 
 [lints]
 workspace = true

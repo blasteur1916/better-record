@@ -5,7 +5,6 @@
 //! Linux the recording session (the `session` module), and on Windows video
 //! playback and export (the `playback` and `export` modules).
 
-#[cfg(any(windows, target_os = "linux"))]
 mod backend;
 #[cfg(windows)]
 pub mod export;
@@ -13,9 +12,7 @@ pub mod lock;
 #[cfg(windows)]
 pub mod playback;
 pub mod recovery;
-#[cfg(any(windows, target_os = "linux"))]
 pub mod session;
-#[cfg(any(windows, target_os = "linux"))]
 mod video_file;
 #[cfg(windows)]
 pub mod webcam;
@@ -52,13 +49,10 @@ pub enum EngineError {
     Gpu(#[from] br_gpu::GpuError),
     #[error(transparent)]
     Render(#[from] br_render::RenderError),
-    #[cfg(any(windows, target_os = "linux"))]
     #[error(transparent)]
     Capture(#[from] br_capture::CaptureError),
-    #[cfg(any(windows, target_os = "linux"))]
     #[error(transparent)]
     Codec(#[from] br_codec::CodecError),
-    #[cfg(any(windows, target_os = "linux"))]
     #[error(transparent)]
     Input(#[from] br_input::InputError),
     #[error("internal error: {0}")]
@@ -84,11 +78,8 @@ impl EngineError {
             Self::Platform(e) => e.code(),
             Self::Gpu(e) => e.code(),
             Self::Render(e) => e.code(),
-            #[cfg(any(windows, target_os = "linux"))]
             Self::Capture(e) => e.code(),
-            #[cfg(any(windows, target_os = "linux"))]
             Self::Codec(e) => e.code(),
-            #[cfg(any(windows, target_os = "linux"))]
             Self::Input(e) => e.code(),
             Self::Internal(_) => ErrorCode::Internal,
         }

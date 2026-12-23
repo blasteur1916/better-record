@@ -10,18 +10,16 @@
 
 mod keymap;
 
-use std::collections::HashMap;
 use std::os::fd::{AsFd, AsRawFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
-use std::thread::JoinHandle;
+use std::sync::mpsc::{Sender, SyncSender};
 use std::time::{Duration, Instant};
 
-use br_core::{MonoTime, MonotonicClock, PhysicalPoint, PhysicalRect, ScaleFactor};
+use br_core::{MonoTime, MonotonicClock, PhysicalRect, ScaleFactor};
 use br_platform::SystemClock;
 use br_platform::x11::Desktop;
-use br_project::input_log::{ClockKind, MouseButton};
+use br_project::input_log::MouseButton;
 use br_project::tracks::CursorKind;
 use x11rb::protocol::Event;
 use x11rb::protocol::xfixes::{ConnectionExt as _, CursorNotifyMask};
@@ -29,11 +27,11 @@ use x11rb::protocol::xinput::{ConnectionExt as _, Device, EventMask, XIEventMask
 use x11rb::protocol::xproto::ConnectionExt as _;
 
 use self::keymap::Keymap;
-use crate::cursors::{CursorImage, CursorSource};
+use crate::GeometrySource;
+use crate::cursors::{CursorImage, straight};
 use crate::keys::{ModifierState, hid_usage, is_shortcut};
 use crate::raw::{RawEvent, RawKind};
-use crate::recorder::{Files, RING_CAPACITY, WriterThread};
-use crate::{GeometrySource, InputError, InputOptions, InputStats};
+use crate::threaded::Shape;
 
 /// How long the thread waits for an event before it looks at the rest.
 const TURN: Duration = Duration::from_millis(8);
@@ -43,108 +41,6 @@ const WINDOW_PERIOD: Duration = Duration::from_millis(16);
 const DISPLAY_PERIOD: Duration = Duration::from_secs(1);
 /// One notch of a wheel, in the unit of `input.bin`.
 const NOTCH: i16 = 120;
-
-/// A running input recording. Stop it with [`stop`](Self::stop).
-#[derive(Debug)]
-pub struct InputRecorder {
-    thread: Option<JoinHandle<()>>,
-    stop: Arc<AtomicBool>,
-    writer: WriterThread,
-}
-
-impl InputRecorder {
-    pub fn start(options: InputOptions) -> Result<Self, InputError> {
-        let files = Files::create(&options, ClockKind::Monotonic)?;
-        let (ring, consumer) = rtrb::RingBuffer::new(RING_CAPACITY);
-        let dropped = Arc::new(AtomicU64::new(0));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (ready, opened) = sync_channel(1);
-        let (shapes, received) = channel();
-        let thread = std::thread::Builder::new()
-            .name("input-x11".into())
-            .spawn({
-                let (dropped, stop) = (Arc::clone(&dropped), Arc::clone(&stop));
-                let geometry = options.geometry.clone();
-                move || run(ring, dropped, geometry.as_ref(), shapes, &ready, &stop)
-            })
-            .map_err(|e| InputError::Thread(e.to_string()))?;
-        let scale = opened
-            .recv()
-            .map_err(|_| InputError::Thread("the input thread exited during setup".into()))?
-            .map_err(InputError::Hooks)?;
-        // No caret thread: this channel is closed from the start.
-        let (_, carets) = channel();
-        let source = X11Cursors {
-            received,
-            shapes: HashMap::new(),
-            scale,
-        };
-        let writer = WriterThread::start(options, files, consumer, dropped, carets, source)?;
-        Ok(Self {
-            thread: Some(thread),
-            stop,
-            writer,
-        })
-    }
-
-    /// While `paused`, only where the pointer is and what it looks like are
-    /// kept: it must be right when the recording goes on.
-    pub fn set_paused(&self, paused: bool) {
-        self.writer.set_paused(paused);
-    }
-
-    /// Stops listening, writes everything still buffered and makes the files durable.
-    pub fn stop(mut self) -> Result<InputStats, InputError> {
-        self.shutdown()
-    }
-
-    fn shutdown(&mut self) -> Result<InputStats, InputError> {
-        self.stop.store(true, Ordering::Release);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
-        self.writer.stop()
-    }
-}
-
-impl Drop for InputRecorder {
-    fn drop(&mut self) {
-        if self.writer.is_running() {
-            let _ = self.shutdown();
-        }
-    }
-}
-
-/// A shape of the pointer, sent before the event that names it.
-struct Shape {
-    serial: usize,
-    kind: CursorKind,
-    image: CursorImage,
-}
-
-struct X11Cursors {
-    received: Receiver<Shape>,
-    shapes: HashMap<usize, (CursorKind, Option<CursorImage>)>,
-    scale: ScaleFactor,
-}
-
-impl CursorSource for X11Cursors {
-    fn kind(&mut self, handle: usize) -> CursorKind {
-        for s in self.received.try_iter() {
-            self.shapes.insert(s.serial, (s.kind, Some(s.image)));
-        }
-        self.shapes.get(&handle).map_or(CursorKind::Custom, |(kind, _)| *kind)
-    }
-
-    fn capture(&mut self, handle: usize) -> Option<CursorImage> {
-        // Asked for once.
-        self.shapes.get_mut(&handle)?.1.take()
-    }
-
-    fn scale_at(&self, _: PhysicalPoint) -> ScaleFactor {
-        self.scale
-    }
-}
 
 /// Everything the input thread keeps.
 struct Listener {
@@ -164,7 +60,7 @@ struct Listener {
 
 type Failure = Box<dyn std::error::Error>;
 
-fn run(
+pub(crate) fn run(
     ring: rtrb::Producer<RawEvent>,
     dropped: Arc<AtomicU64>,
     geometry: Option<&GeometrySource>,
@@ -360,7 +256,7 @@ impl Listener {
                     width: reply.width.into(),
                     height: reply.height.into(),
                     hotspot: [reply.xhot.into(), reply.yhot.into()],
-                    rgba: reply.cursor_image.iter().flat_map(|&p| straight(p)).collect(),
+                    rgba: reply.cursor_image.iter().flat_map(|&p| colour(p)).collect(),
                 },
             });
         }
@@ -406,16 +302,9 @@ fn wait_readable(fd: libc::c_int) {
     let _ = unsafe { libc::poll(&raw mut poll, 1, milliseconds) };
 }
 
-/// X11 multiplies the colours by the opacity; PNG files do not.
-fn straight(argb: u32) -> [u8; 4] {
-    let [alpha, colour @ ..] = argb.to_be_bytes();
-    let [r, g, b] = colour.map(|c| {
-        let v = (u32::from(c) * 255 + u32::from(alpha) / 2)
-            .checked_div(alpha.into())
-            .unwrap_or(0);
-        u8::try_from(v).unwrap_or(u8::MAX)
-    });
-    [r, g, b, alpha]
+fn colour(argb: u32) -> [u8; 4] {
+    let [alpha, r, g, b] = argb.to_be_bytes();
+    straight([r, g, b, alpha])
 }
 
 /// Cursor themes use the names of CSS, or older ones.
@@ -450,9 +339,9 @@ mod tests {
 
     #[test]
     fn colours_are_no_longer_multiplied_by_the_opacity() {
-        assert_eq!(straight(0xFF10_2030), [0x10, 0x20, 0x30, 0xFF]);
-        assert_eq!(straight(0x8080_4000), [255, 128, 0, 0x80]);
-        assert_eq!(straight(0), [0; 4]);
+        assert_eq!(colour(0xFF10_2030), [0x10, 0x20, 0x30, 0xFF]);
+        assert_eq!(colour(0x8080_4000), [255, 128, 0, 0x80]);
+        assert_eq!(colour(0), [0; 4]);
     }
 
     #[test]

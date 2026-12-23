@@ -22,7 +22,7 @@ pub(crate) enum RawKind {
         key: i32,
     },
     /// The text caret moved (from the caret thread, not from a hook).
-    #[cfg_attr(target_os = "linux", expect(dead_code, reason = "only Windows does that"))]
+    #[cfg_attr(unix, expect(dead_code, reason = "only Windows does that"))]
     Caret,
     /// `handle` identifies the shape for the [`CursorSource`](crate::cursors::CursorSource).
     Cursor {

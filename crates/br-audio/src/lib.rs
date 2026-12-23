@@ -9,9 +9,10 @@
 pub mod align;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod mac;
 pub mod mix;
 pub mod program;
-#[cfg(any(windows, target_os = "linux"))]
 pub mod recorder;
 pub mod resample;
 mod stretch;
@@ -25,6 +26,8 @@ use std::path::{Path, PathBuf};
 use br_core::{ErrorCode, MediaTime};
 #[cfg(target_os = "linux")]
 pub use linux::{has_output, microphones};
+#[cfg(target_os = "macos")]
+pub use mac::{has_output, microphones};
 #[cfg(windows)]
 pub use win::{has_output, microphones};
 
@@ -62,10 +65,27 @@ pub enum AudioError {
     Format(PathBuf),
     #[error("there is no {0}")]
     NoDevice(&'static str),
-    #[error(
-        "Windows does not let the app use the microphone. Allow desktop apps in Settings > Privacy & security > Microphone"
+    #[cfg_attr(
+        not(target_os = "macos"),
+        error(
+            "Windows does not let the app use the microphone. Allow desktop apps in Settings > Privacy & security > Microphone"
+        )
+    )]
+    #[cfg_attr(
+        target_os = "macos",
+        error(
+            "macOS does not let the app use the microphone. Allow it in System Settings > Privacy & Security > Microphone"
+        )
     )]
     MicrophoneDenied,
+    #[cfg(target_os = "macos")]
+    #[error(
+        "macOS does not let the app record the sound of the computer. Allow it in System Settings > Privacy & Security > Screen & System Audio Recording, then start it again"
+    )]
+    SystemSoundDenied,
+    #[cfg(target_os = "macos")]
+    #[error("{operation} failed: {detail}")]
+    System { operation: &'static str, detail: String },
     #[cfg(windows)]
     #[error("{operation} failed: {source}")]
     Win32 {
@@ -92,6 +112,10 @@ impl AudioError {
             Self::Format(_) => ErrorCode::InvalidData,
             Self::NoDevice(_) => ErrorCode::SourceNotFound,
             Self::MicrophoneDenied => ErrorCode::PermissionDenied,
+            #[cfg(target_os = "macos")]
+            Self::SystemSoundDenied => ErrorCode::PermissionDenied,
+            #[cfg(target_os = "macos")]
+            Self::System { .. } => ErrorCode::Os,
             #[cfg(windows)]
             Self::Win32 { .. } => ErrorCode::Os,
             #[cfg(target_os = "linux")]

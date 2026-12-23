@@ -69,32 +69,17 @@ pub(crate) fn run(args: &RecordArgs) -> ExitCode {
 
 #[cfg(not(windows))]
 mod imp {
-    #[cfg(not(target_os = "linux"))]
-    use std::path::Path;
-
     use super::{ExitCode, RecordArgs};
 
-    #[cfg(target_os = "linux")]
     pub(super) use super::out::run_out;
 
     pub(super) fn run_dry(_: &RecordArgs, _: f64) -> ExitCode {
-        unsupported("measuring the capture")
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn run_out(_: &RecordArgs, _: &Path) -> ExitCode {
-        unsupported("screen capture")
-    }
-
-    fn unsupported(what: &str) -> ExitCode {
-        eprintln!("br: {what} is not supported on this OS yet [unsupported]");
+        eprintln!("br: measuring the capture is not supported on this OS yet [unsupported]");
         ExitCode::FAILURE
     }
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 mod out;
-#[cfg(any(windows, target_os = "linux"))]
 mod target;
 
 #[cfg(windows)]

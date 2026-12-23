@@ -36,5 +36,12 @@ jobs:
         run: cargo clippy --workspace --exclude br-desktop --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --workspace --exclude br-desktop --all-targets --locked
+      # GitHub lets programs of its macOS runners record their (virtual) screen.
+      - name: Record the display
+        env:
+          BR_TEST_MACOS: "1"
+        run: cargo test -p br-cli --test record_macos --locked -- --nocapture
+      - name: What encoding costs
+        run: cargo test --release -p br-codec --test videotoolbox --locked -- --ignored --nocapture
       - name: Doc tests
         run: cargo test --workspace --exclude br-desktop --doc --locked

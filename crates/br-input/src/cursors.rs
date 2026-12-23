@@ -33,6 +33,18 @@ pub(crate) struct CursorImage {
     pub(crate) rgba: Vec<u8>,
 }
 
+/// From colours multiplied by the opacity (RGBA) to the ones of a PNG file.
+#[cfg(unix)]
+pub(crate) fn straight([r, g, b, alpha]: [u8; 4]) -> [u8; 4] {
+    let [r, g, b] = [r, g, b].map(|c| {
+        let v = (u32::from(c) * 255 + u32::from(alpha) / 2)
+            .checked_div(alpha.into())
+            .unwrap_or(0);
+        u8::try_from(v).unwrap_or(u8::MAX)
+    });
+    [r, g, b, alpha]
+}
+
 pub(crate) struct CursorCache<S> {
     source: S,
     by_handle: HashMap<usize, u16>,
