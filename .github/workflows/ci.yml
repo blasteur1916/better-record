@@ -83,6 +83,8 @@ jobs:
         run: |
           sudo apt-get install --yes v4l2loopback-dkms "linux-headers-$(uname -r)" gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
           sudo modprobe v4l2loopback video_nr=9 card_label=Bars exclusive_caps=1
+          # The system sets the device's permissions a moment later: ours come after.
+          sudo udevadm settle
           sudo chmod a+rw /dev/video9
           gst-launch-1.0 -q videotestsrc is-live=true ! video/x-raw,format=YUY2,width=1280,height=720,framerate=30/1 ! v4l2sink device=/dev/video9 &
           sleep 3
