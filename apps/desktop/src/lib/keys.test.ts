@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatShortcut, shortcutOf } from "./keys";
+import { commandHeld, formatShortcut, shortcutOf, withKeys } from "./keys";
 
 const press = (key: string, code: string, ...held: ("ctrlKey" | "shiftKey" | "altKey" | "metaKey")[]) =>
   shortcutOf({ key, code, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...Object.fromEntries(held.map((h) => [h, true])) });
@@ -22,5 +22,16 @@ describe("shortcuts", () => {
     expect(formatShortcut("Ctrl+Shift+KeyR")).toBe("Ctrl + Shift + R");
     expect(formatShortcut("Alt+Digit1")).toBe("Alt + 1");
     expect(formatShortcut("Ctrl+Shift+F9")).toBe("Ctrl + Shift + F9");
+  });
+  it("uses Cmd for commands on a Mac, and Ctrl elsewhere", () => {
+    const none = { ctrlKey: false, altKey: false, metaKey: false };
+    expect(commandHeld({ ...none, metaKey: true }, true)).toBe(true);
+    expect(commandHeld({ ...none, ctrlKey: true }, true)).toBe(false);
+    expect(commandHeld({ ...none, ctrlKey: true }, false)).toBe(true);
+    expect(commandHeld({ ...none, metaKey: true }, false)).toBe(false);
+    expect(commandHeld({ ...none, ctrlKey: true, altKey: true }, false)).toBe(false);
+    expect(withKeys("Undo (Ctrl+Z)", true)).toBe("Undo (Cmd+Z)");
+    expect(withKeys("Wiederholen (Strg+Y)", true)).toBe("Wiederholen (Shift+Cmd+Z)");
+    expect(withKeys("Undo (Ctrl+Z)", false)).toBe("Undo (Ctrl+Z)");
   });
 });

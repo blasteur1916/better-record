@@ -98,10 +98,20 @@ jobs:
           osascript -e 'tell application "System Events" to tell process "better-record" to get {position, size} of window 1' || true
           sleep 1
           screencapture -x shots/1-library.png
-          cliclick c:190,360; sleep 7; screencapture -x shots/2-editor.png
-          cliclick kp:space; sleep 2; screencapture -x shots/3-playing.png
+          shot() { screencapture -x "shots/$1.png"; }
+          cliclick c:190,360; sleep 7; shot 2-editor
+          cliclick c:870,690; sleep 2; shot 3-playing
           cliclick kp:space; sleep 1
-          cliclick kd:cmd t:e ku:cmd; sleep 2; screencapture -x shots/4-export.png
+          cliclick c:308,260; sleep 2; shot 4-other-background
+          cliclick kd:cmd t:z ku:cmd; sleep 2; shot 5-undone
+          cliclick c:1298,62; sleep 2; shot 6-export
+          cliclick c:220,346; sleep 4; shot 7-where-to-save
+          cliclick kp:return; sleep 15; shot 8-exported
+          cliclick c:152,61; sleep 2
+          cliclick c:1251,128; sleep 5; shot 9-new-recording
+          cliclick c:1000,823; sleep 2; shot 10-countdown
+          sleep 6; shot 11-recording
+          find "$HOME/Movies" "$HOME/Desktop" "$HOME/Documents" -name "*.mp4" -size +0 -exec ls -l {} + || true
           pgrep -x better-record
           ps -o rss=,time=,comm= -p "$(pgrep -x better-record)"
           cat "$HOME/Library/Logs/Better Record/"*.log || find "$HOME/Library" -name "better-record.log" -exec cat {} +

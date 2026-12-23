@@ -30,3 +30,11 @@ export const formatShortcut = (keys: string) =>
     .split("+")
     .map((k) => (k === "Super" ? (isMac ? "Cmd" : "Win") : k.replace(/^(Key|Digit)(?=.$)/, "")))
     .join(" + ");
+
+/** Whether the key that goes with commands is held: Cmd on a Mac, Ctrl elsewhere. */
+export const commandHeld = (e: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "metaKey">, mac = isMac) =>
+  !e.altKey && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
+
+/** A label that ends with its shortcut, with the keys of this computer. */
+export const withKeys = (label: string, mac = isMac) =>
+  mac ? label.replace(/(?:Ctrl|Strg)\+Y/, "Shift+Cmd+Z").replace(/(?:Ctrl|Strg)\+/, "Cmd+") : label;

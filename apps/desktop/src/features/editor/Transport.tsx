@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 
 import type { TimelineEvent } from "../../ipc";
+import { withKeys } from "../../lib/keys";
 import { formatTime } from "../../lib/time";
 import { nextEvent, previousEvent } from "../../lib/timeline";
 import { Icon, IconButton, SliderTrack, spring } from "../../ui";
@@ -33,8 +34,8 @@ export function Transport({ player, events, enabled, zoom, onZoom, onUndo, onRed
     <div className="grid h-transport shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 px-8">
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-1">
-          <IconButton icon="undo" label={t("Undo (Ctrl+Z)")} disabled={!enabled || !onUndo} onClick={() => onUndo?.()} />
-          <IconButton icon="redo" label={t("Redo (Ctrl+Y)")} disabled={!enabled || !onRedo} onClick={() => onRedo?.()} />
+          <IconButton icon="undo" label={withKeys(t("Undo (Ctrl+Z)"))} disabled={!enabled || !onUndo} onClick={() => onUndo?.()} />
+          <IconButton icon="redo" label={withKeys(t("Redo (Ctrl+Y)"))} disabled={!enabled || !onRedo} onClick={() => onRedo?.()} />
           <span className="mx-1.5 h-5 w-px bg-line-strong" aria-hidden="true" />
           <IconButton icon="cut" label={t("Split at playhead (S)")} disabled={!enabled || !onSplit} onClick={() => onSplit?.()} />
           <IconButton icon="trash" label={t("Delete selection (Delete)")} disabled={!enabled || !onDelete} onClick={() => onDelete?.()} />

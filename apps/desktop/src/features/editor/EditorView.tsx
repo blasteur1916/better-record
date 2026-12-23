@@ -4,6 +4,7 @@ import { call, commands, describe, type Appearance, type BlurBlock, type Caption
 import { Button, Callout, Icon, IconButton, Logo, ToolRail } from "../../ui";
 import { newBlur } from "../../lib/blurs";
 import { removeClip, shownAt, splitClip, toOutput, toSource } from "../../lib/clips";
+import { commandHeld } from "../../lib/keys";
 import { addLayout, type WebcamPlace } from "../../lib/webcam";
 import { addZoom, ARRIVAL_MS } from "../../lib/zooms";
 import { Titlebar } from "../shell/Titlebar";
@@ -233,7 +234,7 @@ export function EditorView({
       if (target?.closest("input:not([type=range]), textarea, [contenteditable=true]")) return;
       const { remove, split, undo, redo } = actions.current;
       const key = e.key.toLowerCase();
-      const command = e.ctrlKey && !e.altKey;
+      const command = commandHeld(e);
       const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat;
       const action =
         command && key === "z" ? (e.shiftKey ? redo : undo)
