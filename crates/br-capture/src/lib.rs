@@ -2,10 +2,14 @@
 //! Graphics Capture, ScreenCaptureKit, xdg-desktop-portal with PipeWire, and X11.
 //!
 //! Windows (the `wgc` module): frames stay on the GPU, as textures of the capture
-//! device. Linux (the `x11` module): frames are in memory.
+//! device. Linux (the `x11` and `portal` modules): frames are in memory.
 //! macOS (the `sck` module): frames stay on the GPU, already in the encoder's format.
 
 pub mod cadence;
+#[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(target_os = "linux")]
+pub mod portal;
 #[cfg(target_os = "macos")]
 pub mod sck;
 #[cfg(windows)]
@@ -25,6 +29,9 @@ pub use cadence::{CadenceAnalyzer, CadenceReport, FrameTiming};
 pub enum CaptureTarget {
     Display(DisplayId),
     Window(WindowId),
+    /// What the user chose in the dialog of the desktop ([`portal::pick`]).
+    #[cfg(target_os = "linux")]
+    Picked(portal::Picked),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +127,10 @@ pub enum CaptureError {
     Unsupported(&'static str),
     #[error("capture target not found: {0}")]
     TargetNotFound(String),
+    /// The user closed the dialog of the desktop.
+    #[cfg(target_os = "linux")]
+    #[error("nothing was chosen")]
+    Cancelled,
     #[error("the capture source disappeared")]
     SourceLost,
     #[error(transparent)]
@@ -139,6 +150,8 @@ impl CaptureError {
             Self::Unsupported(_) => ErrorCode::Unsupported,
             Self::TargetNotFound(_) => ErrorCode::SourceNotFound,
             Self::SourceLost => ErrorCode::SourceLost,
+            #[cfg(target_os = "linux")]
+            Self::Cancelled => ErrorCode::SourceNotFound,
             Self::Platform(e) => e.code(),
             #[cfg(windows)]
             Self::Win32 { .. } => ErrorCode::Os,

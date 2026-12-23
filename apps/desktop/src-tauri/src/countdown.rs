@@ -87,6 +87,8 @@ fn open(app: &AppHandle, source: &SourceRef, end: SystemTime, seconds: u8) -> Re
     .visible(false)
     .build()
     .map_err(failed)?;
+    // On Linux, only a window that is shown takes this: before, the app stops.
+    #[cfg(not(target_os = "linux"))]
     window.set_ignore_cursor_events(true).map_err(failed)?;
     if let Some((area, scale)) = place(source)? {
         #[expect(
@@ -105,6 +107,8 @@ fn open(app: &AppHandle, source: &SourceRef, end: SystemTime, seconds: u8) -> Re
         window.set_size(PhysicalSize::new(side, side)).map_err(failed)?;
     }
     window.show().map_err(failed)?;
+    #[cfg(target_os = "linux")]
+    window.set_ignore_cursor_events(true).map_err(failed)?;
     Ok(window)
 }
 
@@ -123,5 +127,7 @@ fn place(source: &SourceRef) -> Result<Option<(PhysicalRect, f64)>, AppError> {
                 let display = displays.iter().find(|d| Some(&d.id) == w.display.as_ref())?;
                 Some((w.bounds?, display.scale.get()))
             }),
+        // Not told where it is.
+        SourceRef::Asked { .. } => displays.first().map(|d| (d.bounds, d.scale.get())),
     })
 }

@@ -1,11 +1,13 @@
 //! Global pointer and shortcut tracking behind the `InputTracker` trait, with cursor
 //! shape capture. Typed text is never recorded, only where on the screen it goes.
 //!
-//! Backends: Windows (the `win` module), Linux (the `x11` module) and macOS (`mac`). They write a
+//! Backends: Windows (the `win` module), Linux (the `x11` module, and `fed` under Wayland) and macOS (`mac`). They write a
 //! segment's `input.bin`, `cursors/` and `geometry.json` (see `br-project`).
 //! Coordinates are physical pixels of the virtual desktop.
 
 mod cursors;
+#[cfg(target_os = "linux")]
+mod fed;
 pub mod keys;
 #[cfg(target_os = "macos")]
 mod mac;
@@ -26,6 +28,8 @@ use br_core::{DisplayId, ErrorCode, MonoTime, WindowId};
 use serde::Serialize;
 
 pub use br_project::tracks::HIDDEN_CURSOR;
+#[cfg(target_os = "linux")]
+pub use fed::warm_up;
 #[cfg(unix)]
 pub use threaded::InputRecorder;
 
@@ -60,6 +64,9 @@ impl InputPaths {
 pub enum GeometrySource {
     Display(DisplayId),
     Window(WindowId),
+    /// Told by the capture itself, with the pointer.
+    #[cfg(target_os = "linux")]
+    Feed(br_platform::PointerFeed),
 }
 
 #[derive(Debug, Clone)]

@@ -336,6 +336,9 @@ const de: Dictionary = {
   "Version {version} is available.": "Version {version} ist verfügbar.",
   "Update": "Aktualisieren",
   "wait for the end of the recording or the export": "warte auf das Ende der Aufnahme oder des Exports",
+  "Choose a display": "Wähle einen Bildschirm",
+  "Choose a window": "Wähle ein Fenster",
+  "Your desktop asks which one when you start recording.": "Dein Desktop fragt beim Start der Aufnahme, was aufgenommen wird.",
 };
 
 export default de;

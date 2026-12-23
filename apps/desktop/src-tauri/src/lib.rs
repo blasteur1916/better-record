@@ -46,6 +46,8 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
                 tracing::warn!("showing the window: {e}");
             }
         }
+        #[cfg(target_os = "linux")]
+        linux::activate(&window);
     }
 }
 

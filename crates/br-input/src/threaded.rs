@@ -11,6 +11,8 @@ use br_core::{PhysicalPoint, ScaleFactor};
 use br_project::input_log::ClockKind;
 use br_project::tracks::CursorKind;
 
+#[cfg(target_os = "linux")]
+use crate::GeometrySource;
 use crate::cursors::{CursorImage, CursorSource};
 #[cfg(target_os = "macos")]
 use crate::mac::run;
@@ -48,7 +50,13 @@ impl InputRecorder {
             .spawn({
                 let (dropped, stop) = (Arc::clone(&dropped), Arc::clone(&stop));
                 let geometry = options.geometry.clone();
-                move || run(ring, dropped, geometry.as_ref(), shapes, &ready, &stop)
+                move || {
+                    #[cfg(target_os = "linux")]
+                    if let Some(GeometrySource::Feed(feed)) = &geometry {
+                        return crate::fed::run(ring, dropped, feed, shapes, &ready, &stop);
+                    }
+                    run(ring, dropped, geometry.as_ref(), shapes, &ready, &stop);
+                }
             })
             .map_err(|e| InputError::Thread(e.to_string()))?;
         let scale = opened

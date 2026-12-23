@@ -3,8 +3,7 @@
 //! One thread listens to the raw events of the XInput extension, which reach
 //! every client whatever has the focus, and to the changes of the pointer's
 //! shape. Key presses that are not shortcuts are dropped as soon as they are
-//! read and are never stored. Under Wayland, only what goes to applications
-//! that use the X server is seen.
+//! read and are never stored. Under Wayland, `fed` takes over.
 //!
 //! The place of the text being typed is not recorded on Linux yet.
 
@@ -279,7 +278,7 @@ impl Listener {
         let current = match source {
             Some(GeometrySource::Window(id)) => self.desktop.window_geometry(*id),
             Some(GeometrySource::Display(id)) => self.desktop.display_geometry(id),
-            None => None,
+            Some(GeometrySource::Feed(_)) | None => None,
         };
         // A minimized window has no geometry: it keeps its last one.
         if let Some((rect, scale)) = current
@@ -308,7 +307,7 @@ fn colour(argb: u32) -> [u8; 4] {
 }
 
 /// Cursor themes use the names of CSS, or older ones.
-fn cursor_kind(name: &str) -> CursorKind {
+pub(crate) fn cursor_kind(name: &str) -> CursorKind {
     match name {
         "default" | "left_ptr" | "arrow" | "top_left_arrow" => CursorKind::Arrow,
         "text" | "xterm" | "ibeam" => CursorKind::Text,

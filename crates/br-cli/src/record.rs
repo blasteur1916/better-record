@@ -11,6 +11,14 @@ use std::process::ExitCode;
 
 use clap::Args;
 
+/// What the dialog of the desktop offers.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Asked {
+    Display,
+    Window,
+}
+
 #[derive(Debug, Args)]
 pub(crate) struct RecordArgs {
     /// The `.brec` bundle to record into. It must not exist.
@@ -26,6 +34,10 @@ pub(crate) struct RecordArgs {
     /// Window to capture, by the id shown in `br probe` (e.g. 0x1a2b3c).
     #[arg(long)]
     window: Option<String>,
+    /// Lets the desktop ask what to record: the only way under Wayland.
+    #[cfg(target_os = "linux")]
+    #[arg(long, value_name = "WHAT", conflicts_with_all = ["window", "display"])]
+    ask: Option<Asked>,
     /// Length of the capture, in seconds. Defaults to 10 for `--dry`; a
     /// recording runs until Ctrl+C if it is not given.
     #[arg(long)]

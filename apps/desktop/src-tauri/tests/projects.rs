@@ -412,6 +412,9 @@ fn recordings_are_renamed_in_place() {
     bundle(dir.path(), "taken", RecordingStatus::Complete, 0);
     let id = Bundle::open(&root).unwrap().1.id;
 
+    library::rename(&root, "taken").unwrap_err();
+    // Linux tells the case of file names apart.
+    #[cfg(not(target_os = "linux"))]
     library::rename(&root, "Taken").unwrap_err();
     library::rename(&root, "a/b").unwrap_err();
     let held = BundleLock::acquire(&root).unwrap();

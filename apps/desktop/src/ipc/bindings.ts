@@ -21,7 +21,8 @@ export const commands = {
 	listWebcams: (options?: InvokeOptions) => typedError<WebcamSource[], AppError>(__TAURI_INVOKE("list_webcams", undefined, options)),
 	/**
 	 * Starts recording `source` into a new bundle in the user's Videos folder,
-	 * after a countdown if asked. `None` when that was cancelled.
+	 * after a countdown if asked. `None` when that, or the dialog of the desktop,
+	 * was cancelled.
 	 */
 	startRecording: (source: SourceRef, sound: SoundSources, webcam: string | null, options: RecordingOptions, _options?: InvokeOptions) => typedError<RecordingStarted | null, AppError>(__TAURI_INVOKE("start_recording", { source, sound, webcam, options }, _options)),
 	cancelCountdown: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_countdown", undefined, options),
@@ -686,18 +687,30 @@ export type SoundSources = {
 export type SourceKind = "display" | "window";
 
 /**  What to record. */
-export type SourceRef = { kind: "display"; id: string } | { kind: "window"; id: string };
+export type SourceRef = { kind: "display"; id: string } | { kind: "window"; id: string } | 
+/**  Chosen in the dialog of the desktop, among its windows or its displays. */
+{ kind: "asked"; window: boolean };
 
 export type Sources = Sources_Serialize | Sources_Deserialize;
 
 export type Sources_Deserialize = {
 	displays: DisplaySource_Deserialize[],
 	windows: WindowSource_Deserialize[],
+	/**
+	 *  The desktop does not list them (Wayland): it asks the user itself when a
+	 *  recording starts, and both lists are empty.
+	 */
+	asked: boolean,
 };
 
 export type Sources_Serialize = {
 	displays: DisplaySource_Serialize[],
 	windows: WindowSource_Serialize[],
+	/**
+	 *  The desktop does not list them (Wayland): it asks the user itself when a
+	 *  recording starts, and both lists are empty.
+	 */
+	asked: boolean,
 };
 
 /**  A click, a keyboard shortcut or a typed text of the recording. */

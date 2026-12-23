@@ -13,7 +13,7 @@ import { useSound, type SoundChoice } from "./useSound";
 import { useWebcam, type WebcamChoice } from "./useWebcam";
 import { t } from "../../i18n";
 
-type Kind = SourceRef["kind"];
+type Kind = "display" | "window";
 
 const kinds = [
   { value: "display", label: t("Display"), icon: "display" },
@@ -23,6 +23,10 @@ const kinds = [
 type Card = { id: string; title: string; detail: string; ratio: number };
 
 function cards(sources: Sources, kind: Kind): Card[] {
+  if (sources.asked) {
+    const title = kind === "display" ? t("Choose a display") : t("Choose a window");
+    return [{ id: kind, title, detail: t("Your desktop asks which one when you start recording."), ratio: 16 / 9 }];
+  }
   if (kind === "display") {
     return sources.displays.map((d) => ({
       id: d.id,
@@ -60,6 +64,8 @@ export function NewRecordingView({ sources, recorder, settings }: Props) {
   const chosen = selected?.kind === kind ? list.findIndex((c) => c.id === selected.id) : -1;
   const at = Math.max(0, chosen);
   const card = list[at] ?? null;
+  const asked = sources.sources?.asked ?? false;
+  const source: SourceRef | null = !card ? null : asked ? { kind: "asked", window: kind === "window" } : { kind, id: card.id };
 
   // What is there now: when the view opens, a recording ends, or the app is
   // used again after another one.
@@ -82,7 +88,7 @@ export function NewRecordingView({ sources, recorder, settings }: Props) {
 
   // Read again by the shortcut when it is pressed.
   useEffect(() => {
-    if (card) rememberChoice({ source: { kind, id: card.id }, sound: sound.sources, webcam: webcam.webcam?.id ?? null });
+    if (source) rememberChoice({ source, sound: sound.sources, webcam: webcam.webcam?.id ?? null });
   });
 
   const previews = usePreviews(
@@ -90,7 +96,7 @@ export function NewRecordingView({ sources, recorder, settings }: Props) {
     card?.id ?? null,
     list.filter((_, i) => i !== at && Math.abs(i - at) <= SIDE).map((c) => c.id),
     sources.sources,
-    { enabled: idle, withoutApp: settings.minimize },
+    { enabled: idle && !asked, withoutApp: settings.minimize },
   );
 
   if (recorder.status === "recording" || recorder.status === "stopping") {
@@ -135,7 +141,7 @@ export function NewRecordingView({ sources, recorder, settings }: Props) {
                   card={c}
                   icon={kind}
                   offset={i - at}
-                  picture={previews[c.id]}
+                  picture={asked ? null : previews[c.id]}
                   disabled={!idle}
                   onSelect={() => {
                     select(i);
@@ -193,7 +199,7 @@ export function NewRecordingView({ sources, recorder, settings }: Props) {
             busy={recorder.status === "starting"}
             disabled={card === null || !idle}
             onClick={() => {
-              if (card) recorder.start({ kind, id: card.id }, sound.sources, webcam.webcam?.id ?? null);
+              if (source) recorder.start(source, sound.sources, webcam.webcam?.id ?? null);
             }}
           >
             {t("Record")}

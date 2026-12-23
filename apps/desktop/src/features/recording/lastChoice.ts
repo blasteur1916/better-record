@@ -13,6 +13,8 @@ export function rememberChoice(choice: Choice) {
 export async function currentChoice(): Promise<Choice | null> {
   const sources = await call(commands.listSources());
   const { source, sound, webcam } = last ?? { source: null, ...(await saved()) };
+  if (sources.asked) return { source: source?.kind === "asked" ? source : { kind: "asked", window: false }, sound, webcam };
+  if (source?.kind === "asked") return null;
   const among = source?.kind === "window" ? sources.windows : sources.displays;
   if (source && among.some((s) => s.id === source.id)) return { source, sound, webcam };
   const display = sources.displays[0];

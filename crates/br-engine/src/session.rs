@@ -296,10 +296,25 @@ impl RecordingSession {
         let geometry_source = match &config.target {
             CaptureTarget::Display(id) => GeometrySource::Display(id.clone()),
             CaptureTarget::Window(id) => GeometrySource::Window(*id),
+            #[cfg(target_os = "linux")]
+            CaptureTarget::Picked(_) => {
+                br_input::warm_up();
+                let pointer = capture.pointer().map(GeometrySource::Feed);
+                pointer.ok_or_else(|| EngineError::Internal("the capture has no pointer".into()))?
+            }
         };
         let (rect, scale) = match &config.target {
             CaptureTarget::Display(id) => br_platform::display_geometry(id),
             CaptureTarget::Window(id) => br_platform::window_geometry(*id),
+            // Places are given inside the picture.
+            #[cfg(target_os = "linux")]
+            CaptureTarget::Picked(_) => {
+                let size = capture_info.initial_size;
+                Some((
+                    br_core::PhysicalRect::new(0, 0, size.width, size.height),
+                    br_core::ScaleFactor::IDENTITY,
+                ))
+            }
         }
         .ok_or_else(|| EngineError::Internal("the capture target has no geometry".into()))?;
         project.segments.push(Segment {
@@ -682,6 +697,20 @@ fn segment_paths(id: SegmentId) -> Result<SegmentFiles, EngineError> {
 
 /// How the project describes the target, and the display it is shown on.
 fn describe_target(target: &CaptureTarget) -> Result<(CaptureSource, Option<br_platform::DisplayInfo>), EngineError> {
+    #[cfg(target_os = "linux")]
+    if let CaptureTarget::Picked(picked) = target {
+        let source = match picked.what() {
+            br_capture::portal::What::Display => CaptureSource::Display {
+                display_id: br_core::DisplayId::new("portal"),
+                name: picked.name().to_owned(),
+            },
+            br_capture::portal::What::Window => CaptureSource::Window {
+                title: picked.name().to_owned(),
+                executable: None,
+            },
+        };
+        return Ok((source, None));
+    }
     let displays = br_platform::list_displays()?;
     match target {
         CaptureTarget::Display(id) => {
@@ -715,5 +744,7 @@ fn describe_target(target: &CaptureTarget) -> Result<(CaptureSource, Option<br_p
                 display,
             ))
         }
+        #[cfg(target_os = "linux")]
+        CaptureTarget::Picked(_) => Err(EngineError::Internal("described above".into())),
     }
 }

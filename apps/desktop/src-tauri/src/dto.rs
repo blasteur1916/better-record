@@ -48,14 +48,25 @@ pub struct WindowSource {
 pub struct Sources {
     pub displays: Vec<DisplaySource>,
     pub windows: Vec<WindowSource>,
+    /// The desktop does not list them (Wayland): it asks the user itself when a
+    /// recording starts, and both lists are empty.
+    pub asked: bool,
 }
 
 /// What to record.
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SourceRef {
-    Display { id: String },
-    Window { id: String },
+    Display {
+        id: String,
+    },
+    Window {
+        id: String,
+    },
+    /// Chosen in the dialog of the desktop, among its windows or its displays.
+    Asked {
+        window: bool,
+    },
 }
 
 /// Which sounds to record with it.

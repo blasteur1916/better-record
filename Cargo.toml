@@ -69,6 +69,10 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "objc2-core-foundation"] }
 objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std", "SCShareableContent", "SCStream", "block2", "dispatch2", "libc", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
 objc2-video-toolbox = { version = "0.3.2", default-features = false, features = ["std", "VTCompressionProperties", "VTCompressionSession", "VTDecompressionProperties", "VTDecompressionSession", "VTErrors", "VTPixelTransferProperties", "VTSession", "VTVideoEncoderList", "block2", "objc2", "objc2-core-media", "objc2-core-video"] }
+# PipeWire carries the screen of a Wayland desktop, zbus asks the desktop for it.
+pipewire = "0.10.1"
+xcursor = "0.3.12"
+zbus = "5.19.0"
 x11rb = { version = "0.14.0", features = ["composite", "damage", "randr", "resource_manager", "screensaver", "shm", "xfixes", "xinput"] }
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
 tempfile = "3.27.0"

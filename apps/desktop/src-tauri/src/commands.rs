@@ -71,7 +71,8 @@ pub async fn list_webcams() -> Result<Vec<WebcamSource>, AppError> {
 }
 
 /// Starts recording `source` into a new bundle in the user's Videos folder,
-/// after a countdown if asked. `None` when that was cancelled.
+/// after a countdown if asked. `None` when that, or the dialog of the desktop,
+/// was cancelled.
 #[tauri::command]
 pub async fn start_recording(
     app: AppHandle,
@@ -83,6 +84,9 @@ pub async fn start_recording(
     blocking(move || {
         // Its GPU device and its decoder would work beside the recording.
         app.state::<Viewport>().shared().close();
+        let Some(target) = crate::sources::choose(&source)? else {
+            return Ok(None);
+        };
         if options.minimize {
             minimize(&app);
         }
@@ -90,7 +94,7 @@ pub async fn start_recording(
             Ok(None)
         } else {
             app.state::<Recorder>()
-                .start(&app, &source, &sound, webcam, options)
+                .start(&app, &source, target, &sound, webcam, options)
                 .map(Some)
         };
         if options.minimize && !matches!(started, Ok(Some(_))) {

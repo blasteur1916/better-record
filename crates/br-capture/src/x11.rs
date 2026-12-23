@@ -5,16 +5,15 @@
 //! Like on Windows, the thread never waits for the consumer: a frame it has
 //! no room for is dropped and counted.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use br_core::{MonotonicClock, PhysicalRect, PhysicalSize, WindowId};
 use br_platform::SystemClock;
 use br_platform::x11::{Desktop, Grabber, Redirected};
-use serde::Serialize;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::damage::{ConnectionExt as _, Damage, ReportLevel};
@@ -22,68 +21,11 @@ use x11rb::protocol::xfixes::{ConnectionExt as _, Region};
 use x11rb::protocol::xproto::Window;
 
 use crate::cadence::FrameTiming;
-use crate::{CaptureError, CaptureOptions, CaptureStats, CaptureTarget, EndReason};
+use crate::linux::{CHANNEL_CAPACITY, CaptureInfo, Frame, Shared, lock};
+use crate::{CaptureError, CaptureOptions, CaptureTarget, EndReason};
 
-/// Frames waiting for the consumer.
-const CHANNEL_CAPACITY: usize = 2;
 /// How often a display that shows nothing new is checked to still exist.
 const CHECK_PERIOD: Duration = Duration::from_secs(1);
-
-/// What the session could configure, reported once at start.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CaptureInfo {
-    pub source_name: String,
-    /// Size of the source when the session started.
-    pub initial_size: PhysicalSize,
-    /// The pointer is not drawn into frames (we render our own).
-    pub cursor_excluded: bool,
-    pub frame_interval_ms: f64,
-}
-
-/// One captured picture. Its memory is used again once it is dropped.
-#[derive(Debug)]
-pub struct Frame {
-    pub timing: FrameTiming,
-    pub content_size: PhysicalSize,
-    /// BGRX rows without padding.
-    pixels: Vec<u8>,
-    recycle: Sender<Vec<u8>>,
-}
-
-impl Frame {
-    pub fn pixels(&self) -> &[u8] {
-        &self.pixels
-    }
-
-    /// Bytes from a row to the next.
-    pub fn stride(&self) -> usize {
-        self.content_size.width as usize * 4
-    }
-}
-
-impl Drop for Frame {
-    fn drop(&mut self) {
-        // The capture may be over: the memory is then freed here.
-        let _ = self.recycle.send(std::mem::take(&mut self.pixels));
-    }
-}
-
-#[derive(Default)]
-struct Shared {
-    stop: AtomicBool,
-    end: Mutex<Option<EndReason>>,
-    last_size: Mutex<PhysicalSize>,
-    delivered: AtomicU64,
-    dropped: AtomicU64,
-    resizes: AtomicU64,
-    errors: AtomicU64,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    // Plain data: a panic elsewhere cannot leave it inconsistent.
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 /// A capture. Dropping it stops it.
 #[derive(Debug)]
@@ -93,12 +35,6 @@ pub struct X11Capture {
     shared: Arc<Shared>,
     start: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
-}
-
-impl std::fmt::Debug for Shared {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Shared").finish_non_exhaustive()
-    }
 }
 
 impl X11Capture {
@@ -118,6 +54,7 @@ impl X11Capture {
                 let title = Window::try_from(id.as_raw()).ok().and_then(|w| desktop.title(w));
                 (title.unwrap_or_default(), place.on_screen.size())
             }
+            CaptureTarget::Picked(_) => return Err(not_found()),
         };
         let (sender, frames) = sync_channel(CHANNEL_CAPACITY);
         let (start, started) = channel();
@@ -170,20 +107,8 @@ impl X11Capture {
         &self.info
     }
 
-    pub fn end_reason(&self) -> Option<EndReason> {
-        *lock(&self.shared.end)
-    }
-
-    pub fn stats(&self) -> CaptureStats {
-        let s = &self.shared;
-        CaptureStats {
-            delivered: s.delivered.load(Ordering::Relaxed),
-            dropped_backpressure: s.dropped.load(Ordering::Relaxed),
-            pool_starvations: 0,
-            resizes: s.resizes.load(Ordering::Relaxed),
-            callback_errors: s.errors.load(Ordering::Relaxed),
-            last_content_size: *lock(&s.last_size),
-        }
+    pub(crate) fn shared(&self) -> &Shared {
+        &self.shared
     }
 }
 
@@ -335,10 +260,6 @@ impl Output<'_> {
         let picture = grabber.grab(desktop, drawable, rect)?;
         pixels.clear();
         pixels.extend_from_slice(picture.bgrx);
-        let previous = std::mem::replace(&mut *lock(&self.shared.last_size), rect.size());
-        if previous != rect.size() {
-            self.shared.resizes.fetch_add(1, Ordering::Relaxed);
-        }
         let frame = Frame {
             timing: FrameTiming {
                 pts,
@@ -349,11 +270,7 @@ impl Output<'_> {
             pixels,
             recycle: self.recycle.clone(),
         };
-        match self.sender.try_send(frame) {
-            Ok(()) => self.shared.delivered.fetch_add(1, Ordering::Relaxed),
-            Err(TrySendError::Full(_)) => self.shared.dropped.fetch_add(1, Ordering::Relaxed),
-            Err(TrySendError::Disconnected(_)) => 0,
-        };
+        self.shared.send(self.sender, frame);
         Ok(())
     }
 }
@@ -415,6 +332,7 @@ fn run(
                 ticks.wait();
             }
         }
+        CaptureTarget::Picked(_) => return Err(CaptureError::SourceLost),
     }
     Ok(())
 }

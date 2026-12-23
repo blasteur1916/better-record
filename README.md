@@ -51,13 +51,22 @@ The app speaks English, French, Spanish, German, Portuguese and Italian.
 
 | | Windows 10 and 11 | Linux | macOS 12.3+ |
 |---|---|---|---|
-| Recording the screen and sound | Yes | X11 only for now | Yes |
-| Editing and exporting | Yes | Being finished | Being finished |
+| Recording the screen and sound | Yes | Yes (Wayland and X11) | Yes |
+| Editing and exporting | Yes | Yes | Being finished |
 | Webcam | Yes | Not yet | Not yet |
 | Zoom on what you type | Yes | Not yet | Not yet |
 
-On Linux and macOS, recording is tested with the command line, `br`. The app
-itself is being ported. Recording has not been tried on a computer with an AMD
+The Linux version has only run on virtual desktops (X11, and GNOME under
+Wayland) so far. On macOS, recording is tested with the command line, `br`, and
+the app itself is being ported.
+
+Under Wayland, your desktop asks what to record each time, and does not tell
+apps about clicks. To get the clicks, and the automatic zooms on them, let your
+user read the mouse: `sudo usermod -aG input $USER`, then log in again. This
+lets every program you run read your mouse and keyboard, so it is your choice.
+Better Record never opens the keyboard.
+
+Recording has not been tried on a computer with an AMD
 card yet: [tell us](https://github.com/blasteur1916/better-record/issues) how
 it goes.
 
@@ -86,7 +95,8 @@ You need:
 - [Node](https://nodejs.org) 25 and [pnpm](https://pnpm.io)
 - CMake and LLVM (libclang), for speech recognition. On Windows, Visual
   Studio's C++ tools include CMake
-- On Linux, also `libwebkit2gtk-4.1-dev`, `librsvg2-dev` and the Vulkan driver
+- On Linux, also `libwebkit2gtk-4.1-dev`, `librsvg2-dev`,
+  `libpipewire-0.3-dev` and the Vulkan driver
   of your graphics card
 
 ```sh

@@ -40,8 +40,9 @@ windows = { workspace = true, features = [
 windows = { workspace = true, features = ["Win32_System_LibraryLoader"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-libc = { workspace = true }
+pipewire = { workspace = true }
 x11rb = { workspace = true }
+zbus = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }

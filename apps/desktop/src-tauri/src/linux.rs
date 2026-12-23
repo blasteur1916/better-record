@@ -15,3 +15,20 @@ pub(crate) fn prepare() {
 }
 
 const DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+
+/// Puts a minimized window back in front. `set_focus` leaves it out as long as
+/// it is minimized, and GNOME only brings back a window that asks for the focus.
+pub(crate) fn activate(window: &tauri::WebviewWindow) {
+    use gtk::prelude::GtkWindowExt as _;
+    let target = window.clone();
+    let asked = window.run_on_main_thread(move || match target.gtk_window() {
+        Ok(gtk) => {
+            gtk.deiconify();
+            gtk.present();
+        }
+        Err(e) => tracing::warn!("bringing the window back: {e}"),
+    });
+    if let Err(e) = asked {
+        tracing::warn!("bringing the window back: {e}");
+    }
+}

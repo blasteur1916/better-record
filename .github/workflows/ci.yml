@@ -33,19 +33,12 @@ jobs:
 
   # macOS runners can queue for 30+ minutes, so they do not gate pushes: the
   # macOS code is linted here by cross-compilation, and tested in macos.yml.
-  # The desktop app (apps/desktop) is Windows-only in Phase 1: it is linted,
-  # tested and its IPC bindings checked on Windows, and left out elsewhere
-  # (on Linux it would also need the WebKitGTK system libraries).
   check:
     name: clippy + test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            exclude: ""
-          - os: ubuntu-latest
-            exclude: --exclude br-desktop
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     env:
       # br-input tests inject real mouse and keyboard input (Windows only).
@@ -55,15 +48,18 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # A software graphics card for the renderer's tests, and what builds
-      # whisper.cpp (the Windows image has it already).
+      # A software graphics card for the renderer's tests, what builds
+      # whisper.cpp (the Windows image has it already), PipeWire and WebKitGTK.
       - name: Install system packages
         if: matrix.os == 'ubuntu-latest'
-        run: sudo apt-get update && sudo apt-get install --yes mesa-vulkan-drivers libvulkan1 cmake clang libclang-dev
+        run: >
+          sudo apt-get update && sudo apt-get install --yes
+          mesa-vulkan-drivers libvulkan1 cmake clang libclang-dev
+          libpipewire-0.3-dev libwebkit2gtk-4.1-dev librsvg2-dev
       - name: Clippy
-        run: cargo clippy --workspace ${{ matrix.exclude }} --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
-        run: cargo test --workspace ${{ matrix.exclude }} --all-targets --locked
+        run: cargo test --workspace --all-targets --locked
       # On a display of its own: the test moves the pointer and types.
       - name: Record a window on X11
         if: matrix.os == 'ubuntu-latest'
@@ -71,7 +67,7 @@ jobs:
           BR_TEST_X11: "1"
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" cargo test -p br-cli --test record_x11 --locked
       - name: Doc tests
-        run: cargo test --workspace ${{ matrix.exclude }} --doc --locked
+        run: cargo test --workspace --doc --locked
       # The tests regenerate apps/desktop/src/ipc/bindings.ts from the Rust
       # commands: the committed file must match.
       - name: IPC bindings are up to date
@@ -104,6 +100,8 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install --yes libpipewire-0.3-dev clang libclang-dev
       - run: cargo doc --workspace --exclude br-desktop --no-deps --locked
 
   frontend:

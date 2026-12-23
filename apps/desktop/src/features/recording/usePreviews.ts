@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { call, commands, type SourceRef } from "../../ipc";
+import { call, commands } from "../../ipc";
 
 /** Width asked for the picture in the middle, and for its neighbours. */
 const LARGE = 1120;
@@ -19,7 +19,7 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
  * when `fresh` changes, because the app must leave the picture for it.
  */
 export function usePreviews(
-  kind: SourceRef["kind"],
+  kind: "display" | "window",
   selected: string | null,
   neighbours: readonly string[],
   fresh: unknown,

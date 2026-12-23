@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use br_capture::CaptureTarget;
 use br_codec::EncoderPreference;
 use br_core::ErrorCode;
 use br_engine::session::{MicrophoneChoice, RecordingConfig, RecordingSession, SessionSummary, SoundConfig};
@@ -59,6 +60,7 @@ impl Recorder {
         &self,
         app: &AppHandle,
         source: &SourceRef,
+        target: CaptureTarget,
         sound: &SoundSources,
         webcam: Option<String>,
         options: RecordingOptions,
@@ -76,7 +78,7 @@ impl Recorder {
         }
         let session = RecordingSession::start(&RecordingConfig {
             bundle: bundle.clone(),
-            target: crate::sources::target(source)?,
+            target,
             fps: match options.frame_rate {
                 ExportFrameRate::Fps30 => 30,
                 ExportFrameRate::Fps60 => 60,

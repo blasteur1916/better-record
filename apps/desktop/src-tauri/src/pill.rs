@@ -41,8 +41,11 @@ pub fn show(app: &AppHandle, source: &SourceRef) {
 /// what is over it.
 #[cfg(target_os = "linux")]
 fn away_from(source: &SourceRef) -> Result<Option<SourceRef>, AppError> {
-    let SourceRef::Display { id } = source else {
-        return Ok(Some(source.clone()));
+    let id = match source {
+        SourceRef::Display { id } => id,
+        SourceRef::Window { .. } | SourceRef::Asked { window: true } => return Ok(Some(source.clone())),
+        // Which one it is, is not told.
+        SourceRef::Asked { window: false } => return Ok(None),
     };
     let other = br_platform::list_displays()?.into_iter().find(|d| d.id.as_str() != id);
     Ok(other.map(|d| SourceRef::Display {
@@ -107,6 +110,7 @@ fn display_of(source: &SourceRef) -> Result<Option<(PhysicalRect, f64)>, AppErro
             .into_iter()
             .find(|w| w.id.to_string() == *id)
             .and_then(|w| displays.iter().find(|d| Some(&d.id) == w.display.as_ref())),
+        SourceRef::Asked { .. } => None,
     };
     Ok(display.or_else(|| displays.first()).map(|d| (d.bounds, d.scale.get())))
 }

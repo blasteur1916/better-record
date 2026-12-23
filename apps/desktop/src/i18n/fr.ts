@@ -334,6 +334,9 @@ const fr = {
   "Version {version} is available.": "La version {version} est disponible.",
   "Update": "Mettre à jour",
   "wait for the end of the recording or the export": "attends la fin de l'enregistrement ou de l'export",
+  "Choose a display": "Choisis un écran",
+  "Choose a window": "Choisis une fenêtre",
+  "Your desktop asks which one when you start recording.": "Ton bureau te demande quoi enregistrer au moment de démarrer.",
 } as const;
 
 /** Every text of the interface, in English. */

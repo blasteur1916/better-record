@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use br_capture::CaptureTarget;
 use br_capture::EndReason;
 use br_codec::EncoderPreference;
 use br_core::MediaTime;
@@ -121,9 +122,21 @@ pub(crate) fn run_out(args: &RecordArgs, out: &Path) -> ExitCode {
     }
 }
 
+fn target(args: &RecordArgs) -> Result<CaptureTarget, EngineError> {
+    #[cfg(target_os = "linux")]
+    if let Some(asked) = args.ask {
+        use br_capture::portal::{What, pick};
+        let picked = pick(match asked {
+            super::Asked::Display => What::Display,
+            super::Asked::Window => What::Window,
+        })?;
+        return Ok(CaptureTarget::Picked(picked));
+    }
+    Ok(resolve_target(args, &list_displays()?)?.0)
+}
+
 fn start(args: &RecordArgs, out: &Path) -> Result<RecordingSession, EngineError> {
-    let displays = list_displays()?;
-    let (target, _) = resolve_target(args, &displays)?;
+    let target = target(args)?;
     RecordingSession::start(&RecordingConfig {
         bundle: out.to_path_buf(),
         target,

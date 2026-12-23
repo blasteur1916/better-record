@@ -16,6 +16,14 @@ use crate::thumbnail;
 /// left out: they have nothing to capture until restored. The app's own
 /// windows are never listed (`br_platform::list_windows`).
 pub fn list() -> Result<Sources, AppError> {
+    #[cfg(target_os = "linux")]
+    if br_capture::portal::is_needed() {
+        return Ok(Sources {
+            displays: Vec::new(),
+            windows: Vec::new(),
+            asked: true,
+        });
+    }
     let displays = br_platform::list_displays()?
         .into_iter()
         .map(|d| DisplaySource {
@@ -41,7 +49,11 @@ pub fn list() -> Result<Sources, AppError> {
             })
         })
         .collect();
-    Ok(Sources { displays, windows })
+    Ok(Sources {
+        displays,
+        windows,
+        asked: false,
+    })
 }
 
 /// Rounded to the nearest whole number, within `u32`.
@@ -55,7 +67,22 @@ fn whole(v: f64) -> u32 {
     n
 }
 
-pub fn target(source: &SourceRef) -> Result<CaptureTarget, AppError> {
+/// What to record. For [`SourceRef::Asked`], shows the dialog of the desktop
+/// and waits: `None` when the user closed it.
+pub fn choose(source: &SourceRef) -> Result<Option<CaptureTarget>, AppError> {
+    #[cfg(target_os = "linux")]
+    if let SourceRef::Asked { window } = source {
+        use br_capture::portal::{What, pick};
+        return match pick(if *window { What::Window } else { What::Display }) {
+            Ok(picked) => Ok(Some(CaptureTarget::Picked(picked))),
+            Err(br_capture::CaptureError::Cancelled) => Ok(None),
+            Err(e) => Err(AppError::new(e.code(), e.to_string())),
+        };
+    }
+    target(source).map(Some)
+}
+
+fn target(source: &SourceRef) -> Result<CaptureTarget, AppError> {
     match source {
         SourceRef::Display { id } => Ok(CaptureTarget::Display(DisplayId::new(id.as_str()))),
         SourceRef::Window { id } => {
@@ -65,6 +92,7 @@ pub fn target(source: &SourceRef) -> Result<CaptureTarget, AppError> {
                 .ok_or_else(|| AppError::new(ErrorCode::SourceNotFound, format!("invalid window id {id:?}")))?;
             Ok(CaptureTarget::Window(WindowId::from_raw(raw)))
         }
+        SourceRef::Asked { .. } => Err(AppError::new(ErrorCode::Unsupported, "this desktop does not ask")),
     }
 }
 
@@ -77,6 +105,8 @@ pub fn preview(source: &SourceRef, width: u32) -> Result<String, AppError> {
     let picture = match target(source)? {
         CaptureTarget::Display(id) => br_platform::display_preview(&id, width)?,
         CaptureTarget::Window(id) => br_platform::window_preview(id, width)?,
+        #[cfg(target_os = "linux")]
+        CaptureTarget::Picked(_) => return Err(AppError::internal("the desktop shows this source itself")),
     };
     let png = thumbnail::encode_png(&picture.rgba, picture.width, picture.height)?;
     Ok(format!("data:image/png;base64,{}", thumbnail::base64(&png)))

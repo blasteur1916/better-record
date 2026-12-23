@@ -336,6 +336,9 @@ const pt: Dictionary = {
   "Version {version} is available.": "A versão {version} está disponível.",
   "Update": "Atualizar",
   "wait for the end of the recording or the export": "aguarde o fim da gravação ou da exportação",
+  "Choose a display": "Escolha uma tela",
+  "Choose a window": "Escolha uma janela",
+  "Your desktop asks which one when you start recording.": "Sua área de trabalho pergunta qual ao iniciar a gravação.",
 };
 
 export default pt;

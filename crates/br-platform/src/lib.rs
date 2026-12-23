@@ -24,6 +24,10 @@ mod unix;
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod pointer;
+#[cfg(target_os = "linux")]
+pub use pointer::{PointerFeed, PointerNews, PointerShape};
 /// The X server, for other Linux backends of this workspace.
 #[cfg(target_os = "linux")]
 pub mod x11 {
