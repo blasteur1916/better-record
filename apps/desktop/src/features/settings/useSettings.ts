@@ -17,6 +17,8 @@ export type Values = {
   openEditor: boolean;
   exportResolution: ExportResolution;
   exportRate: ExportFrameRate;
+  /** The tutorial was seen, or skipped. */
+  toured: boolean;
 };
 
 const defaults: Values = {
@@ -29,6 +31,7 @@ const defaults: Values = {
   openEditor: true,
   exportResolution: "hd",
   exportRate: "fps60",
+  toured: false,
 };
 
 /** What each setting may be; anything else saved is ignored. */
@@ -42,6 +45,7 @@ const allowed: { readonly [K in keyof Values]: readonly Values[K][] } = {
   openEditor: [true, false],
   exportResolution: ["hd", "uhd"],
   exportRate: ["fps30", "fps60"],
+  toured: [true, false],
 };
 
 const text = (value: string | boolean) => (value === true ? "on" : value === false ? "off" : value);
@@ -63,6 +67,7 @@ export function readSettings(get: (key: string) => string | null): Values {
     openEditor: read("openEditor", get("openEditor")),
     exportResolution: read("exportResolution", get("exportResolution")),
     exportRate: read("exportRate", get("exportRate")),
+    toured: read("toured", get("toured")),
   };
 }
 

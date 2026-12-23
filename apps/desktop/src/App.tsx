@@ -19,6 +19,7 @@ import { TopNav, type Page } from "./features/shell/TopNav";
 import { useSources } from "./features/sources/useSources";
 import { call, commands, describe, events, useEvent, type RecordingFinished } from "./ipc";
 import { t, translated } from "./i18n";
+import { TourView } from "./features/tour/TourView";
 import { appear, Button, Callout, Logo } from "./ui";
 
 type View = Page | "editor";
@@ -52,7 +53,10 @@ export function App() {
   );
 
   const { refresh } = library;
-  const { openEditor } = settings;
+  const { openEditor, set } = settings;
+  const endTour = useCallback(() => {
+    set("toured", true);
+  }, [set]);
   const onFinished = useCallback(
     (f: RecordingFinished) => {
       refresh();
@@ -164,8 +168,19 @@ export function App() {
     );
   }
 
+  // At the first start, in place of the library.
+  const touring = view === "library" && !settings.toured;
+
   const pages: Record<Page, ReactNode> = {
-    library: (
+    library: touring ? (
+      <TourView
+        onDone={endTour}
+        onRecord={() => {
+          endTour();
+          setView("record");
+        }}
+      />
+    ) : (
       <LibraryView
         library={library}
         onOpen={openPath}
@@ -178,7 +193,17 @@ export function App() {
     ),
     record: <NewRecordingView sources={sources} recorder={recorder} settings={settings} />,
     settings: (
-      <SettingsView settings={settings} folder={folder} onRevealFolder={revealFolder} onFolderChanged={refresh} updating={updating} />
+      <SettingsView
+        settings={settings}
+        folder={folder}
+        onRevealFolder={revealFolder}
+        onFolderChanged={refresh}
+        updating={updating}
+        onTour={() => {
+          set("toured", false);
+          setView("library");
+        }}
+      />
     ),
   };
 
@@ -200,7 +225,7 @@ export function App() {
             </Callout>
           </div>
         )}
-        {view === "library" && !later && (updating.state.kind === "available" || updating.state.kind === "installing") && (
+        {view === "library" && !touring && !later && (updating.state.kind === "available" || updating.state.kind === "installing") && (
           <div className="relative z-10 shrink-0 px-10 pb-2">
             <Callout
               tone="neutral"
@@ -219,7 +244,7 @@ export function App() {
         )}
         <AnimatePresence mode="wait" initial={false}>
           <motion.main
-            key={view}
+            key={touring ? "tour" : view}
             initial={{ opacity: 0, y: 10, scale: 0.995 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, transition: { duration: 0.14 } }}

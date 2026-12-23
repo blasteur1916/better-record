@@ -102,8 +102,11 @@ jobs:
           osascript -e 'tell application "System Events" to tell process "better-record" to set position of window 1 to {0, 30}' || true
           osascript -e 'tell application "System Events" to tell process "better-record" to get {position, size} of window 1' || true
           sleep 1
-          screencapture -x shots/1-library.png
           shot() { screencapture -x "shots/$1.png"; }
+          # The tutorial of the first start: a page further, then skipped.
+          shot 0-tutorial
+          cliclick c:600,400 kp:arrow-right; sleep 2; shot 0-tutorial-2
+          cliclick kp:esc; sleep 2; shot 1-library
           cliclick c:190,360; sleep 7; shot 2-editor
           cliclick c:870,690; sleep 2; shot 3-playing
           cliclick kp:space; sleep 1

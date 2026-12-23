@@ -18,6 +18,7 @@ type Props = {
   /** The recordings are now elsewhere. */
   onFolderChanged: () => void;
   updating: Updating;
+  onTour: () => void;
 };
 
 const countdowns = [
@@ -35,7 +36,7 @@ const resolutions = [
   { value: "uhd", label: "4K" },
 ] as const;
 
-export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged, updating }: Props) {
+export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged, updating, onTour }: Props) {
   const [version, setVersion] = useState("");
   const [smooth, setSmooth] = useState(false);
   const typingAllowed = useTypingAllowed();
@@ -202,6 +203,11 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
               }}
             >
               {t("Show logs")}
+            </Button>
+          </Row>
+          <Row icon="play" title={t("Tutorial")} detail={t("How the app works, in five pages")}>
+            <Button size="sm" onClick={onTour}>
+              {t("Watch again")}
             </Button>
           </Row>
           <Row icon="report" title={t("Something does not work?")} detail={t("Opens a form in your browser. Nothing is sent without you.")}>
