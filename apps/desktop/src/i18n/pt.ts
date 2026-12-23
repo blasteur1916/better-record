@@ -273,6 +273,8 @@ const pt: Dictionary = {
   "On": "Ativado",
   "Previous": "Anterior",
   "Next": "Seguinte",
+  "Remove from the video": "Remover do vídeo",
+  "Show in the video again": "Mostrar de novo no vídeo",
 };
 
 export default pt;

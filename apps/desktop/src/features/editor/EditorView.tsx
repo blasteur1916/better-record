@@ -115,7 +115,7 @@ export function EditorView({
     () =>
       (recorded ?? []).flatMap((e) => {
         const at = shownAt(clips, e.timeMs);
-        return at === null ? [] : [{ ...e, timeMs: Math.round(at) }];
+        return at === null ? [] : [{ ...e, timeMs: Math.round(at), recordedMs: e.timeMs }];
       }),
     [recorded, clips],
   );
@@ -366,6 +366,8 @@ export function EditorView({
                 onSeek={player.seek}
                 showShortcuts={project.appearance.showShortcuts}
                 onShowShortcuts={(showShortcuts) => { onAppearance({ ...project.appearance, showShortcuts }); }}
+                hidden={project.appearance.hiddenShortcuts}
+                onHidden={(hiddenShortcuts) => { onAppearance({ ...project.appearance, hiddenShortcuts }); }}
               />
             ))}
         </div>

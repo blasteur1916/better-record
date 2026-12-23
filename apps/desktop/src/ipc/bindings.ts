@@ -197,6 +197,8 @@ export type Appearance = {
 	closeText: boolean,
 	/**  Show the keyboard shortcuts used. */
 	showShortcuts: boolean,
+	/**  The shortcuts left out, by their `time_ms`. */
+	hiddenShortcuts: number[],
 	/**  How zooms follow the cursor. */
 	follow: CameraFollow,
 	/**  How much the video tilts while the camera moves. Percent, 0 to 100. */

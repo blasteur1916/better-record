@@ -68,6 +68,11 @@ impl std::fmt::Debug for GpuContext {
 static SHARED: Mutex<Weak<GpuContext>> = Mutex::new(Weak::new());
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
+/// Room for the views of all live bind groups. The device allocates the table
+/// at once: the default (a million) took 61 MB of system memory on an Intel
+/// GPU, for the few hundred that are ever in use.
+const MAX_BINDINGS: u32 = 16_384;
+
 impl GpuContext {
     /// The process's device: the live one if it satisfies `request` and is
     /// not lost, else a new one. Never two live devices at once.
@@ -134,6 +139,10 @@ impl GpuContext {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("br-gpu"),
             required_features,
+            required_limits: wgpu::Limits {
+                max_non_sampler_bindings: MAX_BINDINGS,
+                ..wgpu::Limits::default()
+            },
             // Small blocks: the default ones reserve hundreds of MB at once.
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()

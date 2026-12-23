@@ -387,6 +387,8 @@ pub struct Appearance {
     pub close_text: bool,
     /// Show the keyboard shortcuts used.
     pub show_shortcuts: bool,
+    /// The shortcuts left out, by their `time_ms`.
+    pub hidden_shortcuts: Vec<u32>,
     /// How zooms follow the cursor.
     pub follow: CameraFollow,
     /// How much the video tilts while the camera moves. Percent, 0 to 100.

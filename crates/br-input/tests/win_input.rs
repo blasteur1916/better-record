@@ -299,6 +299,7 @@ fn options(dir: &Path, geometry: Option<GeometrySource>) -> (InputOptions, Input
         paths: paths.clone(),
         geometry,
         flush_interval: Duration::from_millis(250),
+        synthetic_shortcuts: true,
     };
     (options, paths)
 }

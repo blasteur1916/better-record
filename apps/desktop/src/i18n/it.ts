@@ -273,6 +273,8 @@ const it: Dictionary = {
   "On": "Attivato",
   "Previous": "Precedente",
   "Next": "Successivo",
+  "Remove from the video": "Rimuovi dal video",
+  "Show in the video again": "Mostra di nuovo nel video",
 };
 
 export default it;

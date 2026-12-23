@@ -184,7 +184,9 @@ impl Recording {
             })
         });
         let labels = if edit.shortcuts.show {
-            self.shortcut(time, canvas).into_iter().collect()
+            self.shortcut(time, canvas, &edit.shortcuts.hidden_ms)
+                .into_iter()
+                .collect()
         } else {
             Vec::new()
         };
@@ -254,11 +256,12 @@ impl Recording {
         Some(cursor)
     }
 
-    /// The last shortcut used, while it is shown.
-    fn shortcut(&mut self, time: MediaTime, canvas: PhysicalSize) -> Option<LabelDraw> {
+    /// The last shortcut used that is not hidden, while it is shown.
+    fn shortcut(&mut self, time: MediaTime, canvas: PhysicalSize, hidden_ms: &[u32]) -> Option<LabelDraw> {
         let t = time.as_nanos();
         let i = self.shortcuts.partition_point(|s| s.0 <= t);
-        let (used, keys) = &self.shortcuts[i.checked_sub(1)?];
+        let hidden = |used: i64| hidden_ms.iter().any(|&ms| i64::from(ms) == used / 1_000_000);
+        let (used, keys) = self.shortcuts[..i].iter().rfind(|s| !hidden(s.0))?;
         let age = t - used;
         if age >= SHORTCUT {
             return None;
@@ -549,6 +552,17 @@ mod tests {
         let label = r.picture(ms(1000), VIDEO, &edit).extras.labels.remove(0);
         assert!((label.x + f64::from(label.image.width) / 2.0 - 500.0).abs() < 1.0 && label.opacity == 1.0);
         assert!(r.picture(ms(2001), VIDEO, &edit).extras.labels.is_empty());
+        // One that is left out shows the one before it, or nothing.
+        r.shortcuts.push((ms(900).as_nanos() + 400_000, vec!["F12".into()]));
+        let width = |r: &mut Recording, edit: &Edit| {
+            let labels = r.picture(ms(1000), VIDEO, edit).extras.labels;
+            labels.first().map(|l| l.image.width)
+        };
+        assert_ne!(width(&mut r, &edit), Some(label.image.width));
+        edit.shortcuts.hidden_ms = vec![900];
+        assert_eq!(width(&mut r, &edit), Some(label.image.width));
+        edit.shortcuts.hidden_ms.push(500);
+        assert_eq!(width(&mut r, &edit), None);
         let blurs = |r: &mut Recording, t| r.picture(ms(t), VIDEO, &edit).extras.blurs.len();
         assert_eq!((blurs(&mut r, 99), blurs(&mut r, 150), blurs(&mut r, 200)), (0, 1, 0));
     }

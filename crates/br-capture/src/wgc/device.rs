@@ -17,7 +17,7 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIAdapter1, IDXGIFactory1,
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIAdapter1, IDXGIDevice3, IDXGIFactory1,
 };
 use windows::core::Interface;
 
@@ -95,6 +95,14 @@ impl fmt::Debug for D3D11Device {
     }
 }
 
+impl Drop for D3D11Device {
+    fn drop(&mut self) {
+        // SAFETY: plain call on the immediate context.
+        unsafe { self.context.ClearState() };
+        self.trim();
+    }
+}
+
 impl D3D11Device {
     pub fn create(selection: &AdapterSelection) -> Result<Arc<Self>, CaptureError> {
         // SAFETY: no preconditions.
@@ -154,6 +162,21 @@ impl D3D11Device {
 
     pub fn adapter(&self) -> &AdapterInfo {
         &self.adapter
+    }
+
+    /// Gives back the memory the driver keeps for later. It does not do so by
+    /// itself, not even when the device goes away: 100 MB and more after a
+    /// recording. What is in use stays; what is needed again is made again,
+    /// so this is for quiet moments.
+    pub fn trim(&self) {
+        // SAFETY: plain call on the immediate context. Released objects are
+        // only destroyed once their work is submitted.
+        unsafe { self.context.Flush() };
+        match self.device.cast::<IDXGIDevice3>() {
+            // SAFETY: plain call; the device stays usable.
+            Ok(device) => unsafe { device.Trim() },
+            Err(e) => tracing::debug!("no IDXGIDevice3: {e}"),
+        }
     }
 }
 

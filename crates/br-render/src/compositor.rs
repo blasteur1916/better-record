@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
+use br_core::PhysicalSize;
 use br_gpu::{GpuContext, wgpu};
 use br_project::schema::Background;
 
@@ -225,6 +226,23 @@ impl Kept {
     }
 }
 
+/// The background picture drawn last.
+struct Wallpaper {
+    name: String,
+    /// Its size, if it was made smaller than the file.
+    smaller: Option<(u32, u32)>,
+    /// `None` if it could not be loaded.
+    group: Option<wgpu::BindGroup>,
+}
+
+impl Wallpaper {
+    /// Whether it is sharp on `canvas`.
+    fn fits(&self, canvas: PhysicalSize) -> bool {
+        self.smaller
+            .is_none_or(|(width, height)| canvas.width <= width && canvas.height <= height)
+    }
+}
+
 /// The draws of a scene, or of what a magnifying glass shows of it.
 struct Layers {
     background: wgpu::BindGroup,
@@ -272,8 +290,7 @@ pub struct Compositor {
     /// Where the project's own pictures are.
     assets: PathBuf,
     cursor_textures: Vec<CursorTexture>,
-    /// The last wallpaper drawn; without a group if it could not be loaded.
-    wallpaper_image: Option<(String, Option<wgpu::BindGroup>)>,
+    wallpaper_image: Option<Wallpaper>,
 }
 
 impl std::fmt::Debug for Compositor {
@@ -638,8 +655,8 @@ impl Compositor {
                 .uniforms
                 .write(gpu, &background_bytes(scene.background, canvas, origin)),
             wallpaper: match scene.background {
-                Background::Wallpaper { name } => self.wallpaper_group(gpu, name, false),
-                Background::Image { path } => self.wallpaper_group(gpu, path.as_str(), true),
+                Background::Wallpaper { name } => self.wallpaper_group(gpu, name, false, parts.layout.canvas),
+                Background::Image { path } => self.wallpaper_group(gpu, path.as_str(), true, parts.layout.canvas),
                 Background::Solid { .. } | Background::LinearGradient { .. } => None,
             },
             frame: self.uniforms.write(gpu, &frame(None)),
@@ -741,21 +758,38 @@ impl Compositor {
         })
     }
 
-    /// The wallpaper `name` on the GPU, kept until another one is drawn.
-    /// `own`: the name is a file of the project.
-    fn wallpaper_group(&mut self, gpu: &GpuContext, name: &str, own: bool) -> Option<wgpu::BindGroup> {
-        if let Some((current, group)) = &self.wallpaper_image
-            && current == name
+    /// The wallpaper `name` on the GPU, large enough for `canvas`, kept until
+    /// another one or a much different size is drawn. `own`: the name is a
+    /// file of the project.
+    fn wallpaper_group(
+        &mut self,
+        gpu: &GpuContext,
+        name: &str,
+        own: bool,
+        canvas: PhysicalSize,
+    ) -> Option<wgpu::BindGroup> {
+        if let Some(current) = &self.wallpaper_image
+            && current.name == name
+            && current.fits(canvas)
         {
-            return group.clone();
+            return current.group.clone();
         }
-        let levels = if own {
+        // Before the next one is made, so that they are never both in memory.
+        self.wallpaper_image = None;
+        let picture = if own {
             Some(crate::wallpapers::read(&self.assets.join(name)))
         } else {
             crate::wallpapers::decode(name)
         };
-        let group = match levels {
-            Some(Ok(levels)) => Some(self.upload_wallpaper(gpu, &levels)),
+        // Of the smaller copy that was made, if one was.
+        let mut size = None;
+        let group = match picture {
+            Some(Ok(picture)) => {
+                let full = (picture.width, picture.height);
+                let levels = crate::wallpapers::fitted(picture, (canvas.width, canvas.height));
+                size = levels.first().map(|l| (l.width, l.height)).filter(|s| *s != full);
+                Some(self.upload_wallpaper(gpu, &levels))
+            }
             Some(Err(e)) => {
                 tracing::error!("wallpaper {name}: {e}");
                 None
@@ -765,7 +799,11 @@ impl Compositor {
                 None
             }
         };
-        self.wallpaper_image = Some((name.to_owned(), group.clone()));
+        self.wallpaper_image = Some(Wallpaper {
+            name: name.to_owned(),
+            smaller: size,
+            group: group.clone(),
+        });
         group
     }
 

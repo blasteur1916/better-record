@@ -174,6 +174,7 @@ impl Appearance {
             cursor_lean: percent(edit.cursor.lean),
             close_text: edit.camera.close_text,
             show_shortcuts: edit.shortcuts.show,
+            hidden_shortcuts: edit.shortcuts.hidden_ms.clone(),
             follow: edit.camera.follow.into(),
             tilt: percent(frame.tilt),
             motion_blur: percent(frame.motion_blur),
@@ -256,6 +257,7 @@ impl Appearance {
         edit.camera.follow = self.follow.into();
         edit.camera.close_text = self.close_text;
         edit.shortcuts.show = self.show_shortcuts;
+        edit.shortcuts.hidden_ms.clone_from(&self.hidden_shortcuts);
         edit.cursor.hide_when_idle_ms = self
             .cursor_auto_hide
             .then(|| edit.cursor.hide_when_idle_ms.unwrap_or(HIDE_AFTER_MS));
@@ -420,6 +422,7 @@ mod tests {
                 cover: value == 0,
                 cursor_lean: value.min(100),
                 show_shortcuts: value == 0,
+                hidden_shortcuts: vec![value],
             };
             appearance.apply(&mut project.edit, VIDEO).unwrap();
             project.validate().unwrap();

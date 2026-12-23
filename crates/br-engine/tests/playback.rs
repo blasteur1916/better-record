@@ -899,3 +899,21 @@ fn a_long_export_stays_exact_and_does_not_leak() {
     let at = file.windows(4).rposition(|w| w == b"elst").unwrap() + 8;
     assert_eq!(be32(&file[at..], 4), minutes * 60_000);
 }
+
+/// Hardware encoders keep themselves alive until they are shut down: every
+/// recording once left over 100 MB behind.
+#[test]
+fn recording_again_and_again_does_not_add_up() {
+    init_logs();
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let tmp = tempfile::tempdir().unwrap();
+    let after: Vec<u64> = (0..6)
+        .map(|i| {
+            make_video(&tmp.path().join(format!("{i}.mp4")));
+            private_memory() / (1024 * 1024)
+        })
+        .collect();
+    eprintln!("private memory after each recording: {after:?} MB");
+    // The first ones load the driver and fill its caches.
+    assert!(after[5] < after[2] + 40, "{after:?}");
+}

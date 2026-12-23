@@ -271,6 +271,8 @@ const fr = {
   "On": "Activé",
   "Previous": "Précédent",
   "Next": "Suivant",
+  "Remove from the video": "Retirer de la vidéo",
+  "Show in the video again": "Remettre dans la vidéo",
 } as const;
 
 /** Every text of the interface, in English. */

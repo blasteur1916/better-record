@@ -82,3 +82,22 @@ decoding, the GPU sharing and the native preview do not exist elsewhere yet.
   the automatic zooms would have to rely on the cursor alone. No supported way
   was found to put a native preview inside a WebKitGTK window under Wayland:
   it needs its own prototype first.
+
+## Memory, second pass (2026-12-23)
+
+Measured step by step on the Intel GPU of the test laptop (private memory):
+
+- **Encoders were never shut down.** A hardware encoder of Media Foundation
+  keeps itself, its surfaces and the device alive until
+  `IMFActivate::ShutdownObject`: 125 MB stayed after each recording. Four
+  recordings in a row went from 594 MB to 162 MB. A test records six times.
+- **Drivers keep freed memory.** `D3D11Device` calls `IDXGIDevice3::Trim` when
+  it goes away: 162 MB became 22 MB after a recording, and a closed project
+  leaves 66 MB instead of 142 MB. Trimming a device in use gains almost nothing.
+- **The descriptor table of wgpu** has room for a million views by default,
+  61 MB of system memory here. `max_non_sampler_bindings` is now 16 384.
+- **Background pictures** are made as large as the canvas needs (steps of 512
+  pixels) rather than kept at 2560 x 1440: 15 MB instead of 41 MB in a preview.
+
+What remains with a project open is mostly the graphics drivers (55 MB once a
+device exists, 25 MB of it because wgpu looks at every card) and the decoder.

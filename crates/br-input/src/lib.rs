@@ -71,6 +71,10 @@ pub struct InputOptions {
     pub geometry: Option<GeometrySource>,
     /// How often buffered events reach the OS. A crash loses at most this much.
     pub flush_interval: Duration,
+    /// Also takes shortcuts sent by programs (dictation, macros, remappers)
+    /// and not by a keyboard. They were not pressed, so a recording leaves
+    /// them out; the tests need them. Only Windows tells them apart.
+    pub synthetic_shortcuts: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]

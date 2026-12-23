@@ -33,6 +33,7 @@ const project = (title: string, createdAt: string): ProjectSummary => ({
     cursorLean: 60,
     closeText: true,
     showShortcuts: false,
+    hiddenShortcuts: [],
   },
 });
 const projects = [

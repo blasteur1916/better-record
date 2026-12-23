@@ -40,7 +40,8 @@ impl InputRecorder {
             .spawn({
                 let (dropped, typed) = (Arc::clone(&dropped), Arc::clone(&typed));
                 let geometry = options.geometry.clone();
-                move || hooks::run(producer, dropped, typed, geometry, &ready_tx)
+                let synthetic = options.synthetic_shortcuts;
+                move || hooks::run(producer, dropped, typed, synthetic, geometry, &ready_tx)
             })
             .map_err(|e| InputError::Thread(e.to_string()))?;
         let hook_thread_id = ready_rx

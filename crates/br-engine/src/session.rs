@@ -341,6 +341,7 @@ impl RecordingSession {
             paths: InputPaths::for_segment(bundle.root(), &segment_id.to_string()),
             geometry: Some(geometry_source),
             flush_interval: INPUT_FLUSH,
+            synthetic_shortcuts: false,
         })?;
         capture.begin()?;
         sounds.begin(origin);

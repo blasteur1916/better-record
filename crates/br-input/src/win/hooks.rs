@@ -25,8 +25,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, CallNextHookEx, DispatchMessageW, GA_ROOT, GetAncestor, GetCursorInfo, GetMessageW,
-    GetWindowDisplayAffinity, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer, MSG, MSLLHOOKSTRUCT, SetTimer,
-    SetWindowsHookExW, UnhookWindowsHookEx, WDA_EXCLUDEFROMCAPTURE, WH_KEYBOARD_LL, WH_MOUSE_LL,
+    GetWindowDisplayAffinity, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer, LLKHF_INJECTED, MSG, MSLLHOOKSTRUCT,
+    SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WDA_EXCLUDEFROMCAPTURE, WH_KEYBOARD_LL, WH_MOUSE_LL,
     WINDOW_DISPLAY_AFFINITY, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
     WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
     WM_XBUTTONDOWN, WM_XBUTTONUP, WindowFromPoint,
@@ -45,6 +45,8 @@ struct HookState {
     dropped: Arc<AtomicU64>,
     /// Set when a key that is not a shortcut is pressed.
     typed: Arc<AtomicBool>,
+    /// Takes the shortcuts sent by programs too.
+    synthetic: bool,
     modifiers: ModifierState,
     position: (i32, i32),
     /// Key of the shortcut being held, to ignore keyboard auto-repeat.
@@ -173,8 +175,17 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
         let key = info.vkCode as u16;
         let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         let up = matches!(wparam.0 as u32, WM_KEYUP | WM_SYSKEYUP);
+        let injected = info.flags.contains(LLKHF_INJECTED);
         if down || up {
             with_state(|s| {
+                // Sent by a program: nobody pressed it. It can still be text
+                // (a dictation), which the camera follows.
+                if injected && !s.synthetic {
+                    if down {
+                        s.typed.store(true, Ordering::Release);
+                    }
+                    return;
+                }
                 if s.modifiers.update(key, down) {
                     return;
                 }
@@ -243,6 +254,7 @@ pub(crate) fn run(
     ring: rtrb::Producer<RawEvent>,
     dropped: Arc<AtomicU64>,
     typed: Arc<AtomicBool>,
+    synthetic: bool,
     geometry_source: Option<GeometrySource>,
     ready: &SyncSender<Result<u32, String>>,
 ) {
@@ -251,6 +263,7 @@ pub(crate) fn run(
             ring,
             dropped,
             typed,
+            synthetic,
             modifiers: ModifierState::default(),
             position: (0, 0),
             held_shortcut: None,

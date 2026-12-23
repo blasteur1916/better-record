@@ -313,10 +313,13 @@ impl Default for CameraStyle {
 }
 
 /// The keyboard shortcuts shown on the video when they are used.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShortcutStyle {
     pub show: bool,
+    /// Those never shown, by the millisecond of the recording they were used at.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden_ms: Vec<u32>,
 }
 
 /// A blurred rectangle of the recording.
