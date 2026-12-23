@@ -11,13 +11,41 @@
 
 use br_core::PhysicalSize;
 
+/// The longest side of an H.264 picture that graphics cards encode.
+const MAX_SIDE: u32 = 4096;
+/// The most 16 x 16 blocks in a picture up to level 5.2 (4096 x 2304).
+const MAX_BLOCKS: u32 = 36_864;
+
+fn encodable(size: PhysicalSize) -> bool {
+    size.width <= MAX_SIDE
+        && size.height <= MAX_SIDE
+        && size.width.div_ceil(16) * size.height.div_ceil(16) <= MAX_BLOCKS
+}
+
 /// Size of the encoded picture for a source of `size`: 4:2:0 chroma needs
 /// even dimensions, so an odd width or height loses its last column or row.
 /// The lost pixel is at the right or bottom edge, never scaled.
 ///
+/// Only a source larger than H.264 encoders take (5K and very wide displays)
+/// is scaled down, to the largest size of the same shape that they do.
+///
 /// The muxer writes this size; the source geometry keeps the true size.
 pub fn encoded_size(size: PhysicalSize) -> PhysicalSize {
-    PhysicalSize::new(size.width & !1, size.height & !1)
+    let even = PhysicalSize::new(size.width & !1, size.height & !1);
+    if encodable(even) {
+        return even;
+    }
+    let longest = u64::from(even.width.max(even.height));
+    let scaled = |side: u32, to: u32| {
+        // At most `to`, itself at most `MAX_SIDE`.
+        let v = (u64::from(side) * u64::from(to) + longest / 2) / longest;
+        (u32::try_from(v).unwrap_or(MAX_SIDE) & !1).max(2)
+    };
+    (1..=MAX_SIDE / 2)
+        .rev()
+        .map(|half| PhysicalSize::new(scaled(even.width, half * 2), scaled(even.height, half * 2)))
+        .find(|&s| encodable(s))
+        .unwrap_or(even)
 }
 
 /// Where a captured picture lands in the encoded frame. The encoded size is
@@ -30,7 +58,7 @@ pub fn encoded_size(size: PhysicalSize) -> PhysicalSize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placement {
     /// The part of the source that is used: all of it, except an odd last
-    /// column or row when the source is the stream's own size.
+    /// column or row when the source is the stream's own size and not scaled.
     pub source: PhysicalSize,
     /// Top-left corner of the picture in the encoded frame.
     pub x: u32,
@@ -43,9 +71,11 @@ impl Placement {
     /// `valid` is the size of the captured picture, `output` the encoded size.
     pub fn new(valid: PhysicalSize, output: PhysicalSize) -> Self {
         if encoded_size(valid) == output {
-            // Same picture, odd last row or column cropped, never scaled.
+            // Same picture: odd last row or column cropped, or, when it is
+            // too large to encode, all of it scaled down.
+            let even = PhysicalSize::new(valid.width & !1, valid.height & !1);
             return Self {
-                source: output,
+                source: if even == output { output } else { valid },
                 x: 0,
                 y: 0,
                 size: output,
@@ -301,6 +331,44 @@ mod tests {
             PhysicalSize::new(1920, 1080)
         );
         assert_eq!(encoded_size(PhysicalSize::new(1, 1)), PhysicalSize::new(0, 0));
+    }
+
+    #[test]
+    fn only_what_encoders_refuse_is_scaled_down() {
+        let size = PhysicalSize::new;
+        for kept in [
+            size(3840, 2160),
+            size(3840, 2400),
+            size(4096, 2304),
+            size(2160, 3840),
+            size(3440, 1440),
+        ] {
+            assert_eq!(encoded_size(kept), kept);
+        }
+        assert_eq!(encoded_size(size(5120, 2880)), size(4096, 2304));
+        assert_eq!(encoded_size(size(5120, 1440)), size(4096, 1152));
+        assert_eq!(encoded_size(size(1440, 5120)), size(1152, 4096));
+        for wide in [
+            size(7680, 4320),
+            size(6016, 3384),
+            size(5121, 1441),
+            size(4096, 4096),
+            size(12_000, 40),
+        ] {
+            let to = encoded_size(wide);
+            assert!(
+                encodable(to) && to.width.is_multiple_of(2) && to.height.is_multiple_of(2),
+                "{wide:?} {to:?}"
+            );
+            let (sx, sy) = (
+                f64::from(to.width) / f64::from(wide.width),
+                f64::from(to.height) / f64::from(wide.height),
+            );
+            assert!((f64::from(wide.height) * (sx - sy)).abs() <= 2.0, "{wide:?} {to:?}");
+            // The whole picture fills the frame: the far corner stays a corner.
+            let p = Placement::new(wide, to);
+            assert_eq!((p.source, p.x, p.y, p.size), (wide, 0, 0, to));
+        }
         assert_eq!(nv12_len(PhysicalSize::new(4, 2)), 12);
         let size = PhysicalSize::new(4, 2);
         let img = solid(0, 0, 0, size);

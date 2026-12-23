@@ -184,6 +184,9 @@ impl Drop for Surface {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Graphics::Gdi::UpdateWindow;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_POPUP, WS_VISIBLE,
     };
@@ -216,9 +219,19 @@ mod tests {
         }
         .unwrap();
         let id = WindowId::from_raw(hwnd.0 as usize as u64);
-        let small = window(id, 100).unwrap();
+        // SAFETY: made above, on this thread: draws it now.
+        assert!(unsafe { UpdateWindow(hwnd) }.as_bool());
+        // The desktop shows what was drawn from its next image on.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let small = loop {
+            let small = window(id, 100).unwrap();
+            if small.rgba.iter().all(|&v| v == 255) {
+                break small;
+            }
+            assert!(Instant::now() < deadline, "not a white picture");
+            std::thread::sleep(Duration::from_millis(20));
+        };
         assert_eq!((small.width, small.height, small.rgba.len()), (100, 50, 100 * 50 * 4));
-        assert!(small.rgba.iter().all(|&v| v == 255), "not a white picture");
         // Never enlarged.
         assert_eq!(window(id, 4000).unwrap().width, 400);
         // SAFETY: made above, on this thread.

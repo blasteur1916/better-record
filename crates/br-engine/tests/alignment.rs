@@ -324,6 +324,17 @@ impl Drop for CursorRestore {
     }
 }
 
+/// `BR_TEST_ADAPTER_LUID=hhhhhhhh:llllllll` captures on another graphics card,
+/// such as one whose encoder does not work.
+fn adapter() -> Option<br_capture::wgc::AdapterLuid> {
+    let value = std::env::var("BR_TEST_ADAPTER_LUID").ok()?;
+    let (high, low) = value.split_once(':').unwrap();
+    Some(br_capture::wgc::AdapterLuid {
+        high: i32::from_str_radix(high, 16).unwrap(),
+        low: u32::from_str_radix(low, 16).unwrap(),
+    })
+}
+
 #[test]
 fn the_recorded_pointer_lands_on_what_it_pointed_at() {
     if std::env::var_os("BR_TEST_INJECT_INPUT").is_none() {
@@ -349,6 +360,7 @@ fn the_recorded_pointer_lands_on_what_it_pointed_at() {
         target: CaptureTarget::Window(WindowId::from_raw(window.hwnd.0 as u64)),
         fps: 60,
         encoder: EncoderPreference::HardwareFirst,
+        adapter: adapter(),
         sound: SoundConfig::default(),
         webcam: None,
         app_version: "test".into(),
@@ -499,11 +511,14 @@ fn a_pause_is_not_recorded() {
         target: CaptureTarget::Window(WindowId::from_raw(window.hwnd.0 as u64)),
         fps: 60,
         encoder: EncoderPreference::HardwareFirst,
+        adapter: adapter(),
         sound: SoundConfig::default(),
         webcam: None,
         app_version: "test".into(),
     })
     .unwrap();
+    let encoder = &session.info().encoder;
+    eprintln!("encoder: {} on {:?}", encoder.name, encoder.adapter_luid);
     let deadline = Instant::now() + Duration::from_secs(5);
     while session.progress().frames == 0 {
         assert!(Instant::now() < deadline, "no frame captured");
@@ -547,7 +562,8 @@ fn a_pause_is_not_recorded() {
     let inside = |from: f64, to: f64| times.iter().filter(|t| **t > from + 0.1 && **t < to - 0.001).count();
     assert_eq!(inside(clips[0].src_out.as_secs_f64(), clips[1].src_in.as_secs_f64()), 0);
     assert_eq!(inside(clips[1].src_out.as_secs_f64(), f64::MAX), 0);
-    // It goes on with what is on the screen then.
+    // It goes on with what is on the screen then, within three images: a
+    // computer that encodes on its processor takes them less regularly.
     let resumed = clips[1].src_in.as_secs_f64();
-    assert!(times.iter().any(|t| (*t - resumed).abs() < 0.02), "{resumed} {times:?}");
+    assert!(times.iter().any(|t| (*t - resumed).abs() < 0.05), "{resumed} {times:?}");
 }

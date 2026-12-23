@@ -134,6 +134,7 @@ fn start(args: &RecordArgs, out: &Path) -> Result<RecordingSession, EngineError>
             EncoderPreference::HardwareFirst
         },
         webcam: None,
+        adapter: None,
         sound: SoundConfig {
             system: args.system_audio,
             microphone: args.microphone.then_some(MicrophoneChoice::Default),

@@ -6,7 +6,7 @@ mod watchdog;
 
 use std::sync::Once;
 
-pub use device::{AdapterInfo, AdapterLuid, AdapterSelection, D3D11Device};
+pub use device::{AdapterInfo, AdapterLuid, AdapterSelection, D3D11Device, graphics_cards};
 pub use session::{CaptureInfo, Frame, WgcCapture};
 
 use crate::CaptureError;

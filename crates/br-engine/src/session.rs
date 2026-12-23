@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use br_audio::SAMPLE_RATE;
 use br_audio::win::capture::{Input, TrackRecorder};
-use br_capture::wgc::{AdapterSelection, CaptureInfo, D3D11Device, Frame, WgcCapture};
+use br_capture::wgc::{AdapterLuid, AdapterSelection, CaptureInfo, D3D11Device, Frame, WgcCapture, graphics_cards};
 use br_capture::{CaptureOptions, CaptureStats, CaptureTarget, EndReason, frame_interval};
 use br_codec::mf::MfH264Encoder;
 use br_codec::{EncodedPacket, EncoderConfig, EncoderInfo, EncoderPreference, EncoderStats};
@@ -60,6 +60,9 @@ pub struct RecordingConfig {
     /// Frame rate to guarantee while content moves (see `br_capture::frame_interval`).
     pub fps: u32,
     pub encoder: EncoderPreference,
+    /// The graphics card to capture on. By default, the one that drives the
+    /// display: its pictures are already there.
+    pub adapter: Option<AdapterLuid>,
     pub sound: SoundConfig,
     /// From `br_codec::mf::webcams`.
     pub webcam: Option<String>,
@@ -249,6 +252,24 @@ impl Sounds {
     }
 }
 
+/// The pixels per second that Windows' own encoder may take, for each logical
+/// processor. A recent core encodes 200 to 250 million of them; an old one a
+/// third of that, and most of the computer must stay free for what is recorded.
+const SOFTWARE_PIXELS: u64 = 16_000_000;
+
+/// The images per second to record. Without a graphics card that encodes, a
+/// small processor cannot follow a large picture at 60: fewer images, all of
+/// them recorded and evenly spaced, beat many with holes. The picture itself
+/// stays as sharp.
+fn sustained_fps(asked: u32, encoder: &EncoderInfo, logical_processors: usize) -> u32 {
+    let wanted = encoder.encoded_size.area() * u64::from(asked);
+    if encoder.hardware || wanted <= SOFTWARE_PIXELS * logical_processors as u64 {
+        asked
+    } else {
+        asked.min(30)
+    }
+}
+
 impl RecordingSession {
     /// Creates the bundle and starts recording into it. If anything fails
     /// before the recording runs, the bundle (created by this call, so holding
@@ -273,26 +294,61 @@ impl RecordingSession {
         bundle.create_segment_dir(segment_id)?;
 
         let (source, display) = describe_target(&config.target)?;
-        let selection = display.as_ref().map_or(AdapterSelection::Default, |d| {
-            AdapterSelection::ForDisplay(d.id.clone())
-        });
+        let selection = match (config.adapter, &display) {
+            (Some(luid), _) => AdapterSelection::Luid(luid),
+            (None, Some(d)) => AdapterSelection::ForDisplay(d.id.clone()),
+            (None, None) => AdapterSelection::Default,
+        };
         let device = D3D11Device::create(&selection).or_else(|_| D3D11Device::create(&AdapterSelection::Default))?;
         let refresh = display.as_ref().and_then(|d| d.refresh_hz);
-        let interval = frame_interval(refresh, Some(config.fps));
-        let capture = WgcCapture::prepare(
-            Arc::clone(&device),
-            &CaptureOptions {
-                target: config.target.clone(),
-                frame_interval: interval,
-            },
-        )?;
-        let capture_info = capture.info().clone();
-        let encoder_config = EncoderConfig {
-            preference: config.encoder,
-            ..EncoderConfig::new(capture_info.initial_size, config.fps)
+        let prepare = |device: &Arc<D3D11Device>, fps: u32| -> Result<_, EngineError> {
+            let interval = frame_interval(refresh, Some(fps));
+            let capture = WgcCapture::prepare(
+                Arc::clone(device),
+                &CaptureOptions {
+                    target: config.target.clone(),
+                    frame_interval: interval,
+                },
+            )?;
+            let encoder_config = EncoderConfig {
+                preference: config.encoder,
+                ..EncoderConfig::new(capture.info().initial_size, fps)
+            };
+            // Created before the origin: its start-up time is not part of the recording.
+            let encoder = MfH264Encoder::new(Arc::clone(device), &encoder_config, SystemClock.now())?;
+            Ok((capture, encoder, interval, fps))
         };
-        // Created before the origin: its start-up time is not part of the recording.
-        let mut encoder = MfH264Encoder::new(Arc::clone(&device), &encoder_config, SystemClock.now())?;
+        let mut device = device;
+        let mut prepared = prepare(&device, config.fps)?;
+        if !prepared.1.info().hardware && config.encoder == EncoderPreference::HardwareFirst {
+            // The card that drives this display cannot encode, but another one
+            // may: Windows copies the pictures to it, for far less than
+            // encoding on the processor.
+            let first = device.adapter().luid;
+            for luid in graphics_cards().unwrap_or_default().into_iter().filter(|&l| l != first) {
+                let other = D3D11Device::create(&AdapterSelection::Luid(luid))
+                    .map_err(EngineError::from)
+                    .and_then(|d| prepare(&d, config.fps).map(|p| (d, p)));
+                match other {
+                    Ok((d, p)) if p.1.info().hardware => {
+                        tracing::info!("encoding on another graphics card: {}", d.adapter().name);
+                        (device, prepared) = (d, p);
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("graphics card {luid} cannot record: {e}"),
+                }
+            }
+        }
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let sustained = sustained_fps(config.fps, prepared.1.info(), cores);
+        if sustained < config.fps {
+            tracing::info!("no graphics card encodes and {cores} logical processors: {sustained} images per second");
+            drop(prepared);
+            prepared = prepare(&device, sustained)?;
+        }
+        let (capture, mut encoder, interval, fps) = prepared;
+        let capture_info = capture.info().clone();
         let encoder_info = encoder.info().clone();
 
         let seg = segment_paths(segment_id)?;
@@ -322,7 +378,7 @@ impl RecordingSession {
                 codec: VideoCodec::H264,
                 width: encoder_info.encoded_size.width,
                 height: encoder_info.encoded_size.height,
-                nominal_fps: config.fps,
+                nominal_fps: fps,
                 color: ColorInfo::BT709_LIMITED,
                 // Provisional: set from the first frame (and by recovery from the MP4).
                 start_offset: MediaTime::ZERO,
@@ -366,7 +422,7 @@ impl RecordingSession {
         let pump = Pump {
             capture,
             encoder,
-            file: VideoFile::new(bundle.resolve(&seg.video), config.fps),
+            file: VideoFile::new(bundle.resolve(&seg.video), fps),
             stop: Arc::clone(&stop),
             pause: Arc::clone(&pause),
             progress: Arc::clone(&progress),
@@ -725,5 +781,34 @@ fn describe_target(target: &CaptureTarget) -> Result<(CaptureSource, Option<br_p
                 display,
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use br_codec::{Converter, EncoderInfo, RateControl};
+    use br_core::PhysicalSize;
+
+    use super::sustained_fps;
+
+    #[test]
+    fn only_a_small_processor_alone_records_fewer_images() {
+        let encoder = |hardware, w, h| EncoderInfo {
+            name: String::new(),
+            hardware,
+            adapter_luid: None,
+            gpu_input: hardware,
+            asynchronous: hardware,
+            converter: Converter::VideoProcessor,
+            encoded_size: PhysicalSize::new(w, h),
+            rate_control: RateControl::EncoderDefault,
+            gop_frames: 60,
+            b_frames_disabled: true,
+        };
+        assert_eq!(sustained_fps(60, &encoder(true, 3840, 2160), 2), 60);
+        assert_eq!(sustained_fps(60, &encoder(false, 1920, 1080), 8), 60);
+        assert_eq!(sustained_fps(60, &encoder(false, 1920, 1080), 4), 30);
+        assert_eq!(sustained_fps(60, &encoder(false, 2560, 1440), 8), 30);
+        assert_eq!(sustained_fps(24, &encoder(false, 3840, 2160), 4), 24);
     }
 }

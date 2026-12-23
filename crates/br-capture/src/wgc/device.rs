@@ -16,7 +16,9 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_FLAG, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION,
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread,
 };
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ERROR_NOT_FOUND, IDXGIAdapter1, IDXGIFactory1};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND, IDXGIAdapter1, IDXGIFactory1,
+};
 use windows::core::Interface;
 
 use super::win32;
@@ -187,6 +189,24 @@ fn create_device(
         (Some(d), Some(c)) => Ok((d, c)),
         _ => Err(CaptureError::Unsupported("D3D11CreateDevice returned no device")),
     }
+}
+
+/// The graphics cards of this computer, the default one first. Windows' own
+/// software adapter is left out.
+pub fn graphics_cards() -> Result<Vec<AdapterLuid>, CaptureError> {
+    // SAFETY: no preconditions.
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.map_err(win32("CreateDXGIFactory1"))?;
+    let mut cards = Vec::new();
+    find_adapter(&factory, |adapter| {
+        // SAFETY: `adapter` is a valid adapter.
+        if let Ok(desc) = unsafe { adapter.GetDesc1() }
+            && desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0.cast_unsigned() == 0
+        {
+            cards.push(desc.AdapterLuid.into());
+        }
+        false
+    })?;
+    Ok(cards)
 }
 
 fn desc_luid(adapter: &IDXGIAdapter1) -> LUID {

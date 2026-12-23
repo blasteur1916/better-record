@@ -82,6 +82,7 @@ impl Recorder {
                 ExportFrameRate::Fps60 => 60,
             },
             encoder: EncoderPreference::HardwareFirst,
+            adapter: None,
             webcam,
             sound: SoundConfig {
                 system: sound.system,

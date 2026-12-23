@@ -19,6 +19,7 @@ use br_codec::h264;
 use br_codec::mf::{MfH264Encoder, VideoConverter};
 use br_codec::{EncodedPacket, EncoderConfig, EncoderInfo, EncoderPreference, EncoderStats, Submitted, nv12};
 use br_core::{MediaTime, MonoTime, PhysicalSize};
+use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ,
     D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, ID3D11Texture2D,
@@ -26,6 +27,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC,
 };
+use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
 const ORIGIN: MonoTime = MonoTime::from_nanos(5_000_000_000);
 /// Irregular frame spacing, in microseconds: capture is variable frame rate.
@@ -155,6 +157,12 @@ fn encode(device: &Arc<D3D11Device>, config: &EncoderConfig, frames: u32) -> Run
         t = t
             .checked_add(Duration::from_micros(DELTAS_US[n as usize % DELTAS_US.len()] as u64))
             .unwrap();
+    }
+    // Large pictures take a while to come out of a software encoder.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while encoder.avcc().is_none() && Instant::now() < deadline {
+        packets.extend(encoder.packets());
+        std::thread::sleep(Duration::from_millis(2));
     }
     let avcc_before = encoder.avcc();
     // The test's own retries are not drops: reset the view of them.
@@ -350,6 +358,26 @@ fn frames_before_the_origin_are_skipped() {
     assert_eq!((stats.skipped_before_origin, stats.submitted), (1, 0));
 }
 
+/// Very wide and 5K displays are larger than any H.264 encoder takes.
+#[test]
+fn a_very_large_source_is_encoded_scaled_down() {
+    let device = device();
+    // The software encoder keeps many pictures before it gives the first.
+    for (source, preference, frames) in [
+        (PhysicalSize::new(5120, 1440), EncoderPreference::HardwareFirst, 12),
+        (PhysicalSize::new(5120, 2880), EncoderPreference::HardwareFirst, 12),
+        (PhysicalSize::new(5120, 1440), EncoderPreference::SoftwareOnly, 40),
+    ] {
+        let config = EncoderConfig {
+            preference,
+            ..EncoderConfig::new(source, 60)
+        };
+        let run = encode(&device, &config, frames);
+        assert_eq!(run.info.encoded_size, nv12::encoded_size(source));
+        check_stream(&run, &config);
+    }
+}
+
 #[test]
 fn gpu_conversion_matches_the_cpu_reference() {
     let device = device();
@@ -459,5 +487,59 @@ fn sparse_frames_still_get_a_keyframe_every_interval() {
         for w in bounds.windows(2) {
             assert!(w[1] - w[0] <= 1_400_000_000, "{name}: gap {:?}", w);
         }
+    }
+}
+
+/// What encoding costs at full speed, per encoder, for 4 seconds of pictures
+/// that change everywhere (the worst case). Run alone, in release:
+/// `cargo test --release -p br-codec --test mf_encode what_encoding -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement"]
+fn what_encoding_costs() {
+    let device = device();
+    let cpu = || {
+        let (mut created, mut exited, mut kernel, mut user) = Default::default();
+        // SAFETY: the current process, valid out-pointers.
+        unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) }.unwrap();
+        let hns = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+        Duration::from_nanos((hns(kernel) + hns(user)) * 100)
+    };
+    for (w, h, fps, preference) in [
+        (1920, 1080, 60, EncoderPreference::HardwareFirst),
+        (3840, 2160, 60, EncoderPreference::HardwareFirst),
+        (1920, 1080, 60, EncoderPreference::SoftwareOnly),
+        (1920, 1080, 30, EncoderPreference::SoftwareOnly),
+        (2560, 1440, 60, EncoderPreference::SoftwareOnly),
+    ] {
+        let size = PhysicalSize::new(w, h);
+        let pictures: Vec<_> = (0..4)
+            .map(|n| {
+                let t = texture(&device, size, DXGI_FORMAT_B8G8R8A8_UNORM, false);
+                upload(&device, &t, size, &frame_pixels(size, n));
+                t
+            })
+            .collect();
+        let config = EncoderConfig {
+            preference,
+            ..EncoderConfig::new(size, fps)
+        };
+        let mut encoder = MfH264Encoder::new(Arc::clone(&device), &config, ORIGIN).unwrap();
+        let name = encoder.info().name.clone();
+        let (begin, cpu_begin, every) = (Instant::now(), cpu(), Duration::from_secs(1) / fps);
+        for n in 0..fps * 4 {
+            std::thread::sleep((every * n).saturating_sub(begin.elapsed()));
+            let at = ORIGIN.checked_add(every * n).unwrap();
+            encoder.encode(&pictures[n as usize % 4], size, at).unwrap();
+            let _ = encoder.packets().count();
+        }
+        let (took, used) = (begin.elapsed(), cpu() - cpu_begin);
+        let (_, stats) = encoder.finish().unwrap();
+        eprintln!(
+            "{name}: {w} x {h} at {fps}: {:.0} % of one core, {} of {} dropped, {:.1} Mbit/s",
+            used.as_secs_f64() / took.as_secs_f64() * 100.0,
+            stats.dropped_no_slot,
+            stats.submitted,
+            stats.bytes as f64 * 8.0 / 4e6
+        );
     }
 }
