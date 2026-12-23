@@ -34,8 +34,8 @@ fields are left out.
 
 ## Not verified
 
-- No real webcam was used on Linux or macOS. Linux is tested in CI with the
-  kernel's virtual camera, `vivid`.
+- No real webcam was used on Linux or macOS. Linux is tested in CI with a
+  virtual camera (v4l2loopback).
 - The text cursor is tested with GTK 3 on a virtual X11 display, and not at all
   on macOS, where CI cannot give the permission.
 

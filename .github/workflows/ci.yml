@@ -75,15 +75,19 @@ jobs:
           sudo apt-get install --yes python3-gi gir1.2-gtk-3.0 at-spi2-core dbus &&
           dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24"
           cargo test -p br-input --test caret_x11 --locked -- --nocapture
-      # The kernel's virtual camera: colour bars.
+      # A virtual camera, like the one of OBS, that films colour bars.
       - name: Record a webcam
         if: matrix.os == 'ubuntu-latest'
         env:
           BR_TEST_V4L2: "1"
-        run: >
-          sudo apt-get install --yes "linux-modules-extra-$(uname -r)" &&
-          sudo modprobe vivid n_devs=1 node_types=0x1 && sudo chmod a+rw /dev/video* &&
+        run: |
+          sudo apt-get install --yes v4l2loopback-dkms "linux-headers-$(uname -r)" gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+          sudo modprobe v4l2loopback video_nr=9 card_label=Bars exclusive_caps=1
+          sudo chmod a+rw /dev/video9
+          gst-launch-1.0 -q videotestsrc is-live=true ! video/x-raw,format=YUY2,width=1280,height=720,framerate=30/1 ! v4l2sink device=/dev/video9 &
+          sleep 3
           cargo test -p br-engine --test playback --locked a_camera_of_the_system -- --nocapture
+          kill %1
       - name: Doc tests
         run: cargo test --workspace --doc --locked
       # The tests regenerate apps/desktop/src/ipc/bindings.ts from the Rust

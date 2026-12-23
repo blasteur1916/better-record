@@ -862,7 +862,7 @@ fn a_webcam_is_recorded_from_the_origin_until_it_is_unplugged() {
     assert!(playback.frame_times().len() >= 5);
 }
 
-/// With the kernel's virtual camera (`modprobe vivid`), or a real one.
+/// With a virtual camera (v4l2loopback), or a real one.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_camera_of_the_system_is_recorded() {
