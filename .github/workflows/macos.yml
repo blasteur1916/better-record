@@ -79,7 +79,12 @@ jobs:
           npm install --global pnpm@10.33.2
           pnpm --dir apps/desktop install --frozen-lockfile
           node tools/licenses/generate.mjs target/licenses/THIRD-PARTY-LICENSES.txt
-          pnpm --dir apps/desktop tauri build --config src-tauri/tauri.installer.conf.json --bundles app,dmg
+          # Making the disk image fails now and then: "hdiutil: Resource busy".
+          for try in 1 2 3; do
+            pnpm --dir apps/desktop tauri build --config src-tauri/tauri.installer.conf.json --bundles app,dmg && exit 0
+            sleep 10
+          done
+          exit 1
       - name: Make a recording for it
         run: |
           cargo build --release -p br-cli --locked

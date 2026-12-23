@@ -98,6 +98,8 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         with:
           projectPath: apps/desktop
+          # Making a disk image fails now and then on the Mac runners.
+          retryAttempts: 2
           args: >-
             --config src-tauri/tauri.installer.conf.json
             --config src-tauri/tauri.release.conf.json
