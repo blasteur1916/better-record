@@ -182,6 +182,12 @@ pub enum CodecError {
     Unsupported(&'static str),
     #[error("no usable H.264 encoder: {0}")]
     NoEncoder(String),
+    #[error("{operation} failed on the NVIDIA card: status {status} {detail}")]
+    Nvenc {
+        operation: &'static str,
+        status: u32,
+        detail: String,
+    },
     #[error("the encoder thread stopped: {0}")]
     WorkerStopped(String),
     #[error("the encoder did not finish draining within {0:?}")]
@@ -205,6 +211,9 @@ impl CodecError {
             Self::Unsupported(_) | Self::NoEncoder(_) => ErrorCode::Unsupported,
             Self::Bitstream(_) | Self::Container(_) => ErrorCode::InvalidData,
             Self::WorkerStopped(_) | Self::DrainTimeout(_) => ErrorCode::Internal,
+            // The device is gone or was never usable.
+            Self::Nvenc { status: 4 | 5, .. } => ErrorCode::DeviceLost,
+            Self::Nvenc { .. } => ErrorCode::Os,
             #[cfg(windows)]
             Self::Win32 { source, .. } => {
                 use windows::Win32::Graphics::Dxgi::{

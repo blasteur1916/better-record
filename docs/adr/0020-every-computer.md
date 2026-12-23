@@ -10,21 +10,31 @@ In this order, for any brand:
    the pictures from one card to the other.
 3. Windows' own encoder, on the processor.
 
-Step 2 is new. On the test laptop (Intel Iris Xe and RTX 4070), NVIDIA's Media
-Foundation encoder cannot be started (`E_UNEXPECTED`, in ffmpeg's `h264_mf`
-too), so a display plugged into the NVIDIA card used to be encoded on the
-processor. NVIDIA's own interface (NVENC) works there; using it directly is
-still open, for computers whose only card is an NVIDIA one with this fault.
+On an NVIDIA card, step 1 uses NVIDIA's own interface, NVENC (`mf/nvenc.rs`),
+and falls back to Media Foundation. On the test laptop (Intel Iris Xe and RTX
+4070), NVIDIA's Media Foundation encoder cannot be started (`E_UNEXPECTED`, in
+ffmpeg's `h264_mf` too), so a display plugged into the NVIDIA card used to be
+encoded on the processor.
+
+- `nvEncodeAPI64.dll` comes with the driver and is loaded from the system
+  folder only. The interface version is 11.1: drivers 471.41 (2021) and later.
+- The structures are plain blocks of words. Their field positions were computed
+  by a C compiler from NVIDIA's header (MIT licence), which is not included.
+- A sleeping card dropped 5 to 16 pictures at the start of a 4K recording.
+  Opening the encoder now encodes throwaway pictures for up to 400 ms, which
+  wakes it up and proves that it works before it is chosen.
 
 ## What encoding costs
 
-`what_encoding_costs` (br-codec, release, i7 with Iris Xe), pictures changing
+`what_encoding_costs` (br-codec, release, i7 with Iris Xe and RTX 4070), pictures changing
 everywhere, no picture dropped:
 
 | Encoder | Picture | One core |
 |---|---|---|
 | Intel Quick Sync | 1920 x 1080, 60 per second | 8 % |
 | Intel Quick Sync | 3840 x 2160, 60 per second | 11 % |
+| NVIDIA NVENC | 1920 x 1080, 60 per second | 2 to 4 % |
+| NVIDIA NVENC | 3840 x 2160, 60 per second | 0 to 3 % |
 | Windows, on the processor | 1920 x 1080, 60 per second | 56 % |
 | Windows, on the processor | 1920 x 1080, 30 per second | 37 % |
 | Windows, on the processor | 2560 x 1440, 60 per second | 117 % |
@@ -61,3 +71,5 @@ to 20 ms for a small window and 140 ms for a display.
 
 No AMD card was available: AMD goes through the same Media Foundation path as
 the others, with the same fallbacks, but no recording has been made on one.
+
+NVENC was tried on one card and one driver (RTX 4070 Laptop, 621.24).

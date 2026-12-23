@@ -525,17 +525,20 @@ fn what_encoding_costs() {
         };
         let mut encoder = MfH264Encoder::new(Arc::clone(&device), &config, ORIGIN).unwrap();
         let name = encoder.info().name.clone();
+        let mut lost = Vec::new();
         let (begin, cpu_begin, every) = (Instant::now(), cpu(), Duration::from_secs(1) / fps);
         for n in 0..fps * 4 {
             std::thread::sleep((every * n).saturating_sub(begin.elapsed()));
             let at = ORIGIN.checked_add(every * n).unwrap();
-            encoder.encode(&pictures[n as usize % 4], size, at).unwrap();
+            if encoder.encode(&pictures[n as usize % 4], size, at).unwrap() != Submitted::Queued {
+                lost.push(n);
+            }
             let _ = encoder.packets().count();
         }
         let (took, used) = (begin.elapsed(), cpu() - cpu_begin);
         let (_, stats) = encoder.finish().unwrap();
         eprintln!(
-            "{name}: {w} x {h} at {fps}: {:.0} % of one core, {} of {} dropped, {:.1} Mbit/s",
+            "{name}: {w} x {h} at {fps}: {:.0} % of one core, {} of {} dropped {lost:?}, {:.1} Mbit/s",
             used.as_secs_f64() / took.as_secs_f64() * 100.0,
             stats.dropped_no_slot,
             stats.submitted,

@@ -36,6 +36,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 use windows::core::{GUID, IUnknown, Interface, implement};
 
 use super::convert::{Readback, VideoConverter, pack_nv12};
+use super::nvenc::{self, Nvenc};
 use super::pool::Nv12Pool;
 use super::select::{self, Candidate, format_luid};
 use super::{pack, startup, variant_u32, win32};
@@ -53,6 +54,8 @@ const STALL_TIMEOUT: Duration = Duration::from_secs(20);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long `finish` waits for Media Foundation to return the last surfaces.
 const SURFACE_RETURN_GRACE: Duration = Duration::from_millis(250);
+/// How long an NVIDIA card is kept busy before a recording.
+const WAKE: Duration = Duration::from_millis(400);
 /// 100 ns units, the Media Foundation time base.
 const HNS_PER_SECOND: i64 = 10_000_000;
 
@@ -452,6 +455,13 @@ fn run_worker(
     // SAFETY: balanced by CoUninitialize below, after every COM object is dropped.
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let result = (|| {
+        let ctx = match NvencWorker::open(ctx) {
+            Ok(worker) => {
+                let _ = ready.send(Ok(worker.info.clone()));
+                return worker.run(input);
+            }
+            Err(ctx) => *ctx,
+        };
         let mut worker = match Worker::open(ctx) {
             Ok(w) => w,
             Err(e) => {
@@ -471,6 +481,134 @@ fn run_worker(
         unsafe { CoUninitialize() };
     }
     result
+}
+
+/// Gives one access unit to the receiver. `sets` are the SPS and PPS of a
+/// keyframe.
+fn publish(
+    ctx: &WorkerContext,
+    (time, decode): (i64, i64),
+    data: Vec<u8>,
+    sets: Option<(&[u8], &[u8])>,
+) -> Result<(), CodecError> {
+    let s = &ctx.shared;
+    if let Some((sps, pps)) = sets {
+        let mut avcc = s.avcc.lock().unwrap_or_else(PoisonError::into_inner);
+        if avcc.is_none() {
+            *avcc = Some(h264::avc_decoder_configuration_record(sps, pps)?);
+        }
+        s.keyframes.fetch_add(1, Ordering::Relaxed);
+    }
+    s.packets.fetch_add(1, Ordering::Relaxed);
+    s.bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
+    let packet = EncodedPacket {
+        pts: MediaTime::from_nanos(time.saturating_mul(100)),
+        dts: MediaTime::from_nanos(decode.saturating_mul(100)),
+        keyframe: sets.is_some(),
+        data,
+    };
+    // The receiver only goes away when the encoder is dropped unfinished.
+    let _ = ctx.packets.send(packet);
+    Ok(())
+}
+
+/// Encodes on an NVIDIA card through its own interface.
+struct NvencWorker {
+    // Closed before the surfaces and the device of `ctx`.
+    encoder: Nvenc,
+    ctx: WorkerContext,
+    info: EncoderInfo,
+}
+
+impl NvencWorker {
+    /// The context is handed back when the capture device is not an NVIDIA
+    /// card, or its encoder cannot be used.
+    fn open(ctx: WorkerContext) -> Result<Self, Box<WorkerContext>> {
+        let adapter = ctx.device.adapter();
+        let pool = match &ctx.pool {
+            Some(pool)
+                if adapter.vendor_id == nvenc::VENDOR && ctx.config.preference == EncoderPreference::HardwareFirst =>
+            {
+                Arc::clone(pool)
+            }
+            _ => return Err(Box::new(ctx)),
+        };
+        match Nvenc::open(Arc::clone(&ctx.device), pool, &ctx.config) {
+            Ok(mut encoder) => {
+                if let Err(e) = Self::wake(&mut encoder) {
+                    tracing::warn!("NVIDIA's own encoder does not encode: {e}");
+                    // Closed before the surfaces are used by another encoder.
+                    drop(encoder);
+                    return Err(Box::new(ctx));
+                }
+                let info = EncoderInfo {
+                    name: "NVIDIA NVENC".into(),
+                    hardware: true,
+                    adapter_luid: Some(format_luid(luid_u64(adapter.luid))),
+                    gpu_input: true,
+                    asynchronous: false,
+                    converter: ctx.converter,
+                    encoded_size: ctx.output_size,
+                    rate_control: RateControl::Quality {
+                        quality: ctx.config.quality.clamp(1, 100),
+                    },
+                    gop_frames: ctx.config.gop_frames(),
+                    b_frames_disabled: true,
+                };
+                tracing::info!("H.264 encoder selected: {} on {}", info.name, adapter.name);
+                Ok(Self { encoder, ctx, info })
+            }
+            Err(e) => {
+                tracing::warn!("NVIDIA's own encoder cannot be used: {e}");
+                Err(Box::new(ctx))
+            }
+        }
+    }
+
+    /// Encodes a few pictures for nothing: proves that the encoder works while
+    /// another can still be chosen, and brings the card out of its idle state,
+    /// which would otherwise hold back the first images of a recording.
+    fn wake(encoder: &mut Nvenc) -> Result<(), CodecError> {
+        let begin = std::time::Instant::now();
+        let mut n = 0;
+        while n < 2 || begin.elapsed() < WAKE {
+            encoder.encode(0, n, 1, n == 0)?;
+            n += 1;
+        }
+        Ok(())
+    }
+
+    fn run(mut self, input: &Receiver<Input>) -> Result<(), CodecError> {
+        let interval = i64::try_from(self.ctx.config.keyframe_interval.as_nanos() / 100).unwrap_or(i64::MAX);
+        let mut last_keyframe: Option<i64> = None;
+        while let Ok(frame) = input.recv() {
+            let (time, duration) = frame.times();
+            let Input::Gpu { slot, .. } = frame else {
+                return Err(CodecError::Unsupported("a picture in memory for the NVIDIA encoder"));
+            };
+            // As in `Worker::keyframe_by_time`.
+            let due = last_keyframe.is_some_and(|last| time.saturating_sub(last) >= interval);
+            // The stream starts here, after the pictures of `wake`.
+            let keyframe = due || last_keyframe.is_none();
+            let encoded = self.encoder.encode(slot, time, duration, keyframe);
+            if let Some(pool) = &self.ctx.pool {
+                pool.release(slot);
+            }
+            let encoded = encoded?;
+            if encoded.keyframe {
+                last_keyframe = Some(time);
+                if due {
+                    self.ctx.shared.forced_keyframes.fetch_add(1, Ordering::Relaxed);
+                }
+                let sets = h264::parameter_sets(&encoded.data).map(|(s, p)| (s.to_vec(), p.to_vec()));
+                let (sps, pps) = sets.ok_or(CodecError::Unsupported("NVIDIA keyframe without SPS/PPS"))?;
+                publish(&self.ctx, (time, time), encoded.data, Some((&sps, &pps)))?;
+            } else {
+                publish(&self.ctx, (time, time), encoded.data, None)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 enum Output {
@@ -817,9 +955,9 @@ impl Worker {
         let mut data = read_sample(sample)?;
         let keyframe = clean_point || h264::is_idr(&data);
 
-        if keyframe {
+        let sets = if keyframe {
             let in_band = h264::parameter_sets(&data).map(|(s, p)| (s.to_vec(), p.to_vec()));
-            let (sps, pps) = match in_band {
+            let sets = match in_band {
                 Some(sets) => sets,
                 None => {
                     // Some encoders only put SPS/PPS in the media type: prepend them,
@@ -834,26 +972,13 @@ impl Worker {
                     sets
                 }
             };
-            let mut avcc = self.ctx.shared.avcc.lock().unwrap_or_else(PoisonError::into_inner);
-            if avcc.is_none() {
-                *avcc = Some(h264::avc_decoder_configuration_record(&sps, &pps)?);
-            }
-            self.ctx.shared.keyframes.fetch_add(1, Ordering::Relaxed);
             self.last_keyframe = Some(self.last_keyframe.map_or(time, |k| k.max(time)));
-        }
-
-        let s = &self.ctx.shared;
-        s.packets.fetch_add(1, Ordering::Relaxed);
-        s.bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
-        let packet = EncodedPacket {
-            pts: MediaTime::from_nanos(time.saturating_mul(100)),
-            dts: MediaTime::from_nanos(decode.saturating_mul(100)),
-            keyframe,
-            data,
+            Some(sets)
+        } else {
+            None
         };
-        // The receiver only goes away when the encoder is dropped unfinished.
-        let _ = self.ctx.packets.send(packet);
-        Ok(())
+        let sets = sets.as_ref().map(|(s, p)| (s.as_slice(), p.as_slice()));
+        publish(&self.ctx, (time, decode), data, sets)
     }
 
     fn sequence_header(&self) -> Option<Vec<u8>> {

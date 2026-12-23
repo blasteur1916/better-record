@@ -17,6 +17,7 @@ mod decoder;
 #[expect(non_snake_case, reason = "the names of COM methods")]
 mod dshow;
 mod encoder;
+mod nvenc;
 mod pool;
 mod reader;
 mod select;

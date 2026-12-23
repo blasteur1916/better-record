@@ -53,6 +53,10 @@ impl Nv12Pool {
         Ok(Self { surfaces, busy, size })
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.surfaces.len()
+    }
+
     pub(crate) fn size(&self) -> PhysicalSize {
         self.size
     }
