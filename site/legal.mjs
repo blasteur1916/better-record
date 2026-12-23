@@ -1,7 +1,7 @@
 /** Privacy policy and terms of use. Every statement is checked against the code. */
 
-/** Microsoft Clarity's project, when the site uses it (see build.mjs). */
-const clarity = process.env.SITE_CLARITY;
+/** Microsoft Clarity's project. Empty: the pages say and load nothing of it. */
+export const clarity = process.env.SITE_CLARITY ?? "zxqbrgd3re";
 const date = { en: "23 December 2026", fr: "23 décembre 2026" };
 const issues = "https://github.com/blasteur1916/better-record/issues";
 const limited = "https://developers.google.com/terms/api-services-user-data-policy";

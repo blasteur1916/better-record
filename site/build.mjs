@@ -1,22 +1,20 @@
 // Writes the site to site/dist. No dependency: `node site/build.mjs`.
 //   SITE_URL        where it will be served, for search engines and link previews
-//   SITE_PUBLISHED  set to 1 once a release is public: until then the page
-//                   says "coming soon"
-//   SITE_CLARITY    Microsoft Clarity's project; without it, no question is asked
-//                   and nothing of Clarity is in the pages
+//   SITE_PUBLISHED  set to 0 to say "coming soon" instead of offering downloads
+//   SITE_CLARITY    Microsoft Clarity's project; set to nothing, no question is
+//                   asked and nothing of Clarity is in the pages
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { groups } from "./features.mjs";
 import { guides } from "./guides.mjs";
-import { pages } from "./legal.mjs";
+import { clarity, pages } from "./legal.mjs";
 import { languages } from "./texts.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const out = `${here}dist/`;
 const site = (process.env.SITE_URL ?? "https://better-record.com").replace(/\/$/, "");
-const published = process.env.SITE_PUBLISHED === "1";
-const clarity = process.env.SITE_CLARITY ?? "";
+const published = process.env.SITE_PUBLISHED !== "0";
 if (!/^[a-z0-9]*$/.test(clarity)) throw new Error("SITE_CLARITY is not a Clarity project");
 const repository = "https://github.com/blasteur1916/better-record";
 
@@ -86,6 +84,7 @@ function frame(x, { file, title, description, head = "", body }) {
 <link rel="canonical" href="${site}/${path}">
 ${languages.map((l) => `<link rel="alternate" hreflang="${l.lang}" href="${site}/${l.path}${file}">`).join("\n")}
 <link rel="alternate" hreflang="x-default" href="${site}/${file}">
+<meta name="msvalidate.01" content="28B1A131A742934AA9DB41C4306E1CAE">
 <meta name="theme-color" content="#0a0a0a">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Better Record">
