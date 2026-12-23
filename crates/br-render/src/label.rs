@@ -11,16 +11,52 @@ use crate::cursor_art::CursorImage;
 const MAX_IMAGES: usize = 64;
 /// Of the text, in parts of its size.
 const LINE: f32 = 1.3;
-#[cfg(windows)]
-const FAMILY: Family<'static> = Family::Name("Segoe UI");
-#[cfg(not(windows))]
-const FAMILY: Family<'static> = Family::SansSerif;
+/// The first one the machine has is used: the "sans serif" a bare Linux names may not be installed, and
+/// any font at all then takes its place.
+const FAMILIES: &[&str] = &[
+    "Segoe UI",
+    "Helvetica Neue",
+    "Inter",
+    "Adwaita Sans",
+    "Cantarell",
+    "Noto Sans",
+    "Ubuntu Sans",
+    "Ubuntu",
+    "Open Sans",
+    "DejaVu Sans",
+    "Liberation Sans",
+];
+
+struct Fonts {
+    system: FontSystem,
+    cache: SwashCache,
+    family: Family<'static>,
+}
+
+impl Fonts {
+    fn load() -> Self {
+        let system = FontSystem::new();
+        let installed = |name: &str| {
+            let mut faces = system.db().faces();
+            faces.any(|face| face.families.iter().any(|(family, _)| family == name))
+        };
+        let family = FAMILIES
+            .iter()
+            .find(|name| installed(name))
+            .map_or(Family::SansSerif, |name| Family::Name(name));
+        Self {
+            system,
+            cache: SwashCache::new(),
+            family,
+        }
+    }
+}
 
 /// Draws texts, and remembers the last ones.
 #[derive(Default)]
 pub struct Typesetter {
     /// Reading the system's fonts takes a moment: only when needed.
-    fonts: Option<Box<(FontSystem, SwashCache)>>,
+    fonts: Option<Box<Fonts>>,
     images: HashMap<Key, Arc<CursorImage>>,
 }
 
@@ -100,10 +136,12 @@ impl Typesetter {
     }
 
     fn ink(&mut self, words: &[(&str, u8)], em: f32, widest: f32) -> Ink {
-        let (fonts, cache) = &mut **self
-            .fonts
-            .get_or_insert_with(|| Box::new((FontSystem::new(), SwashCache::new())));
-        let attrs = Attrs::new().family(FAMILY).weight(Weight::SEMIBOLD);
+        let Fonts {
+            system: fonts,
+            cache,
+            family,
+        } = &mut **self.fonts.get_or_insert_with(|| Box::new(Fonts::load()));
+        let attrs = Attrs::new().family(*family).weight(Weight::SEMIBOLD);
         let mut buffer = Buffer::new(fonts, Metrics::new(em, em * LINE));
         let spans: Vec<(String, u8)> = words
             .iter()

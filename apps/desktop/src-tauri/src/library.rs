@@ -14,7 +14,14 @@ use crate::error::AppError;
 pub fn recordings_dir(app: &AppHandle) -> Result<PathBuf, AppError> {
     match app.state::<crate::preferences::Preferences>().get().recordings_folder {
         Some(chosen) => Ok(chosen),
-        None => Ok(app.path().video_dir()?.join("Better Record")),
+        None => {
+            // A Linux system without "user directories" does not say.
+            let videos = app
+                .path()
+                .video_dir()
+                .or_else(|_| app.path().home_dir().map(|home| home.join("Videos")))?;
+            Ok(videos.join("Better Record"))
+        }
     }
 }
 
