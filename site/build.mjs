@@ -2,10 +2,13 @@
 //   SITE_URL        where it will be served, for search engines and link previews
 //   SITE_PUBLISHED  set to 1 once a release is public: until then the page
 //                   says "coming soon"
+//   SITE_CLARITY    Microsoft Clarity's project; without it, no question is asked
+//                   and nothing of Clarity is in the pages
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { groups } from "./features.mjs";
+import { guides } from "./guides.mjs";
 import { pages } from "./legal.mjs";
 import { languages } from "./texts.mjs";
 
@@ -13,6 +16,8 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const out = `${here}dist/`;
 const site = (process.env.SITE_URL ?? "https://better-record.com").replace(/\/$/, "");
 const published = process.env.SITE_PUBLISHED === "1";
+const clarity = process.env.SITE_CLARITY ?? "";
+if (!/^[a-z0-9]*$/.test(clarity)) throw new Error("SITE_CLARITY is not a Clarity project");
 const repository = "https://github.com/blasteur1916/better-record";
 
 const read = (name) => readFileSync(here + name, "utf8");
@@ -37,12 +42,31 @@ function asset(path) {
   files[path] = `assets/${name}`;
 }
 ["fonts/dm-sans.woff2", "media/share.jpg", "media/icon.png", "media/editor.webp"].forEach(asset);
-for (const name of ["hero", "raw", "lens", "tall"]) asset(`media/${name}.mp4`);
-for (const name of ["hero", "lens", "tall"]) asset(`media/${name}.webp`);
+for (const name of ["hero", "raw", "lens", "tall", "looks"]) asset(`media/${name}.mp4`);
+for (const name of ["hero", "lens", "tall", "looks"]) asset(`media/${name}.webp`);
 
 const css = read("style.css").replace(/\/\*.*?\*\//gs, "").replace(/\s*\n\s*/g, "");
-const js = read("page.js").replace(/^\s*\/\/.*\n/gm, "");
+const script = (name) => `<script type="module">${read(name).replace(/^\s*\/\/.*\n/gm, "")}</script>`;
 const json = (data) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+
+/** What search engines need to show a video. */
+const videoData = (x, name, title, description) => ({
+  "@context": "https://schema.org",
+  "@type": "VideoObject",
+  name: title,
+  description,
+  thumbnailUrl: `${site}/${files[`media/${name}.webp`]}`,
+  contentUrl: `${site}/${files[`media/${name}.mp4`]}`,
+  uploadDate: "2026-12-23T00:00:00Z",
+  inLanguage: x.lang,
+});
+
+const hold = (x) =>
+  `<button class="hold" type="button" data-play="${t(x.play)}" data-pause="${t(x.pause)}" aria-label="${t(x.pause)}"><span class="a">${icon("pause", 20)}</span><span class="b">${icon("play", 20)}</span></button>`;
+
+/** The question about Clarity, on every page. */
+const consent = (x, up) =>
+  `<section id="consent" data-id="${clarity}" aria-label="${t(x.consent.label)}" hidden><p>${t(x.consent.text)} <a href="${up}${x.path}privacy/">${t(x.consent.more)}</a></p><div><button type="button" value="no">${t(x.consent.no)}</button><button type="button" value="yes">${t(x.consent.yes)}</button></div></section>${script("consent.js")}`;
 
 /** `file`: the page's place in its language, "" for the home page. */
 function frame(x, { file, title, description, head = "", body }) {
@@ -92,7 +116,8 @@ ${head}
 <a class="go" href="${home}#download">${t(x.nav.download)}</a>
 </nav></header>
 ${body}
-<footer><div class="wrap"><span>Better Record. ${t(x.footer.line)}</span><a href="${repository}">${t(x.footer.code)}</a><a href="${repository}/issues/new?template=bug.yml">${t(x.footer.issues)}</a>${pages.map((p) => `<a href="${up}${x.path}${p.path}">${t(p[x.lang].title)}</a>`).join("")}<a href="${toOther}" lang="${other.lang}" hreflang="${other.lang}">${x.other.name}</a></div></footer>
+<footer><div class="wrap"><span>Better Record. ${t(x.footer.line)}</span><a href="${repository}">${t(x.footer.code)}</a><a href="${repository}/issues/new?template=bug.yml">${t(x.footer.issues)}</a><a href="${up}${x.path}guides/">${t(x.guides.title)}</a>${pages.map((p) => `<a href="${up}${x.path}${p.path}">${t(p[x.lang].title)}</a>`).join("")}<a href="${toOther}" lang="${other.lang}" hreflang="${other.lang}">${x.other.name}</a>${clarity ? `<button type="button" id="consent-again">${t(x.consent.again)}</button>` : ""}</div></footer>
+${clarity ? consent(x, up) : ""}
 </body>
 </html>
 `;
@@ -159,6 +184,71 @@ function table(x) {
     .join("")}</table>`;
 }
 
+/** Links to guides; `root` leads to the language's home. */
+const guideList = (x, root, list) =>
+  `<ul class="guides">${list.map((g) => `<li><a href="${root}${g.path}">${icon(g.icon, 30)}<h3>${t(g[x.lang].short)}</h3><p>${t(g[x.lang].lead)}</p></a></li>`).join("")}</ul>`;
+
+const crumbs = (x, steps) => ({
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: steps.map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: `${site}/${x.path}${path}` })),
+});
+
+function guideIndex(x) {
+  const g = x.guides;
+  return frame(x, {
+    file: "guides/",
+    title: `${g.title} - Better Record`,
+    description: g.text,
+    head: json(crumbs(x, [[g.home, ""], [g.title, "guides/"]])),
+    body: `<main id="main" class="wrap index"><h1>${t(g.title)}</h1><p class="lead">${t(g.text)}</p>${guideList(x, `${x.path ? "../../" : "../"}${x.path}`, guides)}</main>`,
+  });
+}
+
+function guide(x, item) {
+  const g = item[x.lang];
+  const root = `${x.path ? "../../../" : "../../"}${x.path}`;
+  const up = x.path ? "../../../" : "../../";
+  const part = (content) => (Array.isArray(content) ? `<ol>${content.map((c) => `<li>${linked(c)}</li>`).join("")}</ol>` : `<p>${linked(content)}</p>`);
+  const article = {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    headline: g.title,
+    description: g.description,
+    image: `${site}/${files["media/share.jpg"]}`,
+    inLanguage: x.lang,
+    datePublished: "2026-12-23",
+    author: { "@type": "Organization", name: "Better Record", url: site },
+    mainEntityOfPage: `${site}/${x.path}${item.path}`,
+  };
+  const shown = item.video && x[item.video];
+  const tall = item.video === "tall";
+  const film = shown
+    ? `<div class="film ${tall ? "upright" : "wide"}"><video src="${up}${files[`media/${item.video}.mp4`]}" poster="${up}${files[`media/${item.video}.webp`]}" width="${tall ? 540 : 1120}" height="${tall ? 960 : 630}" aria-label="${t(shown.video)}" muted loop playsinline controls preload="none"></video>${hold(x)}</div>`
+    : "";
+  const others = guides.filter((other) => other !== item);
+  const from = guides.indexOf(item) % others.length;
+  const next = [0, 1].map((i) => others[(from + i) % others.length]);
+  const data = [article, crumbs(x, [[x.guides.home, ""], [x.guides.title, "guides/"], [g.short, item.path]])];
+  if (shown) data.push(videoData(x, item.video, g.short, shown.video));
+  return frame(x, {
+    file: item.path,
+    title: g.title,
+    description: g.description,
+    head: data.map(json).join("\n"),
+    body: `<main id="main" class="wrap legal guide">
+<p class="crumbs"><a href="${root}guides/">${t(x.guides.title)}</a></p>
+<h1>${t(g.title)}</h1>
+<p class="lead">${t(g.lead)}</p>
+${film}
+${g.parts.map(([title, ...contents]) => `<h2>${t(title)}</h2>${contents.map(part).join("")}`).join("\n")}
+<aside><h2>${t(x.guides.try)}</h2><p>${t(x.guides.tryText)}</p><a class="button" href="${root || "./"}#${published ? "download" : "features"}">${t(published ? x.get.any : x.hero.see)}</a></aside>
+<h2>${t(x.guides.next)}</h2>${guideList(x, root, next)}
+</main>
+${shown ? script("page.js") : ""}`,
+  });
+}
+
 function page(x) {
   const up = x.path ? "../" : "";
   const at = (path) => up + files[path];
@@ -166,11 +256,10 @@ function page(x) {
 
   const video = (name, label, w, h, extra = "", poster = true) =>
     `<video${extra} src="${at(`media/${name}.mp4`)}"${poster ? ` poster="${at(`media/${name}.webp`)}"` : ""} width="${w}" height="${h}" aria-label="${t(label)}" muted loop playsinline controls preload="none"></video>`;
-  const hold = `<button class="hold" type="button" data-play="${t(x.play)}" data-pause="${t(x.pause)}" aria-label="${t(x.pause)}"><span class="a">${icon("pause", 20)}</span><span class="b">${icon("play", 20)}</span></button>`;
   const points = (list) => `<ul class="points">${list.map((p) => `<li>${t(p)}</li>`).join("")}</ul>`;
   const words = (s) => `<div class="words show"><h2>${t(s.title)}</h2><p class="lead">${t(s.text)}</p>${points(s.points)}</div>`;
   const get = published
-    ? `<a class="button" href="${repository}/releases/latest">${icon("arrowDown", 20)}<span data-windows="${t(x.get.windows)}" data-linux="${t(x.get.linux)}">${t(x.get.any)}</span></a>`
+    ? `<a class="button" href="${repository}/releases/latest">${icon("arrowDown", 20)}<span data-windows="${t(x.get.windows)}" data-linux="${t(x.get.linux)}" data-mac="${t(x.get.mac)}">${t(x.get.any)}</span></a>`
     : `<span class="button still">${t(x.get.soon)}</span>`;
 
   const app = {
@@ -199,7 +288,7 @@ function page(x) {
     file: "",
     title: x.title,
     description: x.description,
-    head: `<link rel="preload" as="image" href="${at("media/hero.webp")}" fetchpriority="high">\n${json(app)}\n${json(faq)}`,
+    head: `<link rel="preload" as="image" href="${at("media/hero.webp")}" fetchpriority="high">\n${json(app)}\n${json(faq)}\n${json(videoData(x, "hero", x.hero.title, x.hero.video))}`,
     body: `<main id="main">
 <div class="hero wrap">
 <h1>${t(x.hero.title)}</h1>
@@ -207,35 +296,39 @@ function page(x) {
 <div class="actions">${get}<a class="button${published ? " quiet" : ""}" href="#features">${t(x.hero.see)}</a></div>
 <p class="note">${t(x.hero.note)}</p>
 <div class="stage">
-<div class="film wide compare">${video("hero", x.hero.video, 1600, 900)}${video("raw", x.hero.raw, 1600, 900, ' class="raw"', false)}${hold}</div>
+<div class="film wide compare">${video("hero", x.hero.video, 1600, 900)}${video("raw", x.hero.raw, 1600, 900, ' class="raw"', false)}${hold(x)}</div>
 <div class="switch" role="group" aria-label="${t(x.hero.compare)}"><button type="button" aria-pressed="false">${t(x.hero.raw)}</button><button type="button" aria-pressed="true">${t(x.hero.done)}</button></div>
 <p class="note">${t(x.hero.caption)}</p>
 </div>
 </div>
-<section id="features" class="wrap row">${words(x.zoom)}<div class="film wide show">${video("lens", x.zoom.video, 1120, 630)}${hold}</div></section>
-<section class="wrap row flip">${words(x.tall)}<div class="easel show"><div class="film">${video("tall", x.tall.video, 540, 960)}${hold}</div></div></section>
+<section class="wrap"><div class="head show"><h2>${t(x.how.title)}</h2></div><ol class="how">${x.how.steps.map(([title, text]) => `<li class="show"><h3>${t(title)}</h3><p>${t(text)}</p></li>`).join("")}</ol></section>
+<section id="features" class="wrap row">${words(x.zoom)}<div class="film wide show">${video("lens", x.zoom.video, 1120, 630)}${hold(x)}</div></section>
+<section class="wrap row flip">${words(x.tall)}<div class="easel show"><div class="film">${video("tall", x.tall.video, 540, 960)}${hold(x)}</div></div></section>
+<section class="wrap row">${words(x.looks)}<div class="film wide show">${video("looks", x.looks.video, 1120, 630)}${hold(x)}</div></section>
 <section class="wrap"><div class="head center show"><h2>${t(x.editor.title)}</h2><p class="lead">${t(x.editor.text)}</p></div><img class="shot show" src="${at("media/editor.webp")}" width="1440" height="900" loading="lazy" decoding="async" alt="${t(x.editor.image)}"></section>
 <section class="wrap"><div class="head show"><h2>${t(x.more.title)}</h2></div><ul class="grid">${x.more.items.map(([i, title, text]) => `<li class="show">${icon(i, 34)}<h3>${t(title)}</h3><p>${t(text)}</p></li>`).join("")}</ul></section>
 <section id="systems" class="wrap"><div class="head center show"><h2>${t(x.systems.title)}</h2><p class="lead">${t(x.systems.text)}</p></div>
 <ul class="systems">${x.systems.list.map((s) => `<li class="system show${s.done ? "" : " later"}" data-system="${s.id}"><div class="top">${icon(s.id, 44)}<span class="yours" hidden>${t(x.systems.yours)}</span></div><h3>${t(s.name)}</h3><p class="version">${t(s.version)}</p><p class="state">${t(s.state)}</p><p class="about">${t(s.note)}</p></li>`).join("")}</ul><details class="more"><summary><span>${t(x.systems.more)}</span><span>${t(x.systems.less)}</span>${icon("chevron", 20)}</summary>${table(x)}</details></section>
 <section id="questions" class="wrap faq"><h2>${t(x.questions.title)}</h2><div>${x.questions.items.map(([q, a]) => `<details><summary>${t(q)}${icon("chevron", 20)}</summary><p>${t(a)}</p></details>`).join("")}</div></section>
+<section class="wrap"><div class="head show"><h2>${t(x.guides.title)}</h2><p class="lead">${t(x.guides.text)}</p></div>${guideList(x, up + x.path, guides)}</section>
 <section id="download" class="wrap end">${logo(84)}<h2>${t(x.end.title)}</h2><p class="lead">${t(published ? x.end.text : x.end.soon)}</p><div class="actions">${get}<a class="button quiet" href="${repository}">${t(x.get.code)}</a></div></section>
 </main>
-<script type="module">${js}</script>`,
+${script("page.js")}`,
   });
 }
 
+const write = (path, html) => {
+  mkdirSync(out + path, { recursive: true });
+  writeFileSync(`${out}${path}index.html`, html);
+};
 for (const language of languages) {
-  mkdirSync(out + language.path, { recursive: true });
-  writeFileSync(`${out}${language.path}index.html`, page(language));
-  mkdirSync(`${out}${language.path}stats`, { recursive: true });
-  writeFileSync(`${out}${language.path}stats/index.html`, stats(language));
-  for (const p of pages) {
-    mkdirSync(out + language.path + p.path, { recursive: true });
-    writeFileSync(`${out}${language.path}${p.path}index.html`, legal(language, p));
-  }
+  write(language.path, page(language));
+  write(`${language.path}guides/`, guideIndex(language));
+  for (const g of guides) write(language.path + g.path, guide(language, g));
+  write(`${language.path}stats/`, stats(language));
+  for (const p of pages) write(language.path + p.path, legal(language, p));
 }
-const places = ["", ...pages.map((p) => p.path)].flatMap((file) => {
+const places = ["", "guides/", ...guides.map((g) => g.path), ...pages.map((p) => p.path)].flatMap((file) => {
   const links = languages.map((l) => `<xhtml:link rel="alternate" hreflang="${l.lang}" href="${site}/${l.path}${file}"/>`).join("");
   return languages.map((l) => `<url><loc>${site}/${l.path}${file}</loc>${links}</url>`);
 });

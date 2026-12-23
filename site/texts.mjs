@@ -7,7 +7,7 @@ const en = {
   other: { name: "Français", short: "FR" },
   title: "Better Record: free, open-source screen recorder with automatic zoom",
   description:
-    "Record your screen on Windows or Linux and get a polished video: automatic zooms, a smooth cursor, backgrounds, webcam and subtitles. Free, open source, no account.",
+    "Record your screen on Windows, Mac or Linux and get a polished video: automatic zooms, a smooth cursor, backgrounds, webcam and subtitles. Free, open source, no account.",
   skip: "Skip to content",
   nav: { features: "Features", systems: "Systems", questions: "Questions", download: "Download", label: "Main menu" },
   hero: {
@@ -22,6 +22,37 @@ const en = {
     caption: "Same recording, no manual editing. Exported by the app.",
   },
   updated: "Last updated on",
+  how: {
+    title: "Three steps, and it is ready",
+    steps: [
+      ["Record", "Choose a screen or a window, with your voice, the computer's sound or your webcam. A small bar lets you pause and stop."],
+      ["Adjust", "The editor opens with the zooms already in place. Keep them, move them, change the background."],
+      ["Share", "Export a video file, or send it to your own Google Drive or Dropbox and get a link."],
+    ],
+  },
+  looks: {
+    title: "One recording, your style",
+    text: "Change the background, the cursor and the frame whenever you like: the video follows at once. Found your style? Save it, and every new recording starts with it.",
+    points: ["Backgrounds included, or your own image", "Cursors redrawn large and sharp", "Rounded corners, shadow and margins"],
+    video: "The same recording with five backgrounds and cursors, one after the other.",
+  },
+  guides: {
+    title: "Guides",
+    text: "How to record your screen well, with Better Record or with what your computer already has.",
+    all: "All the guides",
+    home: "Home",
+    next: "Keep reading",
+    try: "Try it with Better Record",
+    tryText: "Free, open source, no account and no watermark.",
+  },
+  consent: {
+    label: "Visit measurement",
+    text: "May Microsoft Clarity record how you use this site, to help us improve it? Nothing is loaded unless you accept.",
+    yes: "Accept",
+    no: "Refuse",
+    more: "Privacy",
+    again: "Visit measurement",
+  },
   stats: {
     title: "Downloads",
     text: "Counted by GitHub, where the app is downloaded from. The app itself sends no statistics.",
@@ -86,8 +117,8 @@ const en = {
         id: "mac",
         name: "macOS",
         version: "12.3 or later",
-        state: "Almost ready",
-        done: false,
+        state: "Ready, still young",
+        done: true,
         note: "Tested on GitHub's Macs so far, not on a real desk.",
       },
     ],
@@ -106,7 +137,7 @@ const en = {
       ["Where do my videos go?", "Into a folder on your disk. There is no Better Record server, no account and no statistics. A video only leaves your computer when you send it."],
       ["Does it need the internet?", "Not for recording or editing. The app goes online to look for a new version, which you can turn off, to download the speech model the first time you make subtitles, and to send a video when you ask."],
       ["Why does Windows warn me when I install it?", "The installer is not signed by Microsoft, because that costs money every year. Updates are signed with the project's own key, and the app checks them before installing."],
-      ["When is the Mac version coming?", "It already records, opens the editor and plays your video. What is left is trying it on more Macs, with a real webcam and microphone. There is no date yet."],
+      ["Does it work on a Mac?", "Yes, on macOS 12.3 or later. Recording and editing were tried on GitHub's Macs, not yet with a real webcam and microphone. The app is not signed by Apple: the first time, you have to allow it in System Settings, under Privacy & Security."],
     ],
   },
   end: {
@@ -114,7 +145,7 @@ const en = {
     text: "Install it, press record, and see what comes out.",
     soon: "The first public version is on its way.",
   },
-  get: { any: "Download", windows: "Download for Windows", linux: "Download for Linux", soon: "Coming soon", code: "View the code" },
+  get: { any: "Download", windows: "Download for Windows", linux: "Download for Linux", mac: "Download for Mac", soon: "Coming soon", code: "View the code" },
   footer: { line: "Free, open-source screen recorder.", code: "Source code", issues: "Report a problem" },
 };
 
@@ -125,7 +156,7 @@ const fr = {
   other: { name: "English", short: "EN" },
   title: "Better Record : enregistreur d'écran gratuit avec zoom automatique",
   description:
-    "Filme ton écran sur Windows ou Linux et obtiens une vidéo soignée : zooms automatiques, curseur fluide, fonds, webcam et sous-titres. Gratuit, open source, sans compte.",
+    "Filme ton écran sur Windows, Mac ou Linux et obtiens une vidéo soignée : zooms automatiques, curseur fluide, fonds, webcam et sous-titres. Gratuit, open source, sans compte.",
   skip: "Aller au contenu",
   nav: { features: "Fonctions", systems: "Systèmes", questions: "Questions", download: "Télécharger", label: "Menu principal" },
   hero: {
@@ -140,6 +171,37 @@ const fr = {
     caption: "Le même enregistrement, sans montage à la main. Exporté par l'app.",
   },
   updated: "Dernière mise à jour :",
+  how: {
+    title: "Trois étapes, et c'est prêt",
+    steps: [
+      ["Filme", "Choisis un écran ou une fenêtre, avec ta voix, le son de l'ordinateur ou ta webcam. Une petite barre sert à mettre en pause et à arrêter."],
+      ["Ajuste", "L'éditeur s'ouvre avec les zooms déjà en place. Garde-les, déplace-les, change le fond."],
+      ["Partage", "Exporte un fichier vidéo, ou envoie-le sur ton propre Google Drive ou Dropbox pour avoir un lien."],
+    ],
+  },
+  looks: {
+    title: "Un enregistrement, ton style",
+    text: "Change le fond, le curseur et le cadre quand tu veux : la vidéo suit aussitôt. Tu as trouvé ton style ? Garde-le, et chaque nouvel enregistrement commence avec.",
+    points: ["Des fonds inclus, ou ta propre image", "Des curseurs redessinés, grands et nets", "Coins arrondis, ombre et marges"],
+    video: "Le même enregistrement avec cinq fonds et curseurs, l'un après l'autre.",
+  },
+  guides: {
+    title: "Guides",
+    text: "Comment bien filmer ton écran, avec Better Record ou avec ce que ton ordinateur a déjà.",
+    all: "Tous les guides",
+    home: "Accueil",
+    next: "À lire ensuite",
+    try: "Essaie avec Better Record",
+    tryText: "Gratuit, open source, sans compte et sans filigrane.",
+  },
+  consent: {
+    label: "Mesure des visites",
+    text: "Microsoft Clarity peut-il enregistrer comment tu utilises ce site, pour nous aider à l'améliorer ? Rien n'est chargé si tu n'acceptes pas.",
+    yes: "Accepter",
+    no: "Refuser",
+    more: "Confidentialité",
+    again: "Mesure des visites",
+  },
   stats: {
     title: "Téléchargements",
     text: "Comptés par GitHub, d'où l'app est téléchargée. L'app elle-même n'envoie aucune statistique.",
@@ -204,8 +266,8 @@ const fr = {
         id: "mac",
         name: "macOS",
         version: "12.3 ou plus",
-        state: "Presque prêt",
-        done: false,
+        state: "Prêt, encore jeune",
+        done: true,
         note: "Essayé sur les Mac de GitHub, pas encore sur un vrai bureau.",
       },
     ],
@@ -224,7 +286,7 @@ const fr = {
       ["Où vont mes vidéos ?", "Dans un dossier sur ton disque. Il n'y a ni serveur Better Record, ni compte, ni statistiques. Une vidéo ne quitte ton ordinateur que si tu l'envoies."],
       ["Il faut Internet ?", "Pas pour filmer ni pour monter. L'app va en ligne pour chercher une nouvelle version (désactivable), télécharger le modèle de reconnaissance vocale la première fois que tu fais des sous-titres, et envoyer une vidéo quand tu le demandes."],
       ["Pourquoi Windows m'avertit à l'installation ?", "L'installateur n'est pas signé par Microsoft, car cela coûte de l'argent chaque année. Les mises à jour sont signées avec la clé du projet, et l'app les vérifie avant de les installer."],
-      ["Et la version Mac ?", "Elle filme déjà, ouvre l'éditeur et lit ta vidéo. Il reste à l'essayer sur plus de Mac, avec une vraie webcam et un vrai micro. Pas de date pour l'instant."],
+      ["Ça marche sur Mac ?", "Oui, avec macOS 12.3 ou plus. Filmer et monter ont été essayés sur les Mac de GitHub, pas encore avec une vraie webcam et un vrai micro. L'app n'est pas signée par Apple : la première fois, il faut l'autoriser dans Réglages Système, sous Confidentialité et sécurité."],
     ],
   },
   end: {
@@ -232,7 +294,7 @@ const fr = {
     text: "Installe l'app, lance un enregistrement, et regarde le résultat.",
     soon: "La première version publique arrive.",
   },
-  get: { any: "Télécharger", windows: "Télécharger pour Windows", linux: "Télécharger pour Linux", soon: "Bientôt disponible", code: "Voir le code" },
+  get: { any: "Télécharger", windows: "Télécharger pour Windows", linux: "Télécharger pour Linux", mac: "Télécharger pour Mac", soon: "Bientôt disponible", code: "Voir le code" },
   footer: { line: "Enregistreur d'écran gratuit et open source.", code: "Code source", issues: "Signaler un problème" },
 };
 

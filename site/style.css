@@ -127,6 +127,41 @@ details p{color:var(--muted);padding:0 44px 26px 0}
 .end{text-align:center;padding-bottom:clamp(112px,15vw,190px)}
 .end svg.logo{margin:0 auto 34px}
 .end .lead{margin:20px 0 32px}
+.how{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:44px;margin-top:clamp(44px,6vw,72px);counter-reset:step}
+.how li{counter-increment:step;border-top:1px solid var(--line);padding-top:26px}
+.how li::before{content:counter(step);display:block;color:var(--soft);font-size:2.6rem;font-weight:750;letter-spacing:-.04em;line-height:1;margin-bottom:22px}
+.how p{color:var(--muted);margin-top:8px}
+.guides{display:grid;grid-template-columns:repeat(6,1fr);gap:18px;margin-top:clamp(44px,6vw,64px)}
+.guides li{grid-column:span 2}
+.guides li:nth-child(5n+4),.guides li:nth-child(5n+5){grid-column:span 3}
+.guides a{display:block;height:100%;padding:28px;background:var(--panel);border-radius:26px;transition:background .2s}
+.guides a:hover{background:#1d1d20}
+.guides svg{color:var(--soft);margin-bottom:24px}
+.guides p{color:var(--muted);font-size:.98rem;margin-top:8px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.index{padding-top:clamp(132px,17vh,190px);padding-bottom:clamp(80px,10vw,140px)}
+.index h1{margin-bottom:24px}
+.guide h1{font-size:clamp(2.2rem,5vw,3.5rem);line-height:1.06}
+.guide h2{font-size:1.75rem;margin-top:56px}
+.guide .crumbs{margin:0 0 18px;font-weight:600}
+.guide .film{margin-top:40px}
+.guide .upright{width:min(290px,78%);aspect-ratio:9/16;margin-inline:auto}
+.guide ol{list-style:none;padding:0;counter-reset:step;margin-top:20px}
+.guide ol li{counter-increment:step;position:relative;padding-left:46px;min-height:30px;margin-top:14px}
+.guide ol li::before{content:counter(step);position:absolute;left:0;top:-1px;width:30px;height:30px;border-radius:10px;background:var(--raised);color:var(--fg);font-size:.92rem;font-weight:650;display:grid;place-items:center}
+.guide aside{margin-top:64px;padding:34px;border-radius:28px;background:var(--panel)}
+.guide aside h2{margin:0}
+.guide aside .button{margin-top:24px;color:#fff;text-decoration:none}
+.guide .guides{list-style:none;padding:0;grid-template-columns:1fr 1fr;margin-top:24px}
+.guide .guides li{grid-column:auto;margin:0}
+.guide .guides a{text-decoration:none}
+#consent{position:fixed;right:20px;bottom:20px;z-index:6;width:min(400px,100% - 40px);padding:22px;border-radius:24px;background:var(--raised);font-size:.95rem;box-shadow:0 12px 40px rgb(0 0 0/.5)}
+#consent[hidden]{display:none}
+#consent a{text-decoration:underline;text-underline-offset:3px}
+#consent div{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+#consent button{min-height:46px;border:0;border-radius:14px;background:var(--fg);color:#0a0a0a;font:inherit;font-weight:650;cursor:pointer}
+#consent button:hover{background:#fff}
+#consent-again{border:0;background:none;padding:0;color:inherit;font:inherit;cursor:pointer}
+#consent-again:hover{color:var(--fg)}
 footer{border-top:1px solid var(--line);padding:34px 0 44px;color:var(--subtle);font-size:.95rem}
 footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px}
 footer .wrap>span:first-child{margin-right:auto}
@@ -138,6 +173,8 @@ footer a:hover{color:var(--fg)}
   .row,.row.flip,.systems,.faq{grid-template-columns:1fr}
   .row.flip .words{order:0}
   .grid{grid-template-columns:1fr 1fr;gap:40px 28px}
+  .how,.guides,.guide .guides{grid-template-columns:1fr}
+  .guides li,.guides li:nth-child(n){grid-column:auto}
 }
 @media(max-width:700px){
   .all,.all tbody,.all .group{display:block}

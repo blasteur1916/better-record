@@ -36,6 +36,8 @@ for (const film of document.querySelectorAll(".film")) {
 
 // Before and after: the raw video is only downloaded when asked for.
 const stage = document.querySelector(".wide.compare");
+if (stage) compare();
+function compare() {
 const [done, raw] = stage.querySelectorAll("video");
 const sides = document.querySelectorAll(".switch button");
 function align() {
@@ -57,15 +59,18 @@ sides.forEach((button, index) =>
     stage.classList.toggle("before", sides[0].getAttribute("aria-pressed") === "true");
   }),
 );
+}
 
 // Name the visitor's system on the download buttons.
 const system = /android|iphone|ipad/i.test(navigator.userAgent)
   ? ""
   : /windows/i.test(navigator.userAgent)
     ? "windows"
-    : /linux/i.test(navigator.userAgent)
-      ? "linux"
-      : "";
-const mine = document.querySelector(`[data-system="${system || (/macintosh/i.test(navigator.userAgent) ? "mac" : "none")}"] .yours`);
+    : /macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints < 2
+      ? "mac" // An iPad says it is a Mac, but has a touch screen.
+      : /linux/i.test(navigator.userAgent)
+        ? "linux"
+        : "";
+const mine = document.querySelector(`[data-system="${system || "none"}"] .yours`);
 if (mine) mine.hidden = false;
 if (system) for (const label of document.querySelectorAll("[data-windows]")) label.textContent = label.dataset[system];

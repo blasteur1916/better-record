@@ -1,5 +1,7 @@
 /** Privacy policy and terms of use. Every statement is checked against the code. */
 
+/** Microsoft Clarity's project, when the site uses it (see build.mjs). */
+const clarity = process.env.SITE_CLARITY;
 const date = { en: "23 December 2026", fr: "23 décembre 2026" };
 const issues = "https://github.com/blasteur1916/better-record/issues";
 const limited = "https://developers.google.com/terms/api-services-user-data-policy";
@@ -59,7 +61,12 @@ export const pages = [
         ],
         [
           "This website",
-          "It has no cookies and no advertising. Its host, Cloudflare, handles the technical data needed to show it and protect it, such as your IP address. Cloudflare Web Analytics counts the visits (page, country, type of browser, site you come from, loading time) without cookies and without following you from one site to another. The page about downloads asks GitHub for its public numbers.",
+          (clarity ? "It has no advertising. " : "It has no cookies and no advertising. ") + "Its host, Cloudflare, handles the technical data needed to show it and protect it, such as your IP address. Cloudflare Web Analytics counts the visits (page, country, type of browser, site you come from, loading time) without cookies and without following you from one site to another. The page about downloads asks GitHub for its public numbers.",
+          ...(clarity
+            ? [
+                "If you accept, and only then, the site also uses Microsoft Clarity to see how pages are used: clicks, scrolling and movements on the page, kept as heatmaps and replays of visits. Clarity places cookies and sends this data to Microsoft, which processes it under its own [[privacy statement|https://www.microsoft.com/privacy/privacystatement]]. We do not allow its use for advertising. If you refuse, nothing from Clarity is loaded. You can change your answer at any time with “Visit measurement” at the bottom of each page. Your answer is kept in your browser.",
+              ]
+            : []),
         ],
         ["Children", "We do not collect information about anyone, children included."],
         [
@@ -119,7 +126,12 @@ export const pages = [
         ],
         [
           "Ce site",
-          "Il n'a ni cookie ni publicité. Son hébergeur, Cloudflare, traite les données techniques nécessaires pour l'afficher et le protéger, comme ton adresse IP. Cloudflare Web Analytics compte les visites (page, pays, type de navigateur, site d'où tu viens, temps de chargement) sans cookie et sans te suivre d'un site à l'autre. La page des téléchargements demande à GitHub ses chiffres publics.",
+          (clarity ? "Il n'a pas de publicité. " : "Il n'a ni cookie ni publicité. ") + "Son hébergeur, Cloudflare, traite les données techniques nécessaires pour l'afficher et le protéger, comme ton adresse IP. Cloudflare Web Analytics compte les visites (page, pays, type de navigateur, site d'où tu viens, temps de chargement) sans cookie et sans te suivre d'un site à l'autre. La page des téléchargements demande à GitHub ses chiffres publics.",
+          ...(clarity
+            ? [
+                "Si tu acceptes, et seulement dans ce cas, le site utilise aussi Microsoft Clarity pour voir comment les pages sont utilisées : clics, défilement et mouvements sur la page, gardés sous forme de cartes et de relectures de visites. Clarity dépose des cookies et envoie ces données à Microsoft, qui les traite selon sa propre [[déclaration de confidentialité|https://www.microsoft.com/privacy/privacystatement]]. Nous n'autorisons pas leur usage pour la publicité. Si tu refuses, rien de Clarity n'est chargé. Tu peux changer d'avis à tout moment avec « Mesure des visites » en bas de chaque page. Ta réponse est gardée dans ton navigateur.",
+              ]
+            : []),
         ],
         ["Enfants", "Nous ne collectons d'informations sur personne, enfants compris."],
         [
