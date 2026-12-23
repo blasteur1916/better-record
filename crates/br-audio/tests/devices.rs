@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use br_audio::mix::Tracks;
+use br_audio::recorder::{Input, TrackRecorder};
 use br_audio::wav::{WavReader, WavWriter};
-use br_audio::win::capture::{Input, TrackRecorder};
 use br_audio::win::player::{Player, Sound};
 use br_core::{MediaTime, MonotonicClock};
 use br_platform::SystemClock;

@@ -59,6 +59,12 @@ jobs:
         run: cargo clippy --workspace ${{ matrix.exclude }} --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --workspace ${{ matrix.exclude }} --all-targets --locked
+      # On a display of its own: the test moves the pointer and types.
+      - name: Record a window on X11
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          BR_TEST_X11: "1"
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" cargo test -p br-cli --test record_x11 --locked
       - name: Doc tests
         run: cargo test --workspace ${{ matrix.exclude }} --doc --locked
       # The tests regenerate apps/desktop/src/ipc/bindings.ts from the Rust

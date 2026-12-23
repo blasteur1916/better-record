@@ -1,4 +1,4 @@
-//! A recording on Windows: capture, encoding, muxing and input recording of
+//! A recording: capture, encoding, muxing and input recording of
 //! one segment into a `.brec` bundle.
 //!
 //! Start: the bundle is created and locked, then the capture session, the
@@ -22,13 +22,10 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use br_audio::SAMPLE_RATE;
-use br_audio::win::capture::{Input, TrackRecorder};
-use br_capture::wgc::{AdapterLuid, AdapterSelection, CaptureInfo, D3D11Device, Frame, WgcCapture, graphics_cards};
-use br_capture::{CaptureOptions, CaptureStats, CaptureTarget, EndReason, frame_interval};
-use br_codec::mf::MfH264Encoder;
-use br_codec::{EncodedPacket, EncoderConfig, EncoderInfo, EncoderPreference, EncoderStats};
+use br_audio::recorder::{Input, TrackRecorder};
+use br_capture::{CaptureStats, CaptureTarget, EndReason};
+use br_codec::{EncodedPacket, EncoderInfo, EncoderPreference, EncoderStats};
 use br_core::{MediaTime, MonoTime, MonotonicClock};
-use br_input::win::InputRecorder;
 use br_input::{GeometrySource, InputOptions, InputPaths, InputStats};
 use br_mux::MuxStats;
 use br_platform::SystemClock;
@@ -40,9 +37,10 @@ use br_project::{Bundle, BundlePath, ItemId, Project, SegmentId};
 use serde::Serialize;
 
 use crate::EngineError;
+use crate::backend::{self, Capture, Encoder, Frame, InputRecorder, Prepared, WebcamRecorder};
+pub use crate::backend::{Adapter, CaptureInfo};
 use crate::lock::BundleLock;
 use crate::video_file::{VideoFile, Written};
-use crate::webcam::WebcamRecorder;
 
 /// How often the frame loop checks for a stop request when no frame comes.
 const POLL: Duration = Duration::from_millis(50);
@@ -62,7 +60,7 @@ pub struct RecordingConfig {
     pub encoder: EncoderPreference,
     /// The graphics card to capture on. By default, the one that drives the
     /// display: its pictures are already there.
-    pub adapter: Option<AdapterLuid>,
+    pub adapter: Option<Adapter>,
     pub sound: SoundConfig,
     /// From `br_codec::mf::webcams`.
     pub webcam: Option<String>,
@@ -80,7 +78,7 @@ pub struct SoundConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MicrophoneChoice {
     Default,
-    /// From `br_audio::win::microphones`.
+    /// From `br_audio::microphones`.
     Id(String),
 }
 
@@ -201,7 +199,7 @@ impl Sounds {
             TrackRecorder::prepare(input, &bundle.resolve(path)).map(|r| (r, track))
         };
         let system = config.system && {
-            let output = br_audio::win::has_output();
+            let output = br_audio::has_output();
             if !output {
                 tracing::warn!("no sound output: the computer's sound is not recorded");
             }
@@ -252,24 +250,6 @@ impl Sounds {
     }
 }
 
-/// The pixels per second that Windows' own encoder may take, for each logical
-/// processor. A recent core encodes 200 to 250 million of them; an old one a
-/// third of that, and most of the computer must stay free for what is recorded.
-const SOFTWARE_PIXELS: u64 = 16_000_000;
-
-/// The images per second to record. Without a graphics card that encodes, a
-/// small processor cannot follow a large picture at 60: fewer images, all of
-/// them recorded and evenly spaced, beat many with holes. The picture itself
-/// stays as sharp.
-fn sustained_fps(asked: u32, encoder: &EncoderInfo, logical_processors: usize) -> u32 {
-    let wanted = encoder.encoded_size.area() * u64::from(asked);
-    if encoder.hardware || wanted <= SOFTWARE_PIXELS * logical_processors as u64 {
-        asked
-    } else {
-        asked.min(30)
-    }
-}
-
 impl RecordingSession {
     /// Creates the bundle and starts recording into it. If anything fails
     /// before the recording runs, the bundle (created by this call, so holding
@@ -294,60 +274,12 @@ impl RecordingSession {
         bundle.create_segment_dir(segment_id)?;
 
         let (source, display) = describe_target(&config.target)?;
-        let selection = match (config.adapter, &display) {
-            (Some(luid), _) => AdapterSelection::Luid(luid),
-            (None, Some(d)) => AdapterSelection::ForDisplay(d.id.clone()),
-            (None, None) => AdapterSelection::Default,
-        };
-        let device = D3D11Device::create(&selection).or_else(|_| D3D11Device::create(&AdapterSelection::Default))?;
-        let refresh = display.as_ref().and_then(|d| d.refresh_hz);
-        let prepare = |device: &Arc<D3D11Device>, fps: u32| -> Result<_, EngineError> {
-            let interval = frame_interval(refresh, Some(fps));
-            let capture = WgcCapture::prepare(
-                Arc::clone(device),
-                &CaptureOptions {
-                    target: config.target.clone(),
-                    frame_interval: interval,
-                },
-            )?;
-            let encoder_config = EncoderConfig {
-                preference: config.encoder,
-                ..EncoderConfig::new(capture.info().initial_size, fps)
-            };
-            // Created before the origin: its start-up time is not part of the recording.
-            let encoder = MfH264Encoder::new(Arc::clone(device), &encoder_config, SystemClock.now())?;
-            Ok((capture, encoder, interval, fps))
-        };
-        let mut device = device;
-        let mut prepared = prepare(&device, config.fps)?;
-        if !prepared.1.info().hardware && config.encoder == EncoderPreference::HardwareFirst {
-            // The card that drives this display cannot encode, but another one
-            // may: Windows copies the pictures to it, for far less than
-            // encoding on the processor.
-            let first = device.adapter().luid;
-            for luid in graphics_cards().unwrap_or_default().into_iter().filter(|&l| l != first) {
-                let other = D3D11Device::create(&AdapterSelection::Luid(luid))
-                    .map_err(EngineError::from)
-                    .and_then(|d| prepare(&d, config.fps).map(|p| (d, p)));
-                match other {
-                    Ok((d, p)) if p.1.info().hardware => {
-                        tracing::info!("encoding on another graphics card: {}", d.adapter().name);
-                        (device, prepared) = (d, p);
-                        break;
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!("graphics card {luid} cannot record: {e}"),
-                }
-            }
-        }
-        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        let sustained = sustained_fps(config.fps, prepared.1.info(), cores);
-        if sustained < config.fps {
-            tracing::info!("no graphics card encodes and {cores} logical processors: {sustained} images per second");
-            drop(prepared);
-            prepared = prepare(&device, sustained)?;
-        }
-        let (capture, mut encoder, interval, fps) = prepared;
+        let Prepared {
+            capture,
+            mut encoder,
+            interval,
+            fps,
+        } = backend::prepare(config, display.as_ref())?;
         let capture_info = capture.info().clone();
         let encoder_info = encoder.info().clone();
 
@@ -364,8 +296,8 @@ impl RecordingSession {
             CaptureTarget::Window(id) => GeometrySource::Window(*id),
         };
         let (rect, scale) = match &config.target {
-            CaptureTarget::Display(id) => br_platform::win32::display_geometry(id),
-            CaptureTarget::Window(id) => br_platform::win32::window_geometry(*id),
+            CaptureTarget::Display(id) => br_platform::display_geometry(id),
+            CaptureTarget::Window(id) => br_platform::window_geometry(*id),
         }
         .ok_or_else(|| EngineError::Internal("the capture target has no geometry".into()))?;
         project.segments.push(Segment {
@@ -639,8 +571,8 @@ struct SharedPause {
 
 /// The frame loop: capture → encoder → muxer, on its own thread.
 struct Pump {
-    capture: WgcCapture,
-    encoder: MfH264Encoder,
+    capture: Capture,
+    encoder: Encoder,
     file: VideoFile,
     stop: Arc<AtomicBool>,
     pause: Arc<SharedPause>,
@@ -657,16 +589,14 @@ impl Pump {
             let paused = self.pause.paused.load(Ordering::Acquire);
             if !paused && let Some(frame) = held.take() {
                 let resumed = MonoTime::from_nanos(self.pause.resumed_at.load(Ordering::Relaxed));
-                self.encoder
-                    .encode(&frame.texture()?, frame.valid_size(), frame.timing.pts.max(resumed))?;
+                backend::encode(&mut self.encoder, &frame, frame.timing.pts.max(resumed))?;
                 self.progress.frames.fetch_add(1, Ordering::Relaxed);
             }
             match self.capture.frames().recv_timeout(POLL) {
                 Ok(frame) if paused => held = Some(frame),
                 Ok(frame) => {
-                    let texture = frame.texture()?;
                     // Never waits: a busy encoder drops and counts.
-                    self.encoder.encode(&texture, frame.valid_size(), frame.timing.pts)?;
+                    backend::encode(&mut self.encoder, &frame, frame.timing.pts)?;
                     self.progress.frames.fetch_add(1, Ordering::Relaxed);
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -678,7 +608,7 @@ impl Pump {
             }
             let packets: Vec<EncodedPacket> = self.encoder.packets().collect();
             for p in &packets {
-                write(&mut self.file, p, || self.encoder.avcc(), &self.progress)?;
+                write(&mut self.file, p, || backend::avcc(&self.encoder), &self.progress)?;
             }
         }
 
@@ -781,34 +711,5 @@ fn describe_target(target: &CaptureTarget) -> Result<(CaptureSource, Option<br_p
                 display,
             ))
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use br_codec::{Converter, EncoderInfo, RateControl};
-    use br_core::PhysicalSize;
-
-    use super::sustained_fps;
-
-    #[test]
-    fn only_a_small_processor_alone_records_fewer_images() {
-        let encoder = |hardware, w, h| EncoderInfo {
-            name: String::new(),
-            hardware,
-            adapter_luid: None,
-            gpu_input: hardware,
-            asynchronous: hardware,
-            converter: Converter::VideoProcessor,
-            encoded_size: PhysicalSize::new(w, h),
-            rate_control: RateControl::EncoderDefault,
-            gop_frames: 60,
-            b_frames_disabled: true,
-        };
-        assert_eq!(sustained_fps(60, &encoder(true, 3840, 2160), 2), 60);
-        assert_eq!(sustained_fps(60, &encoder(false, 1920, 1080), 8), 60);
-        assert_eq!(sustained_fps(60, &encoder(false, 1920, 1080), 4), 30);
-        assert_eq!(sustained_fps(60, &encoder(false, 2560, 1440), 8), 30);
-        assert_eq!(sustained_fps(24, &encoder(false, 3840, 2160), 4), 24);
     }
 }

@@ -15,7 +15,7 @@ use br_platform::list_displays;
 use serde::Serialize;
 
 use super::RecordArgs;
-use super::imp::resolve_target;
+use super::target::resolve_target;
 
 /// How often the stop conditions are checked.
 const POLL: Duration = Duration::from_millis(50);

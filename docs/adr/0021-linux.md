@@ -1,0 +1,58 @@
+# ADR 0021: Recording on Linux
+
+## What works
+
+`br record --out` records a display or a window on X11, with the sound of the
+computer, the microphone, the pointer, the clicks, the shortcuts and the
+cursor pictures. The bundle is the same as on Windows, so a recording made on
+one system opens on the other.
+
+| Part | How |
+|---|---|
+| Picture | X11 shared memory (MIT-SHM), woken by DAMAGE; Composite for a window, so it can be covered |
+| Encoding | OpenH264, on the processor, constant quality |
+| Sound | The PulseAudio protocol, which PipeWire also speaks |
+| Input | XInput2 raw events, XFixes for the cursor |
+
+`br-engine` keeps one session for every system. What differs is in
+`backend/windows.rs` and `backend/linux.rs`.
+
+## Choices
+
+- **X11 before Wayland.** X11 can be tested on a virtual display, here and in
+  CI. Wayland needs the desktop portal and PipeWire: a dialog for each
+  recording, and no global pointer position outside the video stream.
+- **OpenH264.** BSD licence, no program to install. It is compiled from source,
+  so Cisco's patent licence, which only covers the binaries that Cisco
+  distributes, does not apply to our builds. This has to be settled before a
+  Linux version is distributed.
+- **Pointer polling.** Programs can move the pointer without a raw event. Its
+  position is also read when nothing else happens; those moves are counted as
+  `polledMoves`.
+- Typed text is not recorded, as on Windows: only shortcuts and special keys.
+
+## What it costs
+
+i7-12700H, release, virtual 1920 x 1080 display:
+
+- Recording a terminal that scrolls, with sound: about 31 % of one core and
+  80 MB of memory at most, no picture dropped.
+- OpenH264 alone, pictures changing everywhere (the worst case), no picture
+  dropped:
+
+| Picture | One core |
+|---|---|
+| 1920 x 1080, 60 per second | 82 % |
+| 2560 x 1440, 60 per second | 151 % |
+| 3840 x 2160, 30 per second | 193 % |
+
+## Not done
+
+- Wayland, encoding on the graphics card (VA-API, NVENC), webcam, position of
+  the text cursor (used by the zoom on typed text).
+- Playback, preview and export, so the desktop app.
+
+## Not verified
+
+Everything ran on virtual displays (Xvfb, in WSL and in CI) with a virtual sound
+card. No recording was made on a physical Linux computer.

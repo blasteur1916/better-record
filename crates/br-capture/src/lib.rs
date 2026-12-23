@@ -1,12 +1,14 @@
 //! Screen and window capture behind the `ScreenCapture` trait. Backends: Windows
 //! Graphics Capture, ScreenCaptureKit, xdg-desktop-portal with PipeWire, and X11.
 //!
-//! Only the Windows backend exists so far (the `wgc` module). Frames stay on the GPU:
-//! a frame is a texture of the capture device, never a CPU buffer.
+//! Windows (the `wgc` module): frames stay on the GPU, as textures of the capture
+//! device. Linux (the `x11` module): frames are in memory.
 
 pub mod cadence;
 #[cfg(windows)]
 pub mod wgc;
+#[cfg(target_os = "linux")]
+pub mod x11;
 
 use std::time::Duration;
 

@@ -14,8 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use br_core::{PhysicalPoint, PhysicalRect};
-use br_platform::qpc;
+use br_core::{MonotonicClock, PhysicalPoint, PhysicalRect};
+use br_platform::SystemClock;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Com::{
@@ -34,8 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::Interface;
 
-use super::hooks::{RawEvent, RawKind};
 use crate::GeometrySource;
+use crate::raw::{RawEvent, RawKind};
 
 const PERIOD: Duration = Duration::from_millis(120);
 /// A focused field without a readable caret stands for it up to this height.
@@ -62,7 +62,7 @@ pub(crate) fn run(typed: &AtomicBool, stop: &Arc<AtomicBool>, source: Option<&Ge
         }
         last = Some(at);
         let event = RawEvent {
-            qpc: qpc::ticks(),
+            time: SystemClock.now(),
             x: at.x,
             y: at.y,
             modifiers: 0,

@@ -35,5 +35,12 @@ png = { workspace = true }
 tempfile = { workspace = true }
 windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true }
+png = { workspace = true }
+rtrb = { workspace = true }
+tracing = { workspace = true }
+x11rb = { workspace = true }
+
 [lints]
 workspace = true

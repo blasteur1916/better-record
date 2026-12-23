@@ -1,18 +1,7 @@
-//! Cursor shapes: identification, image capture and de-duplication.
-//!
-//! A shape is captured once. Later sightings are resolved by handle, and new
-//! handles with the same image (animated cursors, apps reloading the same
-//! cursor) are resolved by image hash, so a cursor that does not change never
-//! touches the disk again.
+//! Pictures of the Windows cursors.
 
-use std::collections::HashMap;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
-
-use br_core::PhysicalPoint;
-use br_project::BundlePath;
-use br_project::tracks::{CursorIndex, CursorKind, CursorShape};
+use br_core::{PhysicalPoint, ScaleFactor};
+use br_project::tracks::CursorKind;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
     DeleteObject, GdiFlush, GetObjectW, HGDIOBJ, SelectObject,
@@ -23,31 +12,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::PCWSTR;
 
-use crate::{HIDDEN_CURSOR, InputError};
+use crate::cursors::{CursorImage, CursorSource};
 
-/// A captured cursor image, straight (not premultiplied) RGBA.
-struct CursorImage {
-    width: u32,
-    height: u32,
-    hotspot: [u32; 2],
-    rgba: Vec<u8>,
-}
-
-pub(crate) struct CursorCache {
-    by_handle: HashMap<usize, u16>,
-    by_image: HashMap<u64, u16>,
+pub(crate) struct WindowsCursors {
     standard: Vec<(usize, CursorKind)>,
-    index: CursorIndex,
-    next_id: u16,
-    /// Where PNGs go on disk, and the same directory as a bundle path.
-    dir: PathBuf,
-    bundle_dir: String,
-    dirty: bool,
-    exported: u64,
 }
 
-impl CursorCache {
-    pub(crate) fn new(dir: PathBuf, bundle_dir: String) -> Self {
+impl WindowsCursors {
+    pub(crate) fn new() -> Self {
         let ids = [
             (IDC_ARROW, CursorKind::Arrow),
             (IDC_IBEAM, CursorKind::Text),
@@ -68,98 +40,24 @@ impl CursorCache {
             // SAFETY: loads a shared system cursor; the handle needs no release.
             .filter_map(|(id, kind): (PCWSTR, CursorKind)| unsafe { LoadCursorW(None, id) }.ok().map(|h| (h.0 as usize, kind)))
             .collect();
-        Self {
-            by_handle: HashMap::new(),
-            by_image: HashMap::new(),
-            standard,
-            index: CursorIndex::default(),
-            next_id: 1,
-            dir,
-            bundle_dir,
-            dirty: false,
-            exported: 0,
-        }
+        Self { standard }
     }
+}
 
-    /// The id of the cursor `handle`, capturing its image the first time.
-    /// `at` (the cursor position) gives the display scale of the image.
-    pub(crate) fn resolve(&mut self, handle: usize, visible: bool, at: PhysicalPoint) -> Result<u16, InputError> {
-        if !visible || handle == 0 {
-            return Ok(HIDDEN_CURSOR);
-        }
-        if let Some(&id) = self.by_handle.get(&handle) {
-            return Ok(id);
-        }
-        let kind = self
-            .standard
+impl CursorSource for WindowsCursors {
+    fn kind(&mut self, handle: usize) -> CursorKind {
+        self.standard
             .iter()
             .find(|(h, _)| *h == handle)
-            .map_or(CursorKind::Custom, |(_, k)| *k);
-        let Some(image) = capture(handle) else {
-            // Unreadable (destroyed between poll and capture): keep the kind, no image.
-            return Ok(self.register(handle, None, kind, [0, 0], at, None));
-        };
-        let mut hasher = DefaultHasher::new();
-        (kind as u8, image.width, image.height, image.hotspot, &image.rgba).hash(&mut hasher);
-        let digest = hasher.finish();
-        if let Some(&id) = self.by_image.get(&digest) {
-            self.by_handle.insert(handle, id);
-            return Ok(id);
-        }
-
-        let id = self.next_id;
-        let file = format!("{id:04}.png");
-        let png = encode_png(&image)?;
-        br_project::write_atomically(&self.dir.join(&file), &png)?;
-        let path =
-            BundlePath::new(format!("{}/{file}", self.bundle_dir)).map_err(|e| InputError::Invalid(e.to_string()))?;
-        self.exported += 1;
-        Ok(self.register(handle, Some(digest), kind, image.hotspot, at, Some(path)))
+            .map_or(CursorKind::Custom, |(_, k)| *k)
     }
 
-    fn register(
-        &mut self,
-        handle: usize,
-        digest: Option<u64>,
-        kind: CursorKind,
-        hotspot: [u32; 2],
-        at: PhysicalPoint,
-        image: Option<BundlePath>,
-    ) -> u16 {
-        let id = self.next_id;
-        self.next_id = self.next_id.saturating_add(1).min(HIDDEN_CURSOR - 1);
-        self.by_handle.insert(handle, id);
-        if let Some(d) = digest {
-            self.by_image.insert(d, id);
-        }
-        // A custom cursor without an image would fail validation: record it as an arrow.
-        let kind = if kind == CursorKind::Custom && image.is_none() {
-            CursorKind::Arrow
-        } else {
-            kind
-        };
-        self.index.cursors.push(CursorShape {
-            id,
-            kind,
-            hotspot,
-            image,
-            scale: br_platform::win32::scale_at(at),
-        });
-        self.dirty = true;
-        id
+    fn capture(&mut self, handle: usize) -> Option<CursorImage> {
+        capture(handle)
     }
 
-    /// The index, if it changed since the last call.
-    pub(crate) fn take_dirty_index(&mut self) -> Option<&CursorIndex> {
-        std::mem::take(&mut self.dirty).then_some(&self.index)
-    }
-
-    pub(crate) fn exported(&self) -> u64 {
-        self.exported
-    }
-
-    pub(crate) fn shapes(&self) -> usize {
-        self.index.cursors.len()
+    fn scale_at(&self, at: PhysicalPoint) -> ScaleFactor {
+        br_platform::win32::scale_at(at)
     }
 }
 
@@ -273,17 +171,4 @@ fn render(icon: HICON, width: u32, height: u32, background: u8) -> Option<Vec<u8
     // SAFETY: as above.
     let _ = unsafe { DeleteDC(dc) };
     pixels
-}
-
-fn encode_png(image: &CursorImage) -> Result<Vec<u8>, InputError> {
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, image.width, image.height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().map_err(|e| InputError::Invalid(e.to_string()))?;
-    writer
-        .write_image_data(&image.rgba)
-        .map_err(|e| InputError::Invalid(e.to_string()))?;
-    writer.finish().map_err(|e| InputError::Invalid(e.to_string()))?;
-    Ok(out)
 }

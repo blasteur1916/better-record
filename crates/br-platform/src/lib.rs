@@ -22,6 +22,14 @@ pub mod win32 {
 #[cfg(unix)]
 mod unix;
 
+#[cfg(target_os = "linux")]
+mod linux;
+/// The X server, for other Linux backends of this workspace.
+#[cfg(target_os = "linux")]
+pub mod x11 {
+    pub use crate::linux::{Desktop, Grabber, Picture, Redirected, WindowPlace};
+}
+
 /// The process-wide monotonic clock that every producer timestamps against.
 ///
 /// - Windows: `QueryPerformanceCounter`, the base of WGC `SystemRelativeTime`.
@@ -124,7 +132,9 @@ pub struct WindowInfo {
 pub fn list_displays() -> Result<Vec<DisplayInfo>, PlatformError> {
     #[cfg(windows)]
     return win::displays::list();
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
+    return linux::displays();
+    #[cfg(target_os = "macos")]
     return Err(PlatformError::Unsupported("display enumeration on this OS (Phase 2)"));
 }
 
@@ -134,8 +144,36 @@ pub fn list_displays() -> Result<Vec<DisplayInfo>, PlatformError> {
 pub fn list_windows() -> Result<Vec<WindowInfo>, PlatformError> {
     #[cfg(windows)]
     return win::windows::list();
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
+    return linux::windows();
+    #[cfg(target_os = "macos")]
     return Err(PlatformError::Unsupported("window enumeration on this OS (Phase 2)"));
+}
+
+/// Where the display is now, in the coordinates of the desktop, and its scale.
+pub fn display_geometry(id: &DisplayId) -> Option<(PhysicalRect, ScaleFactor)> {
+    #[cfg(windows)]
+    return win::displays::display_geometry(id);
+    #[cfg(target_os = "linux")]
+    return linux::display_geometry(id);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = id;
+        None
+    }
+}
+
+/// Where the visible part of the window is now. `None` while it is minimized.
+pub fn window_geometry(id: WindowId) -> Option<(PhysicalRect, ScaleFactor)> {
+    #[cfg(windows)]
+    return win::windows::window_geometry(id);
+    #[cfg(target_os = "linux")]
+    return linux::window_geometry(id);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = id;
+        None
+    }
 }
 
 /// A small still picture.
@@ -157,7 +195,9 @@ impl std::fmt::Debug for Preview {
 pub fn display_preview(id: &DisplayId, max_width: u32) -> Result<Preview, PlatformError> {
     #[cfg(windows)]
     return win::preview::display(id, max_width);
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
+    return linux::display_preview(id, max_width);
+    #[cfg(target_os = "macos")]
     {
         let _ = (id, max_width);
         Err(PlatformError::Unsupported("display previews on this OS (Phase 2)"))
@@ -169,7 +209,9 @@ pub fn display_preview(id: &DisplayId, max_width: u32) -> Result<Preview, Platfo
 pub fn window_preview(id: WindowId, max_width: u32) -> Result<Preview, PlatformError> {
     #[cfg(windows)]
     return win::preview::window(id, max_width);
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
+    return linux::window_preview(id, max_width);
+    #[cfg(target_os = "macos")]
     {
         let _ = (id, max_width);
         Err(PlatformError::Unsupported("window previews on this OS (Phase 2)"))
@@ -180,6 +222,8 @@ pub fn window_preview(id: WindowId, max_width: u32) -> Result<Preview, PlatformE
 pub struct KeepAwake {
     #[cfg(windows)]
     _request: win::system::PowerRequest,
+    #[cfg(target_os = "linux")]
+    _request: linux::awake::KeptAwake,
 }
 
 impl std::fmt::Debug for KeepAwake {
@@ -196,7 +240,15 @@ impl KeepAwake {
         return Ok(Self {
             _request: win::system::keep_awake(reason, display)?,
         });
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
+        {
+            // The X server knows neither reasons nor halves.
+            let _ = (reason, display);
+            Ok(Self {
+                _request: linux::awake::keep_awake()?,
+            })
+        }
+        #[cfg(target_os = "macos")]
         {
             let _ = (reason, display);
             Err(PlatformError::Unsupported(
@@ -211,10 +263,7 @@ pub fn free_space(dir: &std::path::Path) -> Result<u64, PlatformError> {
     #[cfg(windows)]
     return win::system::free_space(dir);
     #[cfg(unix)]
-    {
-        let _ = dir;
-        Err(PlatformError::Unsupported("free disk space on this OS (Phase 2)"))
-    }
+    return unix::free_space(dir);
 }
 
 /// Ends the process at once, without the libraries' own cleanup: a graphics
@@ -235,6 +284,9 @@ pub enum PlatformError {
     WindowNotFound(WindowId),
     #[error("could not enable per-monitor DPI awareness (current: {0:?})")]
     DpiAwarenessUnavailable(DpiAwareness),
+    #[cfg(unix)]
+    #[error("{operation} failed: {detail}")]
+    System { operation: &'static str, detail: String },
     #[cfg(windows)]
     #[error("{operation} failed: {source}")]
     Win32 {
@@ -249,6 +301,8 @@ impl PlatformError {
         match self {
             Self::Unsupported(_) | Self::DpiAwarenessUnavailable(_) => ErrorCode::Unsupported,
             Self::DisplayNotFound(_) | Self::WindowNotFound(_) => ErrorCode::SourceNotFound,
+            #[cfg(unix)]
+            Self::System { .. } => ErrorCode::Os,
             #[cfg(windows)]
             Self::Win32 { .. } => ErrorCode::Os,
         }

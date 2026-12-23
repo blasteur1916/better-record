@@ -1,18 +1,21 @@
 //! Hardware video encode and decode behind the `VideoEncoder` / `VideoDecoder`
 //! traits. Backends: Media Foundation, VideoToolbox, Vulkan Video.
 //!
-//! Only H.264 through Media Foundation exists so far (the `mf` module,
-//! Windows): encoding, and DXVA decoding with frame-accurate access to
-//! recorded fMP4 files. The encoder's output is what the MP4 muxer expects: Annex B access
+//! H.264 through Media Foundation on Windows (the `mf` module): encoding, and
+//! DXVA decoding with frame-accurate access to recorded fMP4 files. On Linux,
+//! encoding on the processor (the `openh264` module). The encoder's output is what the MP4 muxer expects: Annex B access
 //! units, no B-frames (`pts == dts`), a keyframe at least every second,
 //! timestamps taken from the capture (variable frame rate), and BT.709
 //! limited-range colour signalled in the bitstream.
 
 /// H.264 bitstream helpers, shared with the muxer.
 pub use br_mux::h264;
+pub mod i420;
 #[cfg(windows)]
 pub mod mf;
 pub mod nv12;
+#[cfg(target_os = "linux")]
+pub mod openh264;
 
 use std::time::Duration;
 

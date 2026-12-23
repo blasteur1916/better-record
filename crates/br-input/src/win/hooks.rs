@@ -33,51 +33,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::GeometrySource;
-use crate::keys::{ModifierState, is_shortcut};
+use crate::keys::{ModifierState, hid_usage, is_shortcut};
+use crate::raw::{RawEvent, RawKind};
 
 /// Cursor poll period requested from the OS timer (about 64 Hz in practice).
 const POLL_MS: u32 = 8;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum RawKind {
-    Move,
-    /// A position seen by the cursor poll but not reported by the mouse hook
-    /// (input to an elevated window, see the module docs).
-    PolledMove,
-    Button {
-        button: MouseButton,
-        down: bool,
-    },
-    Wheel {
-        delta: i16,
-        horizontal: bool,
-    },
-    Shortcut {
-        key: u16,
-    },
-    /// The text caret moved (from the caret thread, not from a hook).
-    Caret,
-    Cursor {
-        handle: usize,
-        visible: bool,
-    },
-    /// The captured area changed, seen by the poll in the same tick as the
-    /// pointer position (same timestamp), so that the two stay consistent
-    /// while a window is dragged.
-    Geometry {
-        rect: PhysicalRect,
-        scale: ScaleFactor,
-    },
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct RawEvent {
-    pub(crate) qpc: i64,
-    pub(crate) x: i32,
-    pub(crate) y: i32,
-    pub(crate) modifiers: u16,
-    pub(crate) kind: RawKind,
-}
 
 /// Everything the callbacks touch, owned by the hook thread.
 struct HookState {
@@ -98,7 +58,7 @@ impl HookState {
     /// Never blocks and never allocates: a full ring drops the event and counts it.
     fn push(&mut self, qpc: i64, kind: RawKind) {
         let event = RawEvent {
-            qpc,
+            time: qpc::ticks_to_mono(qpc),
             x: self.position.0,
             y: self.position.1,
             modifiers: self.modifiers.modifiers().0,
@@ -229,7 +189,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
                     s.typed.store(true, Ordering::Release);
                 } else if s.held_shortcut != Some(key) {
                     s.held_shortcut = Some(key);
-                    s.push(now, RawKind::Shortcut { key });
+                    s.push(now, RawKind::Shortcut { key: hid_usage(key) });
                 }
             });
         }

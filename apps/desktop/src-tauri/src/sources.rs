@@ -108,7 +108,7 @@ impl Drop for OutOfPictures {
 }
 
 pub fn microphones() -> Result<Vec<MicrophoneSource>, AppError> {
-    Ok(br_audio::win::microphones()?
+    Ok(br_audio::microphones()?
         .into_iter()
         .map(|m| MicrophoneSource {
             id: m.id,

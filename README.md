@@ -6,7 +6,9 @@ backgrounds and frames, and a 9:16 mode that follows the cursor. Everything is
 rendered on the GPU, and the same compositor drives both the live preview and
 the export.
 
-Status: early development (Phase 1, Windows first). Nothing is usable yet.
+Status: early development. The desktop app runs on Windows. On Linux, only
+the command line records, on X11 ([docs/adr/0021-linux.md](docs/adr/0021-linux.md)).
+macOS does not record yet.
 
 ## Repository layout
 

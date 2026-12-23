@@ -30,5 +30,8 @@ windows = { workspace = true, features = [
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { workspace = true }
+
 [lints]
 workspace = true

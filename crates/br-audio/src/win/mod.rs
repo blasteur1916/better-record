@@ -1,7 +1,7 @@
 //! Sound devices through WASAPI (shared mode). Windows converts between the
 //! device's format and ours.
 
-pub mod capture;
+pub(crate) mod capture;
 pub mod player;
 
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
@@ -17,7 +17,7 @@ use windows::Win32::System::Com::{
 };
 use windows::core::{HSTRING, PWSTR};
 
-use crate::{AudioError, SAMPLE_RATE};
+use crate::{AudioError, Microphone, SAMPLE_RATE};
 
 /// `WAVE_FORMAT_IEEE_FLOAT`
 const FLOAT: u16 = 3;
@@ -95,13 +95,6 @@ fn default_device(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<O
 fn device_by_id(enumerator: &IMMDeviceEnumerator, id: &str) -> Result<IMMDevice, AudioError> {
     // SAFETY: the string lives across the call.
     unsafe { enumerator.GetDevice(&HSTRING::from(id)) }.map_err(|_| AudioError::NoDevice("such microphone"))
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Microphone {
-    pub id: String,
-    pub name: String,
-    pub default: bool,
 }
 
 /// The microphones plugged in, the default one first.

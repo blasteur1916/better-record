@@ -7,8 +7,12 @@
 //! that only deals with positions.
 
 pub mod align;
+#[cfg(target_os = "linux")]
+mod linux;
 pub mod mix;
 pub mod program;
+#[cfg(any(windows, target_os = "linux"))]
+pub mod recorder;
 pub mod resample;
 mod stretch;
 mod voice;
@@ -19,9 +23,20 @@ pub mod win;
 use std::path::{Path, PathBuf};
 
 use br_core::{ErrorCode, MediaTime};
+#[cfg(target_os = "linux")]
+pub use linux::{has_output, microphones};
+#[cfg(windows)]
+pub use win::{has_output, microphones};
 
 /// Of every track, and of the mix.
 pub const SAMPLE_RATE: u32 = 48_000;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Microphone {
+    pub id: String,
+    pub name: String,
+    pub default: bool,
+}
 
 /// The sample at `time`.
 pub fn frame_of(time: MediaTime) -> i64 {
@@ -58,6 +73,9 @@ pub enum AudioError {
         #[source]
         source: windows::core::Error,
     },
+    #[cfg(target_os = "linux")]
+    #[error("the sound server: {0}")]
+    Server(#[from] pulseaudio::ClientError),
     #[error("internal error: {0}")]
     Internal(String),
 }
@@ -76,6 +94,8 @@ impl AudioError {
             Self::MicrophoneDenied => ErrorCode::PermissionDenied,
             #[cfg(windows)]
             Self::Win32 { .. } => ErrorCode::Os,
+            #[cfg(target_os = "linux")]
+            Self::Server(_) => ErrorCode::Os,
             Self::Internal(_) => ErrorCode::Internal,
         }
     }

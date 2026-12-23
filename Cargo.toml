@@ -37,6 +37,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4.6.10", features = ["derive"] }
 ctrlc = "3.5.4"
 libc = "0.2.192"
+openh264 = "0.9.10"
+openh264-sys2 = "0.9.10"
+pulseaudio = "0.3.2"
+x11rb = { version = "0.14.0", features = ["composite", "damage", "randr", "resource_manager", "screensaver", "shm", "xfixes", "xinput"] }
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
 tempfile = "3.27.0"
 png = "0.18.1"
