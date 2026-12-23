@@ -159,9 +159,9 @@ it goes.
 
 ## Installing
 
-Installers are on the
-[releases page](https://github.com/blasteur1916/better-record/releases) when a
-version is published. They are not signed by Microsoft or Apple, which costs
+Get the installer for your system from the [latest
+version](https://github.com/blasteur1916/better-record/releases/latest), which
+says which file to choose. Installers are not signed by Microsoft or Apple, which costs
 money every year, so your system warns you the first time. The app then
 updates itself; its updates are signed with the project's own key.
 
