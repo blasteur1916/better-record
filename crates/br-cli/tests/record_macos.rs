@@ -129,3 +129,40 @@ fn a_window_is_recorded_until_it_closes() {
     let video = br_mux::read(&bundle.join("seg_000/screen.mp4")).unwrap();
     assert!(video.sample_count() > 0);
 }
+
+#[test]
+fn displays_and_windows_have_a_picture() {
+    if std::env::var_os("BR_TEST_MACOS").is_none() {
+        eprintln!("skipped: set BR_TEST_MACOS=1 on a computer made for tests");
+        return;
+    }
+    let varied = |p: &br_platform::Preview| p.rgba.chunks(4).any(|px| px[..3] != p.rgba[..3]);
+    let main = br_platform::list_displays().unwrap().remove(0);
+    let picture = br_platform::display_preview(&main.id, 640).unwrap();
+    eprintln!("{picture:?}");
+    assert_eq!(picture.width, 640);
+    assert_eq!(picture.rgba.len(), (picture.width * picture.height * 4) as usize);
+    assert!(varied(&picture), "one plain colour");
+
+    let mut opened = Command::new("open")
+        .args(["-a", "TextEdit", "/etc/hosts"])
+        .spawn()
+        .unwrap();
+    opened.wait().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let window = loop {
+        let windows = br_platform::list_windows().unwrap();
+        if let Some(w) = windows
+            .into_iter()
+            .find(|w| w.executable.as_deref() == Some("TextEdit"))
+        {
+            break w;
+        }
+        assert!(Instant::now() < deadline, "TextEdit did not open");
+        sleep(Duration::from_millis(300));
+    };
+    eprintln!("{window:?}");
+    let picture = br_platform::window_preview(window.id, 480).unwrap();
+    eprintln!("{picture:?}");
+    assert!(varied(&picture), "one plain colour");
+}

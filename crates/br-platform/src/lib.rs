@@ -206,10 +206,7 @@ pub fn display_preview(id: &DisplayId, max_width: u32) -> Result<Preview, Platfo
     #[cfg(target_os = "linux")]
     return linux::display_preview(id, max_width);
     #[cfg(target_os = "macos")]
-    {
-        let _ = (id, max_width);
-        Err(PlatformError::Unsupported("display previews on macOS, for now"))
-    }
+    return mac::preview::display(id, max_width);
 }
 
 /// What the window `id` shows now, even behind others, at most `max_width`
@@ -220,10 +217,7 @@ pub fn window_preview(id: WindowId, max_width: u32) -> Result<Preview, PlatformE
     #[cfg(target_os = "linux")]
     return linux::window_preview(id, max_width);
     #[cfg(target_os = "macos")]
-    {
-        let _ = (id, max_width);
-        Err(PlatformError::Unsupported("window previews on macOS, for now"))
-    }
+    return mac::preview::window(id, max_width);
 }
 
 /// While it exists, the computer does not go to sleep on its own.

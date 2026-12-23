@@ -60,24 +60,48 @@ jobs:
           /usr/bin/time -l target/release/br record --duration 10 --system-audio --out "$RUNNER_TEMP/cost.brec"
       - name: Doc tests
         run: cargo test --workspace --doc --locked
+
+  # Apart from the tests, to run at the same time.
+  app:
+    name: app (${{ inputs.runner || 'macos-latest' }})
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: ${{ !cancelled() }}
         with:
           node-version: "25"
       - name: Build the app
-        if: ${{ !cancelled() }}
         run: |
           npm install --global pnpm@10.33.2
           pnpm --dir apps/desktop install --frozen-lockfile
           node tools/licenses/generate.mjs target/licenses/THIRD-PARTY-LICENSES.txt
           pnpm --dir apps/desktop tauri build --config src-tauri/tauri.installer.conf.json --bundles app,dmg
-      # The runner's screen is virtual, with nothing on it but the app.
-      - name: Open the app
+      - name: Make a recording for it
+        run: |
+          cargo build --release -p br-cli --locked
+          target/release/br record --duration 6 --system-audio --out "$RUNNER_TEMP/test.brec"
+      # The runner's screen is virtual, with nothing on it but the app. The
+      # pictures are looked at by hand.
+      - name: Use the app
         if: ${{ !cancelled() }}
         run: |
+          brew install --quiet cliclick
+          mkdir -p shots "$HOME/Movies/Better Record"
+          cp -R "$RUNNER_TEMP/test.brec" "$HOME/Movies/Better Record/Test.brec"
           open "target/release/bundle/macos/Better Record.app"
-          sleep 12
-          screencapture -x app.png
+          sleep 10
+          osascript -e 'tell application "System Events" to tell process "better-record" to set position of window 1 to {0, 30}' || true
+          osascript -e 'tell application "System Events" to tell process "better-record" to get {position, size} of window 1' || true
+          sleep 1
+          screencapture -x shots/1-library.png
+          cliclick c:190,360; sleep 7; screencapture -x shots/2-editor.png
+          cliclick kp:space; sleep 2; screencapture -x shots/3-playing.png
+          cliclick kp:space; sleep 1
+          cliclick kd:cmd t:e ku:cmd; sleep 2; screencapture -x shots/4-export.png
           pgrep -x better-record
           ps -o rss=,time=,comm= -p "$(pgrep -x better-record)"
           cat "$HOME/Library/Logs/Better Record/"*.log || find "$HOME/Library" -name "better-record.log" -exec cat {} +
@@ -87,5 +111,5 @@ jobs:
           name: macOS app
           retention-days: 7
           path: |
-            app.png
+            shots/*.png
             target/release/bundle/dmg/*.dmg

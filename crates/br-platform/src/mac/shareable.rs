@@ -43,9 +43,9 @@ pub fn wait_for<T>(answer: &Receiver<Result<T, String>>, operation: &'static str
 }
 
 /// Lets an object that is given up by one thread go to another.
-struct Handed<T>(T);
-// SAFETY: only used for the immutable descriptions of ScreenCaptureKit, handed
-// over once by the thread that answers.
+pub(super) struct Handed<T>(pub(super) T);
+// SAFETY: only used for the immutable descriptions and images of
+// ScreenCaptureKit, handed over once by the thread that answers.
 unsafe impl<T> Send for Handed<T> {}
 
 fn content() -> Result<Retained<SCShareableContent>, PlatformError> {
@@ -69,7 +69,7 @@ fn content() -> Result<Retained<SCShareableContent>, PlatformError> {
     Ok(wait_for(&answer, "SCShareableContent")?.0)
 }
 
-fn describe(error: Option<&NSError>) -> String {
+pub(super) fn describe(error: Option<&NSError>) -> String {
     error.map_or_else(
         || "unknown error".into(),
         |e| format!("{} ({})", e.localizedDescription(), e.code()),
