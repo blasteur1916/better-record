@@ -12,6 +12,7 @@ use windows::core::PWSTR;
 use super::win32;
 use crate::CodecError;
 
+#[derive(Clone)]
 pub(crate) struct Candidate {
     pub(crate) activate: IMFActivate,
     pub(crate) name: String,

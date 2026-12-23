@@ -5,7 +5,7 @@ use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use br_capture::wgc::{AdapterLuid, D3D11Device};
 use br_core::{MediaTime, MonoTime, PhysicalSize};
@@ -15,24 +15,26 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FO
 use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVEncCommonMaxBitRate, CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonQuality,
     CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize,
-    CODECAPI_AVEncVideoForceKeyFrame, ICodecAPI, IMF2DBuffer, IMFActivate, IMFAsyncCallback, IMFAsyncCallback_Impl,
-    IMFAsyncResult, IMFDXGIDeviceManager, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTrackedSample,
-    IMFTransform, METransformDrainComplete, METransformHaveOutput, METransformNeedInput, MF_E_NOTACCEPTING,
-    MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_EVENT_FLAG_NONE, MF_EVENT_TYPE, MF_MT_AVG_BITRATE,
-    MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG_SEQUENCE_HEADER,
-    MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE,
-    MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX, MF_SA_D3D11_AWARE, MF_TRANSFORM_ASYNC, MF_TRANSFORM_ASYNC_UNLOCK,
-    MFCreateDXGIDeviceManager, MFCreateDXGISurfaceBuffer, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
-    MFCreateTrackedSample, MFMediaType_Video, MFNominalRange_16_235, MFSampleExtension_CleanPoint,
-    MFSampleExtension_DecodeTimestamp, MFSampleExtension_Discontinuity, MFT_MESSAGE_COMMAND_DRAIN,
-    MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_END_STREAMING,
-    MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_MESSAGE_SET_D3D_MANAGER, MFT_OUTPUT_DATA_BUFFER,
-    MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFVideoFormat_H264, MFVideoFormat_NV12,
-    MFVideoInterlace_Progressive, MFVideoPrimaries_BT709, MFVideoTransFunc_709, MFVideoTransferMatrix_BT709,
-    eAVEncCommonRateControlMode_CBR, eAVEncCommonRateControlMode_PeakConstrainedVBR,
-    eAVEncCommonRateControlMode_Quality, eAVEncCommonRateControlMode_UnconstrainedVBR, eAVEncH264VProfile_High,
+    CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode, ICodecAPI, IMF2DBuffer, IMFActivate, IMFAsyncCallback,
+    IMFAsyncCallback_Impl, IMFAsyncResult, IMFDXGIDeviceManager, IMFMediaEventGenerator, IMFMediaType, IMFSample,
+    IMFTrackedSample, IMFTransform, METransformDrainComplete, METransformHaveOutput, METransformNeedInput,
+    MF_E_NO_EVENTS_AVAILABLE, MF_E_NOTACCEPTING, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE,
+    MF_EVENT_FLAG_NO_WAIT, MF_EVENT_FLAG_NONE, MF_EVENT_TYPE, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
+    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO,
+    MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX,
+    MF_SA_D3D11_AWARE, MF_TRANSFORM_ASYNC, MF_TRANSFORM_ASYNC_UNLOCK, MFCreateDXGIDeviceManager,
+    MFCreateDXGISurfaceBuffer, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFCreateTrackedSample,
+    MFMediaType_Video, MFNominalRange_16_235, MFSampleExtension_CleanPoint, MFSampleExtension_DecodeTimestamp,
+    MFSampleExtension_Discontinuity, MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+    MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_END_STREAMING, MFT_MESSAGE_NOTIFY_START_OF_STREAM,
+    MFT_MESSAGE_SET_D3D_MANAGER, MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES,
+    MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
+    MFVideoPrimaries_BT709, MFVideoTransFunc_709, MFVideoTransferMatrix_BT709, eAVEncCommonRateControlMode_CBR,
+    eAVEncCommonRateControlMode_PeakConstrainedVBR, eAVEncCommonRateControlMode_Quality,
+    eAVEncCommonRateControlMode_UnconstrainedVBR, eAVEncH264VProfile_High,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, IUnknown, Interface, implement};
 
 use super::convert::{Readback, VideoConverter, pack_nv12};
@@ -48,6 +50,10 @@ use crate::{
 
 /// NV12 surfaces between conversion and the encoder.
 const SURFACES: usize = 6;
+/// Encoded before an encoder is chosen: fewer than [`SURFACES`].
+const TRIAL_PICTURES: i64 = 4;
+/// An encoder that takes longer for them is not used.
+const TRIAL_TIMEOUT: Duration = Duration::from_secs(3);
 /// An encoder that takes no frame for this long has failed.
 const STALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long `finish` waits for the encoder to drain.
@@ -293,7 +299,7 @@ impl MfH264Encoder {
         let frame = if self.converter.is_some()
             && let Some(pool) = self.pool.clone()
         {
-            let deadline = std::time::Instant::now() + STALL_TIMEOUT;
+            let deadline = Instant::now() + STALL_TIMEOUT;
             let slot = loop {
                 if let Some(slot) = pool.acquire() {
                     break slot;
@@ -306,7 +312,7 @@ impl MfH264Encoder {
                     Ok(Ok(())) | Err(TryRecvError::Disconnected) => return Err(self.worker_error()),
                     Err(TryRecvError::Empty) => {}
                 }
-                if std::time::Instant::now() > deadline {
+                if Instant::now() > deadline {
                     return Err(CodecError::WorkerStopped("the encoder stopped responding".into()));
                 }
                 std::thread::sleep(Duration::from_micros(500));
@@ -377,9 +383,9 @@ impl MfH264Encoder {
         // Surfaces come back through the tracked samples' allocator callback,
         // which Media Foundation invokes on one of its work queue threads after
         // the last release: give the last ones a moment before calling them leaked.
-        let deadline = std::time::Instant::now() + SURFACE_RETURN_GRACE;
+        let deadline = Instant::now() + SURFACE_RETURN_GRACE;
         let in_use = || self.pool.as_ref().map_or(0, |p| p.in_use());
-        while in_use() > 0 && std::time::Instant::now() < deadline {
+        while in_use() > 0 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
         }
         stats.surfaces_leaked = in_use() as u64;
@@ -569,7 +575,7 @@ impl NvencWorker {
     /// another can still be chosen, and brings the card out of its idle state,
     /// which would otherwise hold back the first images of a recording.
     fn wake(encoder: &mut Nvenc) -> Result<(), CodecError> {
-        let begin = std::time::Instant::now();
+        let begin = Instant::now();
         let mut n = 0;
         while n < 2 || begin.elapsed() < WAKE {
             encoder.encode(0, n, 1, n == 0)?;
@@ -690,6 +696,12 @@ impl Worker {
         for (candidate, hardware) in attempts {
             let name = candidate.name.clone();
             let Some(c) = ctx.take() else { break };
+            if hardware && let Err(e) = Self::prove(&c, &candidate) {
+                tracing::warn!("H.264 encoder {name} does not encode: {e}");
+                failures.push(format!("{name}: {e}"));
+                ctx = Some(c);
+                continue;
+            }
             match Self::configure(c, candidate, hardware) {
                 Ok(worker) => {
                     let i = &worker.info;
@@ -716,6 +728,103 @@ impl Worker {
         } else {
             failures.join("; ")
         }))
+    }
+
+    /// Encodes a few pictures for nothing. Some drivers accept every setting
+    /// and then fail, or never answer, once pictures come: this tells while
+    /// another encoder can still be chosen. Done once for each encoder and
+    /// size while the app runs.
+    fn prove(ctx: &WorkerContext, candidate: &Candidate) -> Result<(), CodecError> {
+        static PROVEN: Mutex<Vec<(String, Option<u64>, PhysicalSize)>> = Mutex::new(Vec::new());
+        let key = (candidate.name.clone(), candidate.luid, ctx.output_size);
+        if PROVEN.lock().unwrap_or_else(PoisonError::into_inner).contains(&key) {
+            return Ok(());
+        }
+        let begin = Instant::now();
+        // Its packets and its counts go nowhere.
+        let (packets, encoded) = channel();
+        let trial = WorkerContext {
+            device: Arc::clone(&ctx.device),
+            pool: ctx.pool.clone(),
+            config: ctx.config.clone(),
+            output_size: ctx.output_size,
+            converter: ctx.converter,
+            packets,
+            shared: Arc::default(),
+        };
+        let mut worker = Self::configure(trial, candidate.clone(), true).map_err(|failed| failed.1)?;
+        let result = worker.encode_trial(begin + TRIAL_TIMEOUT);
+        drop(worker);
+        // The surfaces come back a little after the encoder is gone.
+        while ctx.pool.as_ref().is_some_and(|p| p.in_use() > 0) && begin.elapsed() < TRIAL_TIMEOUT {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        ctx.device.trim();
+        result?;
+        if !encoded.try_iter().next().is_some_and(|p| p.keyframe) {
+            return Err(CodecError::Unsupported("the first picture is not a keyframe"));
+        }
+        tracing::info!(
+            "{} proved that it encodes in {:.0} ms",
+            candidate.name,
+            begin.elapsed().as_secs_f64() * 1e3
+        );
+        PROVEN.lock().unwrap_or_else(PoisonError::into_inner).push(key);
+        Ok(())
+    }
+
+    /// Encodes [`TRIAL_PICTURES`] surfaces, whatever they show, and drains.
+    fn encode_trial(&mut self, deadline: Instant) -> Result<(), CodecError> {
+        let duration = HNS_PER_SECOND / i64::from(self.ctx.config.fps.max(1));
+        let mut inputs = (0..TRIAL_PICTURES).map(|i| (i * duration, duration));
+        let Some(events) = self.events.clone() else {
+            while let Some(sample) = self.trial_sample(&mut inputs)? {
+                // SAFETY: the sample is fully built.
+                unsafe { self.transform.ProcessInput(0, &sample, 0) }.map_err(win32("IMFTransform::ProcessInput"))?;
+                self.pull_outputs()?;
+            }
+            self.begin_drain()?;
+            return self.pull_outputs();
+        };
+        let mut draining = false;
+        while Instant::now() < deadline {
+            // SAFETY: plain call; it does not wait.
+            let event = match unsafe { events.GetEvent(MF_EVENT_FLAG_NO_WAIT) } {
+                Ok(event) => event,
+                Err(e) if e.code() == MF_E_NO_EVENTS_AVAILABLE => {
+                    std::thread::sleep(Duration::from_millis(1));
+                    continue;
+                }
+                Err(e) => return Err(win32("IMFMediaEventGenerator::GetEvent")(e)),
+            };
+            // SAFETY: plain getter.
+            let kind = unsafe { event.GetType() }.map_err(win32("IMFMediaEvent::GetType"))?;
+            let kind = MF_EVENT_TYPE(i32::try_from(kind).unwrap_or(-1));
+            if kind == METransformNeedInput && !draining {
+                if let Some(sample) = self.trial_sample(&mut inputs)? {
+                    // SAFETY: the MFT asked for input; the sample is fully built.
+                    unsafe { self.transform.ProcessInput(0, &sample, 0) }
+                        .map_err(win32("IMFTransform::ProcessInput"))?;
+                } else {
+                    draining = true;
+                    self.begin_drain()?;
+                }
+            } else if kind == METransformHaveOutput {
+                self.process_output()?;
+            } else if kind == METransformDrainComplete {
+                return Ok(());
+            }
+        }
+        Err(CodecError::DrainTimeout(TRIAL_TIMEOUT))
+    }
+
+    fn trial_sample(&mut self, inputs: &mut impl Iterator<Item = (i64, i64)>) -> Result<Option<IMFSample>, CodecError> {
+        let Some((time, duration)) = inputs.next() else {
+            return Ok(None);
+        };
+        let slot = self.ctx.pool.as_ref().and_then(|p| p.acquire());
+        let slot = slot.ok_or(CodecError::Unsupported("no surface left for a trial"))?;
+        self.sample_for(Input::Gpu { slot, time, duration }).map(Some)
     }
 
     /// Activates and configures one candidate. On failure the context is
@@ -1149,7 +1258,7 @@ fn apply_codec_settings(transform: &IMFTransform, config: &EncoderConfig) -> Cod
             b_frames_disabled: false,
         };
     };
-    let set = |key: &GUID, value: windows::Win32::System::Variant::VARIANT| {
+    let set = |key: &GUID, value: VARIANT| {
         // SAFETY: valid GUID and VARIANT for the duration of the call.
         unsafe { api.SetValue(key, &value) }.is_ok()
     };
@@ -1195,6 +1304,11 @@ fn apply_codec_settings(transform: &IMFTransform, config: &EncoderConfig) -> Cod
     };
     if !set(&CODECAPI_AVEncMPVGOPSize, variant_u32(config.gop_frames())) {
         tracing::warn!("the encoder refused a GOP of {} frames", config.gop_frames());
+    }
+    // Fewer pictures in flight inside the encoder: 16 MB less with Intel at
+    // 1080p, for the same pictures and file size.
+    if !set(&CODECAPI_AVLowLatencyMode, VARIANT::from(true)) {
+        tracing::debug!("the encoder has no low-latency mode");
     }
     CodecSettings {
         rate_control,

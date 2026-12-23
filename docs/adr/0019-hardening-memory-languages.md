@@ -99,5 +99,8 @@ Measured step by step on the Intel GPU of the test laptop (private memory):
 - **Background pictures** are made as large as the canvas needs (steps of 512
   pixels) rather than kept at 2560 x 1440: 15 MB instead of 41 MB in a preview.
 
+- **Low-latency mode** of the encoder: 16 MB less with Intel at 1080p, same
+  file size, no picture dropped at 3840 x 2160, 60 per second.
+
 What remains with a project open is mostly the graphics drivers (55 MB once a
 device exists, 25 MB of it because wgpu looks at every card) and the decoder.

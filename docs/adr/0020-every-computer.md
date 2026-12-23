@@ -24,6 +24,13 @@ encoded on the processor.
   Opening the encoder now encodes throwaway pictures for up to 400 ms, which
   wakes it up and proves that it works before it is chosen.
 
+Any other hardware encoder (AMD, Intel, Qualcomm) goes through Media
+Foundation, and must prove itself too: the first time it is chosen for a size,
+it encodes 4 pictures and drains, within 3 seconds. Some drivers accept every
+setting and then fail, or never answer, once pictures come; the next encoder is
+then tried before the recording starts. This takes 0.3 s with Intel Quick Sync,
+once while the app runs.
+
 ## What encoding costs
 
 `what_encoding_costs` (br-codec, release, i7 with Iris Xe and RTX 4070), pictures changing
@@ -70,6 +77,6 @@ to 20 ms for a small window and 140 ms for a display.
 ## Not verified
 
 No AMD card was available: AMD goes through the same Media Foundation path as
-the others, with the same fallbacks, but no recording has been made on one.
+Intel, with the same trial and fallbacks, but no recording has been made on one.
 
 NVENC was tried on one card and one driver (RTX 4070 Laptop, 621.24).
