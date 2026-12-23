@@ -154,6 +154,7 @@ why they look the same. The reasons behind each choice are in
 | `crates/br-cli` | `br`, a headless CLI used by integration tests |
 | `apps/desktop` | Desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
 | `assets/windows` | Application manifest shared by Windows executables (DPI, long paths) |
+| `site` | The website: `node site/build.mjs`, then `node site/serve.mjs` |
 | `tools/wallpapers` | Generator of the built-in wallpapers |
 | `docs/adr` | Architecture decision records |
 | `spikes` | Throwaway experiments, outside the workspace |

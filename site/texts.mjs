@@ -1,0 +1,181 @@
+/** Every word of the site, in each language. Only features the app really has. */
+
+const en = {
+  lang: "en",
+  locale: "en_US",
+  path: "",
+  other: { name: "Français", short: "FR" },
+  title: "Better Record: free, open-source screen recorder with automatic zoom",
+  description:
+    "Record your screen on Windows or Linux and get a polished video: automatic zooms, a smooth cursor, backgrounds, webcam and subtitles. Free, open source, no account.",
+  skip: "Skip to content",
+  nav: { features: "Features", systems: "Systems", questions: "Questions", download: "Download", label: "Main menu" },
+  hero: {
+    title: "Record your screen. It already looks great.",
+    text: "Better Record follows what you click and type, then adds the zooms, the smooth cursor and the background for you.",
+    see: "See what it does",
+    note: "Free and open source. No account, no watermark.",
+    raw: "Raw recording",
+    done: "With Better Record",
+    compare: "Compare the video before and after",
+    video: "A form being filled in inside an app: the picture glides towards each click and each word typed.",
+    caption: "Same recording, no manual editing. Exported by the app.",
+  },
+  pause: "Pause the video",
+  play: "Play the video",
+  zoom: {
+    title: "The zoom goes where you work",
+    text: "Click a button and the picture moves in. Start typing and it follows your words. Every zoom is a block on the timeline: move it, stretch it or delete it.",
+    points: ["Whole picture, or a round magnifier", "Follows the cursor loosely or closely", "3D tilt and motion blur, if you want them"],
+    video: "A round magnifier enlarges the part of the screen being used.",
+  },
+  tall: {
+    title: "One recording, every format",
+    text: "Turn a wide screen into a vertical video without cropping it by hand. The frame follows your cursor, so what matters stays in view.",
+    points: ["16:9, 1:1 and 9:16", "1080p or 4K, up to 60 images per second", "Share a link from your own Google Drive or Dropbox"],
+    video: "The same recording as a vertical video.",
+  },
+  editor: {
+    title: "An editor you already understand",
+    text: "Your video in the middle, your settings on the left, your timeline below. The original recording is never changed, so you can always go back.",
+    image: "Better Record's editor: backgrounds on the left, the preview in the middle, the timeline and its zoom block at the bottom.",
+  },
+  more: {
+    title: "The details are taken care of",
+    items: [
+      ["webcam", "A webcam that places itself", "Full screen when you talk, to the side when you show something, in the corner when you work."],
+      ["captions", "Subtitles made on your computer", "About thirty languages, word by word. Your voice is not sent anywhere."],
+      ["microphone", "A cleaner voice", "Background noise goes away, and music gets quieter while you speak."],
+      ["blur", "Hide what is private", "Blur an address, a name or a whole area, for as long as you need."],
+      ["keyboard", "Shortcuts on screen", "Show the shortcuts you press, so people can follow along."],
+      ["check", "Safe from crashes", "If the computer stops, your recording is kept up to its last second."],
+    ],
+  },
+  privacy: {
+    title: "Your videos stay with you",
+    text: "There is no Better Record server. Recordings are folders on your disk, and nothing leaves your computer unless you send it.",
+    items: ["No account", "No statistics", "The text you type is never recorded", "The code is open: anyone can check"],
+  },
+  systems: {
+    title: "What works where",
+    text: "Better Record is young. Here is exactly where it stands.",
+    feature: "Feature",
+    head: ["Windows 10 and 11", "Linux", "macOS 12.3 or later"],
+    rows: [
+      ["Recording the screen and sound", "Yes", "Yes, Wayland and X11", "Yes"],
+      ["Editing and exporting", "Yes", "Yes", "Being finished"],
+      ["Webcam", "Yes", "Yes, not tried with a real camera yet", "Yes, not tried with a real camera yet"],
+      ["Zoom on what you type", "Yes", "On X11", "With a permission"],
+    ],
+    note: "Made and tested mostly on Windows 11. The Linux version has only run on virtual desktops so far.",
+  },
+  questions: {
+    title: "Questions",
+    items: [
+      ["Is it really free?", "Yes. No paid version, no trial and no watermark. The code is open source under the MIT and Apache 2.0 licences."],
+      ["Do I need a powerful computer?", "No. The graphics card (NVIDIA, AMD or Intel) does the encoding, which leaves the processor free for what you are recording. Without a suitable card, the app encodes in software."],
+      ["Does it record what I type?", "No. The app only keeps shortcuts such as Ctrl+S, special keys, and where the text cursor is, to place the zooms. The text itself is never recorded in that log. Of course, what shows on your screen shows in your video."],
+      ["Does it need the internet?", "Not for recording or editing. The app goes online to look for a new version, which you can turn off, to download the speech model the first time you make subtitles, and to send a video when you ask."],
+      ["Why does Windows warn me when I install it?", "The installer is not signed by Microsoft, because that costs money every year. Updates are signed with the project's own key, and the app checks them before installing."],
+      ["When is the Mac version coming?", "Recording already works on macOS. The editor is still being finished, and there is no date yet."],
+    ],
+  },
+  end: {
+    title: "Your next video starts here",
+    text: "Install it, press record, and see what comes out.",
+    soon: "The first public version is on its way.",
+  },
+  get: { any: "Download", windows: "Download for Windows", linux: "Download for Linux", soon: "Coming soon", code: "View the code" },
+  footer: { line: "Free, open-source screen recorder.", licence: "MIT or Apache 2.0 licence", code: "Source code", issues: "Report a problem" },
+};
+
+const fr = {
+  lang: "fr",
+  locale: "fr_FR",
+  path: "fr/",
+  other: { name: "English", short: "EN" },
+  title: "Better Record : enregistreur d'écran gratuit avec zoom automatique",
+  description:
+    "Filme ton écran sur Windows ou Linux et obtiens une vidéo soignée : zooms automatiques, curseur fluide, fonds, webcam et sous-titres. Gratuit, open source, sans compte.",
+  skip: "Aller au contenu",
+  nav: { features: "Fonctions", systems: "Systèmes", questions: "Questions", download: "Télécharger", label: "Menu principal" },
+  hero: {
+    title: "Filme ton écran. C'est déjà beau.",
+    text: "Better Record suit tes clics et ce que tu écris, puis ajoute pour toi les zooms, le curseur fluide et le fond.",
+    see: "Voir ce que ça fait",
+    note: "Gratuit et open source. Sans compte, sans filigrane.",
+    raw: "Vidéo brute",
+    done: "Avec Better Record",
+    compare: "Comparer la vidéo avant et après",
+    video: "Un formulaire rempli dans une application : l'image glisse vers chaque clic et chaque mot écrit.",
+    caption: "Le même enregistrement, sans montage à la main. Exporté par l'app.",
+  },
+  pause: "Mettre la vidéo en pause",
+  play: "Lire la vidéo",
+  zoom: {
+    title: "Le zoom va là où tu travailles",
+    text: "Tu cliques sur un bouton, l'image s'approche. Tu écris, elle suit tes mots. Chaque zoom est un bloc sur la timeline : déplace-le, étire-le ou supprime-le.",
+    points: ["Toute l'image, ou une loupe ronde", "Suit le curseur de loin ou de près", "Bascule 3D et flou de mouvement, si tu veux"],
+    video: "Une loupe ronde agrandit la partie de l'écran utilisée.",
+  },
+  tall: {
+    title: "Un enregistrement, tous les formats",
+    text: "Transforme un écran large en vidéo verticale sans recadrer à la main. Le cadre suit ton curseur, donc l'important reste visible.",
+    points: ["16:9, 1:1 et 9:16", "1080p ou 4K, jusqu'à 60 images par seconde", "Un lien à partager depuis ton propre Google Drive ou Dropbox"],
+    video: "Le même enregistrement en vidéo verticale.",
+  },
+  editor: {
+    title: "Un éditeur que tu comprends déjà",
+    text: "Ta vidéo au centre, tes réglages à gauche, ta timeline en bas. L'enregistrement d'origine n'est jamais modifié : tu peux toujours revenir en arrière.",
+    image: "L'éditeur de Better Record : les fonds à gauche, l'aperçu au centre, la timeline et son bloc de zoom en bas.",
+  },
+  more: {
+    title: "Les détails sont déjà réglés",
+    items: [
+      ["webcam", "Une webcam qui se place seule", "Plein écran quand tu parles, sur le côté quand tu montres, dans le coin quand tu travailles."],
+      ["captions", "Des sous-titres faits chez toi", "Une trentaine de langues, mot par mot. Ta voix n'est envoyée nulle part."],
+      ["microphone", "Une voix plus propre", "Le bruit de fond s'en va, et la musique baisse pendant que tu parles."],
+      ["blur", "Cache ce qui est privé", "Floute une adresse, un nom ou toute une zone, le temps qu'il faut."],
+      ["keyboard", "Tes raccourcis à l'écran", "Affiche les raccourcis que tu utilises, pour qu'on puisse te suivre."],
+      ["check", "À l'abri des plantages", "Si l'ordinateur s'arrête, ton enregistrement est gardé jusqu'à la dernière seconde."],
+    ],
+  },
+  privacy: {
+    title: "Tes vidéos restent chez toi",
+    text: "Il n'y a pas de serveur Better Record. Tes enregistrements sont des dossiers sur ton disque, et rien ne quitte ton ordinateur sans que tu l'envoies.",
+    items: ["Pas de compte", "Pas de statistiques", "Le texte que tu tapes n'est jamais enregistré", "Le code est ouvert : tout le monde peut vérifier"],
+  },
+  systems: {
+    title: "Ce qui marche, et où",
+    text: "Better Record est jeune. Voici exactement où il en est.",
+    feature: "Fonction",
+    head: ["Windows 10 et 11", "Linux", "macOS 12.3 ou plus"],
+    rows: [
+      ["Enregistrer l'écran et le son", "Oui", "Oui, Wayland et X11", "Oui"],
+      ["Monter et exporter", "Oui", "Oui", "En cours"],
+      ["Webcam", "Oui", "Oui, pas encore essayée avec une vraie caméra", "Oui, pas encore essayée avec une vraie caméra"],
+      ["Zoom sur ce que tu écris", "Oui", "Sous X11", "Avec une autorisation"],
+    ],
+    note: "Conçu et testé surtout sur Windows 11. La version Linux n'a tourné que sur des bureaux virtuels pour l'instant.",
+  },
+  questions: {
+    title: "Questions",
+    items: [
+      ["C'est vraiment gratuit ?", "Oui. Pas de version payante, pas d'essai limité, pas de filigrane. Le code est open source, sous licences MIT et Apache 2.0."],
+      ["Il faut un ordinateur puissant ?", "Non. La carte graphique (NVIDIA, AMD ou Intel) s'occupe de l'encodage, ce qui laisse le processeur libre pour ce que tu filmes. Sans carte adaptée, l'app encode en logiciel."],
+      ["Est-ce que l'app enregistre ce que je tape ?", "Non. Elle garde seulement les raccourcis comme Ctrl+S, les touches spéciales et la position du curseur de texte, pour placer les zooms. Le texte lui-même n'est jamais gardé dans ce journal. Bien sûr, ce qui s'affiche à l'écran se voit dans ta vidéo."],
+      ["Il faut Internet ?", "Pas pour filmer ni pour monter. L'app va en ligne pour chercher une nouvelle version (désactivable), télécharger le modèle de reconnaissance vocale la première fois que tu fais des sous-titres, et envoyer une vidéo quand tu le demandes."],
+      ["Pourquoi Windows m'avertit à l'installation ?", "L'installateur n'est pas signé par Microsoft, car cela coûte de l'argent chaque année. Les mises à jour sont signées avec la clé du projet, et l'app les vérifie avant de les installer."],
+      ["Et la version Mac ?", "L'enregistrement marche déjà sur macOS. L'éditeur est encore en cours, sans date pour l'instant."],
+    ],
+  },
+  end: {
+    title: "Ta prochaine vidéo commence ici",
+    text: "Installe l'app, lance un enregistrement, et regarde le résultat.",
+    soon: "La première version publique arrive.",
+  },
+  get: { any: "Télécharger", windows: "Télécharger pour Windows", linux: "Télécharger pour Linux", soon: "Bientôt disponible", code: "Voir le code" },
+  footer: { line: "Enregistreur d'écran gratuit et open source.", licence: "Licence MIT ou Apache 2.0", code: "Code source", issues: "Signaler un problème" },
+};
+
+export const languages = [en, fr];
