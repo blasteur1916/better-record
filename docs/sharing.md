@@ -3,7 +3,9 @@
 Better Record has no server: a video goes from the user's computer to the
 user's own account. Google and Dropbox still want to know which app is
 asking, so whoever builds the app registers it once with each. It is free.
-Without these identifiers the app is built without the sharing buttons.
+Without its identifier, Dropbox is not offered, and Google Drive opens in the
+browser beside the video, to be dropped in by hand. The published app does the
+latter: it has no Google identifier.
 
 ## Dropbox
 

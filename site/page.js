@@ -66,4 +66,6 @@ const system = /android|iphone|ipad/i.test(navigator.userAgent)
     : /linux/i.test(navigator.userAgent)
       ? "linux"
       : "";
+const mine = document.querySelector(`[data-system="${system || (/macintosh/i.test(navigator.userAgent) ? "mac" : "none")}"] .yours`);
+if (mine) mine.hidden = false;
 if (system) for (const label of document.querySelectorAll("[data-windows]")) label.textContent = label.dataset[system];

@@ -42,7 +42,7 @@ send it yourself.
 **Exports**
 
 - MP4 in 1080p or 4K, at 30 or 60 images per second
-- To your own Google Drive or Dropbox, with a link to share. There is no
+- To your own Dropbox, with a link to share, or by hand to your Google Drive. There is no
   Better Record server and no Better Record account
 
 The app speaks English, French, Spanish, German, Portuguese and Italian.
@@ -122,9 +122,9 @@ cargo deny check                      # cargo install cargo-deny --locked
 pnpm --dir apps/desktop check         # types, lint, unit tests
 ```
 
-Sharing needs free identifiers from Google and Dropbox:
-[docs/sharing.md](docs/sharing.md). Without them the app has no sharing
-buttons.
+Sharing with a link needs a free identifier from Dropbox:
+[docs/sharing.md](docs/sharing.md). Without one from Google, the Google Drive
+button opens Drive beside the video, to be dropped in by hand.
 
 ## How it is made
 
@@ -154,7 +154,7 @@ why they look the same. The reasons behind each choice are in
 | `crates/br-cli` | `br`, a headless CLI used by integration tests |
 | `apps/desktop` | Desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
 | `assets/windows` | Application manifest shared by Windows executables (DPI, long paths) |
-| `site` | The website: `node site/build.mjs`, then `node site/serve.mjs` |
+| `site` | The [website](https://better-record.blasteur1916.workers.dev): `node site/build.mjs`, `node site/serve.mjs` to look at it, `npx wrangler deploy` in `site` to publish |
 | `tools/wallpapers` | Generator of the built-in wallpapers |
 | `docs/adr` | Architecture decision records |
 | `spikes` | Throwaway experiments, outside the workspace |

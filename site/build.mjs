@@ -9,7 +9,7 @@ import { languages } from "./texts.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const out = `${here}dist/`;
-const site = (process.env.SITE_URL ?? "https://blasteur1916.github.io/better-record").replace(/\/$/, "");
+const site = (process.env.SITE_URL ?? "https://better-record.blasteur1916.workers.dev").replace(/\/$/, "");
 const published = process.env.SITE_PUBLISHED === "1";
 const repository = "https://github.com/blasteur1916/better-record";
 
@@ -137,10 +137,8 @@ ${json(faq)}
 <section class="wrap row flip">${words(x.tall)}<div class="easel show"><div class="film">${video("tall", x.tall.video, 540, 960)}${hold}</div></div></section>
 <section class="wrap"><div class="head center show"><h2>${t(x.editor.title)}</h2><p class="lead">${t(x.editor.text)}</p></div><img class="shot show" src="${at("media/editor.webp")}" width="1440" height="900" loading="lazy" decoding="async" alt="${t(x.editor.image)}"></section>
 <section class="wrap"><div class="head show"><h2>${t(x.more.title)}</h2></div><ul class="grid">${x.more.items.map(([i, title, text]) => `<li class="show">${icon(i, 34)}<h3>${t(title)}</h3><p>${t(text)}</p></li>`).join("")}</ul></section>
-<div class="wrap home show"><div><h2>${t(x.privacy.title)}</h2><p class="lead">${t(x.privacy.text)}</p></div><ul>${x.privacy.items.map((i) => `<li>${icon("check", 20)}${t(i)}</li>`).join("")}</ul></div>
-<section id="systems" class="wrap"><div class="head"><h2>${t(x.systems.title)}</h2><p class="lead">${t(x.systems.text)}</p></div>
-<div class="scroll" tabindex="0" role="region" aria-label="${t(x.systems.title)}"><table><thead><tr><th scope="col">${t(x.systems.feature)}</th>${x.systems.head.map((h) => `<th scope="col">${t(h)}</th>`).join("")}</tr></thead><tbody>${x.systems.rows.map(([name, ...cells]) => `<tr><th scope="row">${t(name)}</th>${cells.map((c, i) => `<td data-on="${["Windows", "Linux", "macOS"][i]}">${t(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-<p class="note">${t(x.systems.note)}</p></section>
+<section id="systems" class="wrap"><div class="head center show"><h2>${t(x.systems.title)}</h2><p class="lead">${t(x.systems.text)}</p></div>
+<ul class="systems">${x.systems.list.map((s) => `<li class="system show${s.done ? "" : " later"}" data-system="${s.id}"><div class="top">${icon(s.id, 44)}<span class="yours" hidden>${t(x.systems.yours)}</span></div><h3>${t(s.name)}</h3><p class="version">${t(s.version)}</p><p class="state">${t(s.state)}</p><ul>${s.items.map(([name, ok]) => `<li${ok ? "" : ' class="no"'}><span role="img" aria-label="${t(ok ? x.systems.yes : x.systems.no)}">${icon(ok ? "check" : "timer", 18)}</span>${t(name)}</li>`).join("")}</ul><p class="about">${t(s.note)}</p></li>`).join("")}</ul></section>
 <section id="questions" class="wrap faq"><h2>${t(x.questions.title)}</h2><div>${x.questions.items.map(([q, a]) => `<details><summary>${t(q)}${icon("chevron", 20)}</summary><p>${t(a)}</p></details>`).join("")}</div></section>
 <section id="download" class="wrap end">${logo(84)}<h2>${t(x.end.title)}</h2><p class="lead">${t(published ? x.end.text : x.end.soon)}</p><div class="actions">${get}${published ? `<a class="button quiet" href="${repository}">${t(x.get.code)}</a>` : ""}</div></section>
 </main>
@@ -161,4 +159,5 @@ writeFileSync(
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">${languages.map((l) => `<url><loc>${site}/${l.path}</loc>${links}</url>`).join("")}</urlset>\n`,
 );
 writeFileSync(`${out}robots.txt`, `User-agent: *\nAllow: /\n\nSitemap: ${site}/sitemap.xml\n`);
+cpSync(`${here}_headers`, `${out}_headers`); // read by Cloudflare
 console.log(`${out}: ${published ? "published" : "coming soon"}, for ${site}/`);

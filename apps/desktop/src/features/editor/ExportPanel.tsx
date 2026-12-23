@@ -109,8 +109,8 @@ export function ExportPanel({ exporting, sharing, initial, enabled, silent, onRe
             </Button>
           </div>
         )}
-        {((state.kind === "done" && accounts.length > 0) || sharing.state.kind === "running") && (
-          <ShareSection sharing={sharing} accounts={accounts} />
+        {(state.kind === "done" || sharing.state.kind === "running") && (
+          <ShareSection sharing={sharing} accounts={accounts} video={state.kind === "done" ? state.path : null} />
         )}
         {state.kind === "failed" && <Callout tone="danger">{state.message}</Callout>}
       </div>

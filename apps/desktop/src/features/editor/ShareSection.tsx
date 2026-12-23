@@ -1,14 +1,24 @@
 import { useState } from "react";
 
-import type { SharingAccount } from "../../ipc";
+import { call, commands, describe, type SharingAccount } from "../../ipc";
 import { Button, Callout, ProgressBar } from "../../ui";
 import { serviceNames, type Sharing } from "./useShare";
 import { t } from "../../i18n";
 
 /** Sends the exported video to the user's own account, and gives its link. */
-export function ShareSection({ sharing, accounts }: { sharing: Sharing; accounts: readonly SharingAccount[] }) {
+export function ShareSection({
+  sharing,
+  accounts,
+  video,
+}: {
+  sharing: Sharing;
+  accounts: readonly SharingAccount[];
+  /** The exported file, once there is one. */
+  video: string | null;
+}) {
   const { state, start, cancel } = sharing;
   const [copied, setCopied] = useState<string | null>(null);
+  const [byHand, setByHand] = useState<"ready" | "open" | { error: string }>("ready");
   if (state.kind === "running") {
     return (
       <section aria-label={t("Share")} className="flex flex-col gap-3">
@@ -59,7 +69,28 @@ export function ShareSection({ sharing, accounts }: { sharing: Sharing; accounts
           {serviceNames[service]}
         </Button>
       ))}
-      <p className="text-xs text-fg-subtle">{t("The video goes to your own account. Anyone with the link can watch.")}</p>
+      {video !== null && !accounts.some((a) => a.service === "googleDrive") && (
+        <Button
+          icon="link"
+          onClick={() => {
+            call(commands.openGoogleDrive(video))
+              .then(() => {
+                setByHand("open");
+              })
+              .catch((e: unknown) => {
+                setByHand({ error: describe(e) });
+              });
+          }}
+        >
+          {serviceNames.googleDrive}
+        </Button>
+      )}
+      {byHand === "open" ? (
+        <Callout>{t("Drop the video into the Google Drive page, then right-click it there to get its link.")}</Callout>
+      ) : (
+        <p className="text-xs text-fg-subtle">{t("The video goes to your own account. Anyone with the link can watch.")}</p>
+      )}
+      {typeof byHand === "object" && <Callout tone="danger">{byHand.error}</Callout>}
       {state.kind === "failed" && <Callout tone="danger">{state.message}</Callout>}
     </section>
   );

@@ -34,6 +34,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::rename_project,
             commands::delete_project,
             commands::reveal_in_folder,
+            commands::open_google_drive,
             commands::reveal_logs,
             commands::choose_recordings_folder,
             commands::smooth_animations,

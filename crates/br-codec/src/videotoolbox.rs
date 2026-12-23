@@ -30,11 +30,12 @@ use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionCopyProperty, VTSessionSetProperty,
     kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
     kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_ExpectedFrameRate,
-    kVTCompressionPropertyKey_MaxKeyFrameInterval, kVTCompressionPropertyKey_PixelTransferProperties,
-    kVTCompressionPropertyKey_ProfileLevel, kVTCompressionPropertyKey_Quality, kVTCompressionPropertyKey_RealTime,
-    kVTCompressionPropertyKey_TransferFunction, kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
-    kVTCompressionPropertyKey_YCbCrMatrix, kVTEncodeFrameOptionKey_ForceKeyFrame,
-    kVTPixelTransferPropertyKey_ScalingMode, kVTProfileLevel_H264_High_AutoLevel, kVTScalingMode_Letterbox,
+    kVTCompressionPropertyKey_MaxFrameDelayCount, kVTCompressionPropertyKey_MaxKeyFrameInterval,
+    kVTCompressionPropertyKey_PixelTransferProperties, kVTCompressionPropertyKey_ProfileLevel,
+    kVTCompressionPropertyKey_Quality, kVTCompressionPropertyKey_RealTime, kVTCompressionPropertyKey_TransferFunction,
+    kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, kVTCompressionPropertyKey_YCbCrMatrix,
+    kVTEncodeFrameOptionKey_ForceKeyFrame, kVTPixelTransferPropertyKey_ScalingMode,
+    kVTProfileLevel_H264_High_AutoLevel, kVTScalingMode_Letterbox,
     kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder,
 };
 
@@ -250,6 +251,14 @@ impl VideoToolboxEncoder {
         })?;
         let hardware = is_hardware(&session);
         tracing::info!("H.264 encoder: VideoToolbox, hardware: {hardware}");
+        if !hardware {
+            let held = CFNumber::new_i64(i64::try_from(IN_FLIGHT - 1).unwrap_or(1));
+            // SAFETY: a constant of the system.
+            let status = set(&session, unsafe { kVTCompressionPropertyKey_MaxFrameDelayCount }, &held);
+            if status != 0 {
+                tracing::warn!("VideoToolbox refused a limit on the pictures it keeps: {status}");
+            }
+        }
         let (sender, packets) = channel();
         let shared = Arc::new(Shared::default());
         // SAFETY: a constant of the system.
@@ -300,8 +309,20 @@ impl VideoToolboxEncoder {
         Ok(())
     }
 
-    /// Queues `picture`. Never waits: if the encoder is behind, the frame is
-    /// dropped and counted.
+    /// The software encoder may keep pictures back to compare them with the
+    /// next ones, which then never find a place: it is made to give them.
+    fn make_room(&self) -> Result<(), CodecError> {
+        if self.info.hardware || self.shared.in_flight.load(Ordering::Acquire) < IN_FLIGHT {
+            return Ok(());
+        }
+        // SAFETY: an invalid time means all of them.
+        check("VTCompressionSessionCompleteFrames", unsafe {
+            self.session.complete_frames(kCMTimeInvalid)
+        })
+    }
+
+    /// Queues `picture`. If a graphics card is behind, the frame is dropped
+    /// and counted. The software encoder makes the caller wait instead.
     pub fn encode(&mut self, picture: &CVPixelBuffer, pts: MonoTime) -> Result<Submitted, CodecError> {
         if let Some(e) = self.failure.take() {
             return Err(e);
@@ -312,6 +333,7 @@ impl VideoToolboxEncoder {
             return Ok(Submitted::SkippedBeforeOrigin);
         }
         self.shared.submitted.fetch_add(1, Ordering::Relaxed);
+        self.make_room()?;
         if self.shared.in_flight.load(Ordering::Acquire) >= IN_FLIGHT {
             self.shared.dropped.fetch_add(1, Ordering::Relaxed);
             return Ok(Submitted::DroppedNoSlot);
@@ -376,6 +398,7 @@ impl VideoToolboxEncoder {
         if time.is_negative() || self.last_time.is_some_and(|last| time <= last) {
             return Err(CodecError::Unsupported("frame times must increase"));
         }
+        self.make_room()?;
         while self.shared.in_flight.load(Ordering::Acquire) >= IN_FLIGHT {
             if cancelled() {
                 return Ok(false);

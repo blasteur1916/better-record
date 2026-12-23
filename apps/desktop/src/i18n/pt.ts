@@ -315,6 +315,7 @@ const pt: Dictionary = {
   "Link copied": "Link copiado",
   "Copy the link": "Copiar o link",
   "Anyone with the link can watch. Delete the video in {service} to stop sharing it.": "Qualquer pessoa com o link pode assistir. Exclua o vídeo no {service} para parar de compartilhar.",
+  "Drop the video into the Google Drive page, then right-click it there to get its link.": "Solte o vídeo na página do Google Drive e clique nele com o botão direito para obter o link.",
   "Share with a link": "Compartilhar com um link",
   "The video goes to your own account. Anyone with the link can watch.": "O vídeo vai para a sua própria conta. Qualquer pessoa com o link pode assistir.",
   "The video could not be shared: {reason}": "O vídeo não pôde ser compartilhado: {reason}",

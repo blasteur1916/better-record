@@ -313,6 +313,7 @@ const fr = {
   "Link copied": "Lien copié",
   "Copy the link": "Copier le lien",
   "Anyone with the link can watch. Delete the video in {service} to stop sharing it.": "Toute personne qui a le lien peut regarder. Supprime la vidéo dans {service} pour arrêter le partage.",
+  "Drop the video into the Google Drive page, then right-click it there to get its link.": "Dépose la vidéo dans la page Google Drive, puis fais un clic droit dessus pour obtenir son lien.",
   "Share with a link": "Partager avec un lien",
   "The video goes to your own account. Anyone with the link can watch.": "La vidéo va sur ton propre compte. Toute personne qui a le lien peut la regarder.",
   "The video could not be shared: {reason}": "La vidéo n'a pas pu être partagée : {reason}",

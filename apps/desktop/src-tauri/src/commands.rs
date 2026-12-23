@@ -248,6 +248,15 @@ pub fn reveal_in_folder(path: String) -> Result<(), AppError> {
     crate::library::reveal(std::path::Path::new(&path))
 }
 
+/// Google Drive without an account in the app: its page opens in the browser
+/// beside the video, ready to be dropped in.
+#[tauri::command]
+pub fn open_google_drive(path: String) -> Result<(), AppError> {
+    crate::library::reveal(std::path::Path::new(&path))?;
+    open::that_detached("https://drive.google.com/drive/my-drive")
+        .map_err(|e| AppError::new(br_core::ErrorCode::Os, format!("cannot open the browser: {e}")))
+}
+
 /// Shows where the app writes what it does, to send with a problem.
 #[tauri::command]
 pub fn reveal_logs() -> Result<(), AppError> {

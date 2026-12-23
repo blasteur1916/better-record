@@ -41,6 +41,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
+        timeout-minutes: 35
         run: cargo test --workspace --all-targets --locked --no-fail-fast
       # GitHub lets programs of its macOS runners record their (virtual) screen.
       - name: Record the display

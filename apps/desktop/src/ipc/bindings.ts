@@ -47,6 +47,11 @@ export const commands = {
 	deleteProject: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("delete_project", { path }, options)),
 	/** Shows the bundle in File Explorer. */
 	revealInFolder: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_in_folder", { path }, options)),
+	/**
+	 * Google Drive without an account in the app: its page opens in the browser
+	 * beside the video, ready to be dropped in.
+	 */
+	openGoogleDrive: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_google_drive", { path }, options)),
 	/** Shows where the app writes what it does, to send with a problem. */
 	revealLogs: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_logs", undefined, options)),
 	/**
