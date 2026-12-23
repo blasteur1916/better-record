@@ -103,7 +103,7 @@ system.
 | Smooth cursor, in several styles | Yes | Yes | Yes |
 | Click effects | Yes | Yes | Yes |
 | Backgrounds, rounded corners and shadows | Yes | Yes | Yes |
-| Screen only: no background, no webcam | Yes | Yes | Yes |
+| Screen only: no background, no webcam | Yes | Yes | _Not tried yet_ |
 | 16:9, 1:1 and 9:16 formats | Yes | Yes | Yes |
 | Cuts, speed, undo and redo | Yes | Yes | Yes |
 | Blurred areas | Yes | Yes | Yes |

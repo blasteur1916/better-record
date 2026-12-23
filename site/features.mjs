@@ -43,7 +43,7 @@ export const groups = [
       ["Smooth cursor, in several styles", "Curseur fluide, en plusieurs styles", yes, yes, yes],
       ["Click effects", "Effets de clic", yes, yes, yes],
       ["Backgrounds, rounded corners and shadows", "Fonds, coins arrondis et ombres", yes, yes, yes],
-      ["Screen only: no background, no webcam", "Écran seul : sans fond ni webcam", yes, yes, yes],
+      ["Screen only: no background, no webcam", "Écran seul : sans fond ni webcam", yes, yes, untried],
       ["16:9, 1:1 and 9:16 formats", "Formats 16:9, 1:1 et 9:16", yes, yes, yes],
       ["Cuts, speed, undo and redo", "Coupes, vitesse, annuler et rétablir", yes, yes, yes],
       ["Blurred areas", "Zones floutées", yes, yes, yes],
