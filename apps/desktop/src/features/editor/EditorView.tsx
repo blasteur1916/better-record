@@ -339,7 +339,7 @@ export function EditorView({
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[var(--spacing-rail)_var(--spacing-panel)_1fr]">
+      <div className="grid min-h-0 flex-1 grid-rows-1 grid-cols-[var(--spacing-rail)_var(--spacing-panel)_1fr]">
         <ToolRail label={t("Tools")} tools={tools} value={tool} onChange={setTool} />
         <div className="min-h-0 pb-3">
           {project &&
