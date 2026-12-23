@@ -118,7 +118,9 @@ jobs:
       - name: Subtitles of a voice
         if: ${{ !cancelled() }}
         run: |
-          say -o "$RUNNER_TEMP/voice.wav" --data-format=LEI16@16000 "The recorder follows the mouse and the keyboard."
+          say -o "$RUNNER_TEMP/said.wav" --data-format=LEI16@48000 "The recorder follows the mouse and the keyboard."
+          # The app only reads the plain header that it writes itself.
+          python3 -c 'import sys, wave; a = wave.open(sys.argv[1]); b = wave.open(sys.argv[2], "wb"); b.setparams(a.getparams()); b.writeframes(a.readframes(a.getnframes()))' "$RUNNER_TEMP/said.wav" "$RUNNER_TEMP/voice.wav"
           curl -sfL -o "$RUNNER_TEMP/model.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin
           BR_TEST_SPEECH_MODEL="$RUNNER_TEMP/model.bin" BR_TEST_SPEECH_WAV="$RUNNER_TEMP/voice.wav" BR_TEST_SPEECH_TEXT="mouse keyboard" \
             cargo test -p br-speech --release --locked -- --ignored --nocapture

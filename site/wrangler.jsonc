@@ -2,5 +2,10 @@
   "name": "better-record",
   "compatibility_date": "2026-12-01",
   "main": "worker.js",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "better-record.com", "custom_domain": true },
+    { "pattern": "www.better-record.com", "custom_domain": true }
+  ],
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/assets/*.mp4"] }
 }

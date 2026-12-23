@@ -9,12 +9,30 @@
   smooth zooms, a clean cursor, backgrounds, webcam and subtitles.
 </p>
 
+<p align="center">
+  <a href="https://better-record.blasteur1916.workers.dev"><b>Website</b></a> ·
+  <a href="#every-feature-system-by-system">Every feature, system by system</a> ·
+  <a href="#building-it">Building it</a>
+</p>
+
+<p align="center">
+  <img src="docs/media/hero.webp" width="820" alt="A form being filled in inside an app: the picture glides towards each click and each word typed.">
+</p>
+
 You record your screen or a window. Better Record remembers where you clicked
 and typed, and turns the raw recording into a video that is pleasant to watch.
 Everything can then be changed, and nothing leaves your computer unless you
 send it yourself.
 
-> **Early version**, made and tested mostly on Windows 11: expect rough edges. See [what works where](#what-works-where).
+> **Early version**, made and tested mostly on Windows 11: expect rough edges. See [what works where](#every-feature-system-by-system).
+
+| A round magnifier | The same recording, vertical |
+|:---:|:---:|
+| <img src="docs/media/lens.webp" width="540" alt="A round magnifier enlarges the part of the screen being used."> | <img src="docs/media/tall.webp" width="200" alt="The same recording as a vertical video that follows the cursor."> |
+
+These videos are one recording, exported by the app without any manual editing.
+
+<img src="docs/media/editor.webp" alt="The editor: backgrounds on the left, the preview in the middle, the timeline and its zoom block at the bottom.">
 
 ## What it does
 
@@ -47,18 +65,71 @@ send it yourself.
 
 The app speaks English, French, Spanish, German, Portuguese and Italian.
 
-## What works where
+## Every feature, system by system
 
-| | Windows 10 and 11 | Linux | macOS 12.3+ |
+In _italics_: the feature is made, but it still has to be tried for real on that
+system.
+
+<!-- features -->
+
+**Record**
+
+| | Windows | Linux | macOS |
 |---|---|---|---|
-| Recording the screen and sound | Yes | Yes (Wayland and X11) | Yes |
-| Editing and exporting | Yes | Yes | Being finished |
-| Webcam | Yes | Yes | Yes |
-| Zoom on what you type | Yes | On X11 | With a permission |
+| A whole screen | Yes | Yes | Yes |
+| A single window | Yes | Yes, on X11, being tried on Wayland | Yes |
+| Pictures of the screens and windows to choose from | Yes | Yes, on X11 | Yes, macOS 14 or later |
+| Up to 60 images per second | Yes | Yes | Yes |
+| Sound of the computer | Yes | Yes | Yes |
+| Microphone, on its own track | Yes | _Tried with a virtual one_ | _Not tried yet_ |
+| Webcam, in its own file | Yes | _Tried with a virtual one_ | _Not tried yet_ |
+| Encoding by the graphics card | Yes | **No**, by the processor | Yes |
+| 3-2-1 countdown | Yes | Yes | _Not tried yet_ |
+| Pause and stop bar | Yes | Yes, in the desktop's panel with a single screen | _Not tried yet_ |
+| Start and stop with a shortcut, from any app | Yes | Yes, on X11 | _Not tried yet_ |
+| Recording kept after a crash | Yes | Yes | Yes |
+
+**Edit**
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Automatic zooms on your clicks | Yes | Yes, on Wayland with a permission | Yes |
+| Automatic zooms on what you type | Yes | Yes, on X11 | Yes, with a permission |
+| Round magnifier | Yes | Yes | Yes |
+| 3D tilt and motion blur | Yes | Yes | Yes |
+| Smooth cursor, in several styles | Yes | Yes | Yes |
+| Click effects | Yes | Yes | Yes |
+| Backgrounds, rounded corners and shadows | Yes | Yes | Yes |
+| 16:9, 1:1 and 9:16 formats | Yes | Yes | Yes |
+| Cuts, speed, undo and redo | Yes | Yes | Yes |
+| Blurred areas | Yes | Yes | Yes |
+| Shortcuts shown in the video | Yes | Yes, on X11 | Yes, with a permission |
+| Webcam that places itself | Yes | Yes | Yes |
+| Noise removal and clearer voice | Yes | Yes | Yes |
+| Subtitles in about thirty languages | Yes | Yes | _Not tried yet_ |
+
+**Export and share**
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| MP4 in 1080p or 4K, 30 or 60 images per second | Yes | Yes | Yes |
+| Link from your own Dropbox | Yes | _Not tried yet_ | _Not tried yet_ |
+| Google Drive, by dropping the video in | Yes | _Not tried yet_ | _Not tried yet_ |
+
+**The app**
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Six languages | Yes | Yes | Yes |
+| Installer | .exe | .deb, .rpm and AppImage | .dmg, Intel and Apple Silicon |
+| Automatic updates | _From the second version on_ | _From the second version on_ | _From the second version on_ |
+
+<!-- /features -->
+
+### Good to know
 
 The Linux version has only run on virtual desktops (X11, and GNOME under
-Wayland) so far. On macOS, recording is tested with the command line, `br`, and
-the app itself is being ported.
+Wayland) so far, and the macOS one on GitHub's Macs, never on a real desk.
 
 Under Wayland, your desktop asks what to record each time, and does not tell
 apps about clicks. To get the clicks, and the automatic zooms on them, let your
@@ -86,6 +157,8 @@ money every year, so your system warns you the first time. The app then
 updates itself; its updates are signed with the project's own key.
 
 ## Privacy
+
+In short (the [full policy](https://better-record.blasteur1916.workers.dev/privacy/) is on the website):
 
 - Recordings are folders on your disk (`.brec`), in your videos folder.
 - **What you type is not recorded.** Only shortcuts (Ctrl+S), special keys and

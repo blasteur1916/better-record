@@ -21,6 +21,7 @@ const en = {
     video: "A form being filled in inside an app: the picture glides towards each click and each word typed.",
     caption: "Same recording, no manual editing. Exported by the app.",
   },
+  updated: "Last updated on",
   pause: "Pause the video",
   play: "Play the video",
   zoom: {
@@ -62,7 +63,6 @@ const en = {
         version: "10 and 11",
         state: "Ready",
         done: true,
-        items: [["Screen and sound", true], ["Editing and exporting", true], ["Webcam", true], ["Zoom on what you type", true]],
         note: "Where the app is made and tested the most.",
       },
       {
@@ -71,32 +71,31 @@ const en = {
         version: "Wayland and X11",
         state: "Ready, still young",
         done: true,
-        items: [["Screen and sound", true], ["Editing and exporting", true], ["Webcam", true], ["Zoom on what you type, on X11", true]],
         note: "Only tried on virtual desktops so far, without a real webcam.",
       },
       {
         id: "mac",
         name: "macOS",
         version: "12.3 or later",
-        state: "In progress",
+        state: "Almost ready",
         done: false,
-        items: [["Screen and sound", true], ["Editing and exporting", false], ["Webcam", true], ["Zoom on what you type", true]],
-        note: "Recording works. The editor is still being finished.",
+        note: "Tested on GitHub's Macs so far, not on a real desk.",
       },
     ],
-    yes: "Works",
-    no: "Not yet",
+    feature: "Feature",
+    all: "Every feature, system by system",
+    states: { yes: "Yes", no: "No" },
   },
   questions: {
     title: "Questions",
     items: [
       ["Is it really free?", "Yes. No paid version, no trial and no watermark. The code is open source under the MIT and Apache 2.0 licences."],
-      ["Do I need a powerful computer?", "No. The graphics card (NVIDIA, AMD or Intel) does the encoding, which leaves the processor free for what you are recording. Without a suitable card, the app encodes in software."],
+      ["Do I need a powerful computer?", "No. The graphics card (NVIDIA, AMD or Intel) does the encoding, which leaves the processor free for what you are recording. Without a suitable card, and on Linux for now, the processor does it."],
       ["Does it record what I type?", "No. The app only keeps shortcuts such as Ctrl+S, special keys, and where the text cursor is, to place the zooms. The text itself is never recorded in that log. Of course, what shows on your screen shows in your video."],
       ["Where do my videos go?", "Into a folder on your disk. There is no Better Record server, no account and no statistics. A video only leaves your computer when you send it."],
       ["Does it need the internet?", "Not for recording or editing. The app goes online to look for a new version, which you can turn off, to download the speech model the first time you make subtitles, and to send a video when you ask."],
       ["Why does Windows warn me when I install it?", "The installer is not signed by Microsoft, because that costs money every year. Updates are signed with the project's own key, and the app checks them before installing."],
-      ["When is the Mac version coming?", "Recording already works on macOS. The editor is still being finished, and there is no date yet."],
+      ["When is the Mac version coming?", "It already records, opens the editor and plays your video. What is left is trying it on more Macs, with a real webcam and microphone. There is no date yet."],
     ],
   },
   end: {
@@ -105,7 +104,7 @@ const en = {
     soon: "The first public version is on its way.",
   },
   get: { any: "Download", windows: "Download for Windows", linux: "Download for Linux", soon: "Coming soon", code: "View the code" },
-  footer: { line: "Free, open-source screen recorder.", licence: "MIT or Apache 2.0 licence", code: "Source code", issues: "Report a problem" },
+  footer: { line: "Free, open-source screen recorder.", code: "Source code", issues: "Report a problem" },
 };
 
 const fr = {
@@ -129,6 +128,7 @@ const fr = {
     video: "Un formulaire rempli dans une application : l'image glisse vers chaque clic et chaque mot écrit.",
     caption: "Le même enregistrement, sans montage à la main. Exporté par l'app.",
   },
+  updated: "Dernière mise à jour :",
   pause: "Mettre la vidéo en pause",
   play: "Lire la vidéo",
   zoom: {
@@ -170,7 +170,6 @@ const fr = {
         version: "10 et 11",
         state: "Prêt",
         done: true,
-        items: [["Écran et son", true], ["Montage et export", true], ["Webcam", true], ["Zoom sur ce que tu écris", true]],
         note: "C'est là que l'app est conçue et le plus testée.",
       },
       {
@@ -179,32 +178,31 @@ const fr = {
         version: "Wayland et X11",
         state: "Prêt, encore jeune",
         done: true,
-        items: [["Écran et son", true], ["Montage et export", true], ["Webcam", true], ["Zoom sur ce que tu écris, sous X11", true]],
         note: "Essayé seulement sur des bureaux virtuels, sans vraie webcam.",
       },
       {
         id: "mac",
         name: "macOS",
         version: "12.3 ou plus",
-        state: "En cours",
+        state: "Presque prêt",
         done: false,
-        items: [["Écran et son", true], ["Montage et export", false], ["Webcam", true], ["Zoom sur ce que tu écris", true]],
-        note: "L'enregistrement marche. L'éditeur est encore en cours.",
+        note: "Essayé sur les Mac de GitHub, pas encore sur un vrai bureau.",
       },
     ],
-    yes: "Marche",
-    no: "Pas encore",
+    feature: "Fonction",
+    all: "Toutes les fonctions, système par système",
+    states: { yes: "Oui", no: "Non" },
   },
   questions: {
     title: "Questions",
     items: [
       ["C'est vraiment gratuit ?", "Oui. Pas de version payante, pas d'essai limité, pas de filigrane. Le code est open source, sous licences MIT et Apache 2.0."],
-      ["Il faut un ordinateur puissant ?", "Non. La carte graphique (NVIDIA, AMD ou Intel) s'occupe de l'encodage, ce qui laisse le processeur libre pour ce que tu filmes. Sans carte adaptée, l'app encode en logiciel."],
+      ["Il faut un ordinateur puissant ?", "Non. La carte graphique (NVIDIA, AMD ou Intel) s'occupe de l'encodage, ce qui laisse le processeur libre pour ce que tu filmes. Sans carte adaptée, et sur Linux pour l'instant, c'est le processeur qui le fait."],
       ["Est-ce que l'app enregistre ce que je tape ?", "Non. Elle garde seulement les raccourcis comme Ctrl+S, les touches spéciales et la position du curseur de texte, pour placer les zooms. Le texte lui-même n'est jamais gardé dans ce journal. Bien sûr, ce qui s'affiche à l'écran se voit dans ta vidéo."],
       ["Où vont mes vidéos ?", "Dans un dossier sur ton disque. Il n'y a ni serveur Better Record, ni compte, ni statistiques. Une vidéo ne quitte ton ordinateur que si tu l'envoies."],
       ["Il faut Internet ?", "Pas pour filmer ni pour monter. L'app va en ligne pour chercher une nouvelle version (désactivable), télécharger le modèle de reconnaissance vocale la première fois que tu fais des sous-titres, et envoyer une vidéo quand tu le demandes."],
       ["Pourquoi Windows m'avertit à l'installation ?", "L'installateur n'est pas signé par Microsoft, car cela coûte de l'argent chaque année. Les mises à jour sont signées avec la clé du projet, et l'app les vérifie avant de les installer."],
-      ["Et la version Mac ?", "L'enregistrement marche déjà sur macOS. L'éditeur est encore en cours, sans date pour l'instant."],
+      ["Et la version Mac ?", "Elle filme déjà, ouvre l'éditeur et lit ta vidéo. Il reste à l'essayer sur plus de Mac, avec une vraie webcam et un vrai micro. Pas de date pour l'instant."],
     ],
   },
   end: {
@@ -213,7 +211,7 @@ const fr = {
     soon: "La première version publique arrive.",
   },
   get: { any: "Télécharger", windows: "Télécharger pour Windows", linux: "Télécharger pour Linux", soon: "Bientôt disponible", code: "Voir le code" },
-  footer: { line: "Enregistreur d'écran gratuit et open source.", licence: "Licence MIT ou Apache 2.0", code: "Code source", issues: "Signaler un problème" },
+  footer: { line: "Enregistreur d'écran gratuit et open source.", code: "Code source", issues: "Signaler un problème" },
 };
 
 export const languages = [en, fr];
