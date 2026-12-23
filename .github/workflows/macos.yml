@@ -41,7 +41,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           BR_TEST_MACOS: "1"
-        run: cargo test -p br-cli --test record_macos --locked -- --nocapture
+        run: cargo test -p br-cli --test record_macos --locked -- --nocapture --test-threads 1
       - name: What encoding costs
         if: ${{ !cancelled() }}
         run: cargo test --release -p br-codec --test videotoolbox --locked -- --ignored --nocapture

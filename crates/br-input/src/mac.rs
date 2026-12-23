@@ -30,6 +30,7 @@ use objc2_core_graphics::{
 };
 
 use self::cursor::Cursors;
+pub(crate) use self::cursor::connect;
 use crate::GeometrySource;
 use crate::keys::{ModifierState, hid_usage, is_shortcut, vk};
 use crate::raw::{RawEvent, RawKind};

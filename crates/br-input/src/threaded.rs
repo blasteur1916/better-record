@@ -34,6 +34,9 @@ pub struct InputRecorder {
 
 impl InputRecorder {
     pub fn start(options: InputOptions) -> Result<Self, InputError> {
+        // From the caller's thread: the main one, in the command line.
+        #[cfg(target_os = "macos")]
+        crate::mac::connect();
         let files = Files::create(&options, CLOCK)?;
         let (ring, consumer) = rtrb::RingBuffer::new(RING_CAPACITY);
         let dropped = Arc::new(AtomicU64::new(0));

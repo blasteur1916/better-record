@@ -125,9 +125,12 @@ mod windows {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
-fn enumeration_is_reported_as_unsupported() {
+fn without_an_x_server_enumeration_is_unsupported() {
+    if std::env::var_os("DISPLAY").is_some() {
+        return;
+    }
     let err = br_platform::list_displays().unwrap_err();
     assert_eq!(err.code(), br_core::ErrorCode::Unsupported);
     let err = br_platform::list_windows().unwrap_err();

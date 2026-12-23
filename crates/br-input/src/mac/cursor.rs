@@ -9,6 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use br_core::ScaleFactor;
 use br_project::tracks::CursorKind;
 use objc2::rc::Retained;
+use objc2::{ClassType, msg_send};
 use objc2_app_kit::NSCursor;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo};
@@ -19,6 +20,19 @@ use crate::cursors::{CursorImage, straight};
 pub(super) const UNKNOWN: usize = 1;
 /// The accessibility settings can make the pointer very large.
 const LARGEST: f64 = 1024.0;
+
+#[link(name = "AppKit", kind = "framework")]
+unsafe extern "C" {
+    safe fn NSApplicationLoad() -> bool;
+}
+
+/// Connects a program without windows to the desktop, which knows the
+/// pointers. Does nothing in an application.
+pub(crate) fn connect() {
+    if !NSApplicationLoad() {
+        tracing::warn!("no connection to the desktop: the shape of the pointer is not recorded");
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Cursors {
@@ -47,26 +61,38 @@ impl Cursors {
     }
 }
 
+/// The standard pointers that the system has: it gives none to a program that
+/// is not connected to the desktop.
+macro_rules! system_cursors {
+    ($($name:ident => $kind:ident),* $(,)?) => {
+        [$({
+            // SAFETY: a method of the class, without arguments, that gives a
+            // pointer or nothing.
+            let cursor: Option<Retained<NSCursor>> = unsafe { msg_send![NSCursor::class(), $name] };
+            (cursor, CursorKind::$kind)
+        }),*]
+    };
+}
+
 fn standard(scale: ScaleFactor) -> HashMap<usize, CursorKind> {
-    #[expect(deprecated, reason = "their replacements need macOS 15")]
-    let list: [(Retained<NSCursor>, CursorKind); 13] = [
-        (NSCursor::arrowCursor(), CursorKind::Arrow),
-        (NSCursor::IBeamCursor(), CursorKind::Text),
-        (NSCursor::pointingHandCursor(), CursorKind::Pointer),
-        (NSCursor::crosshairCursor(), CursorKind::Crosshair),
-        (NSCursor::openHandCursor(), CursorKind::Move),
-        (NSCursor::closedHandCursor(), CursorKind::Move),
-        (NSCursor::operationNotAllowedCursor(), CursorKind::NotAllowed),
-        (NSCursor::resizeLeftCursor(), CursorKind::ResizeEw),
-        (NSCursor::resizeRightCursor(), CursorKind::ResizeEw),
-        (NSCursor::resizeLeftRightCursor(), CursorKind::ResizeEw),
-        (NSCursor::resizeUpCursor(), CursorKind::ResizeNs),
-        (NSCursor::resizeDownCursor(), CursorKind::ResizeNs),
-        (NSCursor::resizeUpDownCursor(), CursorKind::ResizeNs),
-    ];
-    list.iter()
-        .filter_map(|(cursor, kind)| Some((identify(&draw(cursor, scale)?), *kind)))
-        .collect()
+    system_cursors![
+        arrowCursor => Arrow,
+        IBeamCursor => Text,
+        pointingHandCursor => Pointer,
+        crosshairCursor => Crosshair,
+        openHandCursor => Move,
+        closedHandCursor => Move,
+        operationNotAllowedCursor => NotAllowed,
+        resizeLeftCursor => ResizeEw,
+        resizeRightCursor => ResizeEw,
+        resizeLeftRightCursor => ResizeEw,
+        resizeUpCursor => ResizeNs,
+        resizeDownCursor => ResizeNs,
+        resizeUpDownCursor => ResizeNs,
+    ]
+    .into_iter()
+    .filter_map(|(cursor, kind)| Some((identify(&draw(cursor.as_deref()?, scale)?), kind)))
+    .collect()
 }
 
 /// Never 0, which means hidden, nor [`UNKNOWN`].

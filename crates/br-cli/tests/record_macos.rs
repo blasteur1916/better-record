@@ -76,5 +76,56 @@ fn a_display_is_recorded_with_its_pointer_and_sound() {
                 && (f64::from(e.y) - y * scale).abs() <= 1.0
         })
     };
+    assert!(events.iter().any(|e| e.kind == InputKind::CursorShape));
+    eprintln!(
+        "{}",
+        std::fs::read_to_string(segment.join("cursors/index.json")).unwrap()
+    );
     assert!(at(100.0, 120.0) && at(300.0, 220.0) && at(500.0, 320.0), "{events:?}");
+}
+
+#[test]
+fn a_window_is_recorded_until_it_closes() {
+    if std::env::var_os("BR_TEST_MACOS").is_none() {
+        eprintln!("skipped: set BR_TEST_MACOS=1 on a computer made for tests");
+        return;
+    }
+    assert!(
+        Command::new("open")
+            .args(["-a", "Calculator"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let start = Instant::now();
+    let window = loop {
+        let list = br_platform::list_windows().unwrap();
+        if let Some(w) = list.into_iter().find(|w| w.executable.as_deref() == Some("Calculator")) {
+            break w;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "the window did not open");
+        sleep(Duration::from_millis(200));
+    };
+    eprintln!("{window:#?}");
+    let tmp = tempfile::tempdir().unwrap();
+    let bundle = tmp.path().join("window.brec");
+    let child = Command::new(env!("CARGO_BIN_EXE_br"))
+        .args(["record", "--window", &format!("{:#x}", window.id.as_raw())])
+        .args(["--duration", "15", "--json", "--out"])
+        .arg(&bundle)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    sleep(Duration::from_secs(5));
+    assert!(Command::new("killall").arg("Calculator").status().unwrap().success());
+    let output = child.wait_with_output().unwrap();
+    eprintln!("{}", String::from_utf8_lossy(&output.stderr));
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["endReason"], "source_lost", "{report:#}");
+    let size = window.bounds.unwrap();
+    assert_eq!(report["info"]["capture"]["initialSize"]["width"], size.width);
+    let video = br_mux::read(&bundle.join("seg_000/screen.mp4")).unwrap();
+    assert!(video.sample_count() > 0);
 }
