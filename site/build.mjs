@@ -117,6 +117,7 @@ ${head}
 </nav></header>
 ${body}
 <footer><div class="wrap"><span>Better Record. ${t(x.footer.line)}</span><a href="${repository}">${t(x.footer.code)}</a><a href="${repository}/issues/new?template=bug.yml">${t(x.footer.issues)}</a><a href="${up}${x.path}guides/">${t(x.guides.title)}</a>${pages.map((p) => `<a href="${up}${x.path}${p.path}">${t(p[x.lang].title)}</a>`).join("")}<a href="${toOther}" lang="${other.lang}" hreflang="${other.lang}">${x.other.name}</a>${clarity ? `<button type="button" id="consent-again">${t(x.consent.again)}</button>` : ""}</div></footer>
+${script("scroll.js")}
 ${clarity ? consent(x, up) : ""}
 </body>
 </html>
@@ -291,7 +292,7 @@ function page(x) {
     head: `<link rel="preload" as="image" href="${at("media/hero.webp")}" fetchpriority="high">\n${json(app)}\n${json(faq)}\n${json(videoData(x, "hero", x.hero.title, x.hero.video))}`,
     body: `<main id="main">
 <div class="hero wrap">
-<h1>${t(x.hero.title)}</h1>
+<h1>${t(x.hero.title).split(" ").map((w, i) => `<span style="--i:${i}">${w}</span>`).join(" ")}</h1>
 <p class="lead">${t(x.hero.text)}</p>
 <div class="actions">${get}<a class="button${published ? " quiet" : ""}" href="#features">${t(x.hero.see)}</a></div>
 <p class="note">${t(x.hero.note)}</p>
@@ -301,7 +302,6 @@ function page(x) {
 <p class="note">${t(x.hero.caption)}</p>
 </div>
 </div>
-<section class="wrap"><div class="head show"><h2>${t(x.how.title)}</h2></div><ol class="how">${x.how.steps.map(([title, text]) => `<li class="show"><h3>${t(title)}</h3><p>${t(text)}</p></li>`).join("")}</ol></section>
 <section id="features" class="wrap row">${words(x.zoom)}<div class="film wide show">${video("lens", x.zoom.video, 1120, 630)}${hold(x)}</div></section>
 <section class="wrap row flip">${words(x.tall)}<div class="easel show"><div class="film">${video("tall", x.tall.video, 540, 960)}${hold(x)}</div></div></section>
 <section class="wrap row">${words(x.looks)}<div class="film wide show">${video("looks", x.looks.video, 1120, 630)}${hold(x)}</div></section>

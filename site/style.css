@@ -127,10 +127,6 @@ details p{color:var(--muted);padding:0 44px 26px 0}
 .end{text-align:center;padding-bottom:clamp(112px,15vw,190px)}
 .end svg.logo{margin:0 auto 34px}
 .end .lead{margin:20px 0 32px}
-.how{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:44px;margin-top:clamp(44px,6vw,72px);counter-reset:step}
-.how li{counter-increment:step;border-top:1px solid var(--line);padding-top:26px}
-.how li::before{content:counter(step);display:block;color:var(--soft);font-size:2.6rem;font-weight:750;letter-spacing:-.04em;line-height:1;margin-bottom:22px}
-.how p{color:var(--muted);margin-top:8px}
 .guides{display:grid;grid-template-columns:repeat(6,1fr);gap:18px;margin-top:clamp(44px,6vw,64px)}
 .guides li{grid-column:span 2}
 .guides li:nth-child(5n+4),.guides li:nth-child(5n+5){grid-column:span 3}
@@ -173,7 +169,7 @@ footer a:hover{color:var(--fg)}
   .row,.row.flip,.systems,.faq{grid-template-columns:1fr}
   .row.flip .words{order:0}
   .grid{grid-template-columns:1fr 1fr;gap:40px 28px}
-  .how,.guides,.guide .guides{grid-template-columns:1fr}
+  .guides,.guide .guides{grid-template-columns:1fr}
   .guides li,.guides li:nth-child(n){grid-column:auto}
 }
 @media(max-width:700px){
@@ -196,14 +192,41 @@ footer a:hover{color:var(--fg)}
   .switch button{padding:14px 8px}
 }
 @media(prefers-reduced-motion:no-preference){
+  @view-transition{navigation:auto}
+  :root{interpolate-size:allow-keywords}
   @keyframes rise{from{opacity:0;transform:translateY(26px)}}
-  .hero .lead,.hero .actions,.hero .note{animation:rise .9s var(--ease) both}
-  .hero .lead{animation-delay:.08s}.hero .actions{animation-delay:.16s}.hero .note{animation-delay:.22s}
+  @keyframes word{from{opacity:0;filter:blur(14px);transform:translateY(.45em) scale(.96)}}
+  @keyframes drop{from{opacity:0;transform:translateY(-90px)}}
+  .nav nav{animation:drop 1s var(--ease) both}
+  .hero h1 span{display:inline-block;animation:word 1s var(--ease) both;animation-delay:calc(var(--i)*70ms)}
+  .hero .lead,.hero .actions,.hero>.note{animation:rise 1s var(--ease) both}
+  .hero .lead{animation-delay:.42s}.hero .actions{animation-delay:.52s}.hero>.note{animation-delay:.6s}
+  details::details-content{height:0;overflow:clip;opacity:0;transition:height .5s var(--ease),opacity .4s,content-visibility .5s allow-discrete}
+  details[open]::details-content{height:auto;opacity:1}
+  .button svg{transition:transform .45s var(--ease)}
+  .button:hover svg{transform:translateY(3px)}
+  .guides a,.system{transition:background .3s,transform .5s var(--ease)}
+  .guides a:hover,.system:hover{transform:translateY(-6px)}
+  .guides svg,.system .top svg,.grid svg{transition:transform .6s var(--ease)}
+  .guides a:hover svg,.system:hover .top svg,.grid li:hover svg{transform:scale(1.16) rotate(-6deg)}
   @supports(animation-timeline:view()){
-    @keyframes near{from{transform:scale(.9)}}
-    @keyframes show{from{opacity:0;transform:translateY(56px)}}
-    .stage .film{animation:near linear both;animation-timeline:view();animation-range:entry 0% cover 42%}
-    .show{animation:show linear both;animation-timeline:view();animation-range:entry 0% entry 70%}
+    @keyframes near{from{transform:perspective(1400px) rotateX(20deg) scale(.86)}}
+    @keyframes show{from{opacity:0;transform:translateY(64px)}}
+    @keyframes right{from{opacity:0;transform:perspective(1400px) translateX(110px) rotateY(-16deg) scale(.92)}}
+    @keyframes left{from{opacity:0;transform:perspective(1400px) translateX(-110px) rotateY(16deg) scale(.92)}}
+    @keyframes line{from{opacity:0;transform:translateX(-28px)}}
+    @keyframes turn{from{transform:rotate(-200deg) scale(.3)}}
+    .stage .film{transform-origin:50% 0;animation:near linear both;animation-timeline:view();animation-range:entry 0% cover 40%}
+    .show{animation:show linear both;animation-timeline:view();animation-range:entry 0% entry 80%}
+    .row>.film.show{animation-name:right;animation-range:entry 0% cover 34%}
+    .row.flip>.easel.show{animation-name:left;animation-range:entry 0% cover 30%}
+    .shot.show{transform-origin:50% 0;animation-name:near;animation-range:entry 0% cover 38%}
+    .points li{animation:line linear both;animation-timeline:view();animation-range:entry 0% entry 260%}
+    .end svg.logo{animation:turn linear both;animation-timeline:view();animation-range:entry 0% cover 34%}
+  }
+  @supports(animation-timeline:view()) and (min-width:861px){
+    :is(.grid,.systems) li:nth-child(3n+2){animation-range:entry 12% entry 100%}
+    :is(.grid,.systems) li:nth-child(3n){animation-range:entry 24% entry 120%}
   }
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,::before{transition:none!important}}

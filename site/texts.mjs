@@ -22,14 +22,6 @@ const en = {
     caption: "Same recording, no manual editing. Exported by the app.",
   },
   updated: "Last updated on",
-  how: {
-    title: "Three steps, and it is ready",
-    steps: [
-      ["Record", "Choose a screen or a window, with your voice, the computer's sound or your webcam. A small bar lets you pause and stop."],
-      ["Adjust", "The editor opens with the zooms already in place. Keep them, move them, change the background."],
-      ["Share", "Export a video file, or send it to your own Google Drive or Dropbox and get a link."],
-    ],
-  },
   looks: {
     title: "One recording, your style",
     text: "Change the background, the cursor and the frame whenever you like: the video follows at once. Found your style? Save it, and every new recording starts with it.",
@@ -171,14 +163,6 @@ const fr = {
     caption: "Le même enregistrement, sans montage à la main. Exporté par l'app.",
   },
   updated: "Dernière mise à jour :",
-  how: {
-    title: "Trois étapes, et c'est prêt",
-    steps: [
-      ["Filme", "Choisis un écran ou une fenêtre, avec ta voix, le son de l'ordinateur ou ta webcam. Une petite barre sert à mettre en pause et à arrêter."],
-      ["Ajuste", "L'éditeur s'ouvre avec les zooms déjà en place. Garde-les, déplace-les, change le fond."],
-      ["Partage", "Exporte un fichier vidéo, ou envoie-le sur ton propre Google Drive ou Dropbox pour avoir un lien."],
-    ],
-  },
   looks: {
     title: "Un enregistrement, ton style",
     text: "Change le fond, le curseur et le cadre quand tu veux : la vidéo suit aussitôt. Tu as trouvé ton style ? Garde-le, et chaque nouvel enregistrement commence avec.",
