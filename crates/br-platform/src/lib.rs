@@ -31,7 +31,7 @@ pub use pointer::{PointerFeed, PointerNews, PointerShape};
 /// The X server, for other Linux backends of this workspace.
 #[cfg(target_os = "linux")]
 pub mod x11 {
-    pub use crate::linux::{Desktop, Grabber, Picture, Redirected, WindowPlace};
+    pub use crate::linux::{Desktop, Grabber, Picture, Redirected, WindowPlace, has_library};
 }
 
 #[cfg(any(target_os = "macos", test))]

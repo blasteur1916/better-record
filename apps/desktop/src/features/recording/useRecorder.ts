@@ -67,7 +67,7 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void, o
   const start = useCallback((source: SourceRef, sound: SoundSources, webcam: string | null) => {
     setStatus(countdown > 0 ? "counting" : "starting");
     setError(null);
-    call(commands.startRecording(source, sound, webcam, { countdown, frameRate, minimize, automaticZooms }))
+    call(commands.startRecording(source, sound, webcam, { countdown, frameRate, minimize, automaticZooms }, { pause: t("Pause"), resume: t("Resume"), stop: t("Stop recording") }))
       .then((started) => {
         setElapsedMs(0);
         // Nothing started: the countdown was cancelled.

@@ -12,6 +12,14 @@ use br_core::{DisplayId, PhysicalRect, ScaleFactor, WindowId};
 
 use crate::{DisplayInfo, PlatformError, Preview, WindowInfo};
 
+/// Whether one of these libraries can be loaded.
+pub fn has_library(names: &[&std::ffi::CStr]) -> bool {
+    names.iter().any(|name| {
+        // SAFETY: a valid name; the library stays loaded, for whoever needs it.
+        !unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_LAZY) }.is_null()
+    })
+}
+
 /// Any error of the X11 library, with what was being done.
 fn failed<E: std::fmt::Display>(operation: &'static str) -> impl FnOnce(E) -> PlatformError {
     move |e| PlatformError::System {

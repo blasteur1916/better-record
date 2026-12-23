@@ -20,7 +20,7 @@ use tauri_specta::Event;
 
 use crate::dto::{
     ExportFrameRate, MicrophoneRef, RecordingFinished, RecordingOptions, RecordingProgress, RecordingStarted,
-    SoundSources, SourceRef,
+    SoundSources,
 };
 use crate::error::AppError;
 
@@ -59,7 +59,6 @@ impl Recorder {
     pub fn start(
         &self,
         app: &AppHandle,
-        source: &SourceRef,
         target: CaptureTarget,
         sound: &SoundSources,
         webcam: Option<String>,
@@ -117,11 +116,14 @@ impl Recorder {
             })
             .map_err(|e| AppError::internal(e.to_string()))?;
         *lock(&self.monitor) = Some((stop, thread));
-        // Not while `active` is locked: the main thread may be waiting for it.
-        crate::pill::show(app, source);
         Ok(RecordingStarted {
             bundle: bundle.display().to_string(),
         })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn is_paused(&self) -> bool {
+        lock(&self.active).as_ref().is_some_and(|a| a.session.is_paused())
     }
 
     /// Pauses the recording, or goes on.

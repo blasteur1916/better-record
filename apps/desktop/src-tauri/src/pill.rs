@@ -5,7 +5,7 @@
 use br_core::PhysicalRect;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::dto::SourceRef;
+use crate::dto::{ControlLabels, SourceRef};
 use crate::error::AppError;
 
 /// Label of the window; the page draws the pill when it is asked for
@@ -20,12 +20,14 @@ const MARGIN: f64 = 64.0;
 /// without it: the main window has the same controls.
 ///
 /// Linux cannot leave a window out of the picture of a display: there, it goes
-/// to another display, or is not shown.
-pub fn show(app: &AppHandle, source: &SourceRef) {
+/// to another display, or in the panel of the desktop.
+pub fn show(app: &AppHandle, source: &SourceRef, labels: &ControlLabels) {
+    #[cfg(not(target_os = "linux"))]
+    let _ = labels;
     #[cfg(target_os = "linux")]
     let source = &match away_from(source) {
         Ok(Some(elsewhere)) => elsewhere,
-        Ok(None) => return,
+        Ok(None) => return crate::tray::show(app, labels),
         Err(e) => {
             tracing::warn!("the controls are not shown: {e:?}");
             return;
@@ -54,6 +56,8 @@ fn away_from(source: &SourceRef) -> Result<Option<SourceRef>, AppError> {
 }
 
 pub fn hide(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    crate::tray::hide(app);
     if let Some(window) = app.get_webview_window(LABEL)
         && let Err(e) = window.destroy()
     {

@@ -97,6 +97,11 @@ impl Viewport {
     pub fn attach(app: &AppHandle, window: &WebviewWindow) -> Result<Self, AppError> {
         let (child, surface) = Child::new(window)?;
         let renderer = Renderer::spawn(surface, app.clone())?;
+        #[cfg(target_os = "linux")]
+        child.when_uncovered({
+            let shared = Arc::clone(renderer.shared());
+            move || shared.redraw()
+        });
         Ok(Self {
             shared: Arc::clone(renderer.shared()),
             host: Arc::new(Mutex::new(Host {

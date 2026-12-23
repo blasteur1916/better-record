@@ -206,6 +206,12 @@ impl Shared {
         })
     }
 
+    /// Draws the same picture again: something had covered it.
+    #[cfg(target_os = "linux")]
+    pub(super) fn redraw(&self) {
+        self.update(|s| s.generation += 1);
+    }
+
     /// Blocks until `generation` has been presented, the deadline passes or
     /// the renderer shuts down. `idle` runs between short waits so that the
     /// caller can service cross-thread sent messages.

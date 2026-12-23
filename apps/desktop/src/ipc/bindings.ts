@@ -24,7 +24,7 @@ export const commands = {
 	 * after a countdown if asked. `None` when that, or the dialog of the desktop,
 	 * was cancelled.
 	 */
-	startRecording: (source: SourceRef, sound: SoundSources, webcam: string | null, options: RecordingOptions, _options?: InvokeOptions) => typedError<RecordingStarted | null, AppError>(__TAURI_INVOKE("start_recording", { source, sound, webcam, options }, _options)),
+	startRecording: (source: SourceRef, sound: SoundSources, webcam: string | null, options: RecordingOptions, labels: ControlLabels, _options?: InvokeOptions) => typedError<RecordingStarted | null, AppError>(__TAURI_INVOKE("start_recording", { source, sound, webcam, options, labels }, _options)),
 	cancelCountdown: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_countdown", undefined, options),
 	/** Stops the recording. `RecordingFinished` is also emitted. */
 	stopRecording: (options?: InvokeOptions) => typedError<RecordingFinished_Serialize, AppError>(__TAURI_INVOKE("stop_recording", undefined, options)),
@@ -339,6 +339,13 @@ export type ClipBlock = {
 	endMs: number,
 	/**  Percent, 25 to 1600. */
 	speed: number,
+};
+
+/**  What the controls of a recording say in the panel of a Linux desktop. */
+export type ControlLabels = {
+	pause: string,
+	resume: string,
+	stop: string,
 };
 
 /**  `CursorPack` of `project.json`. */

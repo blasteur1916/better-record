@@ -104,6 +104,15 @@ pub struct WebcamSource {
     pub name: String,
 }
 
+/// What the controls of a recording say in the panel of a Linux desktop.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ControlLabels {
+    pub pause: String,
+    pub resume: String,
+    pub stop: String,
+}
+
 /// How a recording is made.
 #[derive(Debug, Clone, Copy, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

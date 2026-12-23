@@ -29,6 +29,8 @@ pub mod sharing;
 pub mod shortcut;
 pub mod sources;
 pub mod thumbnail;
+#[cfg(target_os = "linux")]
+mod tray;
 pub mod updates;
 pub mod viewport;
 pub mod webview;

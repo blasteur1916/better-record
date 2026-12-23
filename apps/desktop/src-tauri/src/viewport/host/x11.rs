@@ -10,8 +10,10 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tauri::WebviewWindow;
 use x11rb::COPY_DEPTH_FROM_PARENT;
 use x11rb::connection::Connection;
+use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    ColormapAlloc, ConfigureWindowAux, ConnectionExt, CreateWindowAux, StackMode, Window, WindowClass,
+    ChangeWindowAttributesAux, ColormapAlloc, ConfigureWindowAux, ConnectionExt, CreateWindowAux, EventMask, StackMode,
+    Window, WindowClass,
 };
 use x11rb::xcb_ffi::XCBConnection;
 
@@ -44,6 +46,12 @@ fn id_of(window: &WebviewWindow) -> Result<Window, AppError> {
 }
 
 impl Child {
+    pub(super) fn when_uncovered(&self, uncovered: impl Fn() + Send + 'static) {
+        if let Err(e) = watch(self.window, uncovered) {
+            tracing::warn!("the preview may stay hidden after another window: {e}");
+        }
+    }
+
     pub(super) fn new(app: &WebviewWindow) -> Result<(Self, SurfaceHandle), AppError> {
         let parent = id_of(app)?;
         let (connection, screen) = XCBConnection::connect(None).map_err(failed("the X server"))?;
@@ -115,6 +123,34 @@ impl Child {
         }
         self.connection.flush().map_err(failed(operation))
     }
+}
+
+/// Calls `uncovered` each time that a part of `window` has to be drawn again.
+/// Only happens on desktops without a compositor.
+fn watch(window: Window, uncovered: impl Fn() + Send + 'static) -> Result<(), AppError> {
+    let operation = "watching the preview";
+    // Apart: the other connection belongs to the renderer.
+    let (connection, _) = x11rb::connect(None).map_err(failed(operation))?;
+    let events = ChangeWindowAttributesAux::new().event_mask(EventMask::EXPOSURE | EventMask::STRUCTURE_NOTIFY);
+    connection
+        .change_window_attributes(window, &events)
+        .map_err(failed(operation))?
+        .check()
+        .map_err(failed(operation))?;
+    std::thread::Builder::new()
+        .name("preview-exposed".into())
+        .spawn(move || {
+            loop {
+                match connection.wait_for_event() {
+                    // The last of a group.
+                    Ok(Event::Expose(e)) if e.count == 0 => uncovered(),
+                    Ok(Event::DestroyNotify(_)) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+        })
+        .map_err(failed(operation))?;
+    Ok(())
 }
 
 impl Drop for Child {

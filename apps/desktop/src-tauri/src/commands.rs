@@ -15,8 +15,8 @@ use crate::appearance::Saver;
 use crate::captions::{CaptionJob, Captioner};
 use crate::countdown::Countdown;
 use crate::dto::{
-    Appearance, BlurBlock, CaptionSettings, ClipBlock, ExportFrameRate, ExportOptions, ExportResolution, Filmstrip,
-    Library, MicrophoneSource, NewVersion, PlayerState, ProjectInfo, RecordingFinished, RecordingOptions,
+    Appearance, BlurBlock, CaptionSettings, ClipBlock, ControlLabels, ExportFrameRate, ExportOptions, ExportResolution,
+    Filmstrip, Library, MicrophoneSource, NewVersion, PlayerState, ProjectInfo, RecordingFinished, RecordingOptions,
     RecordingStarted, SceneAssets, ShareService, SharingAccount, SoundSettings, SoundSources, SourceRef, Sources,
     ViewportLayout, VoiceModel, WebcamBlock, WebcamSettings, WebcamSource, ZoomBlock,
 };
@@ -80,6 +80,7 @@ pub async fn start_recording(
     sound: SoundSources,
     webcam: Option<String>,
     options: RecordingOptions,
+    labels: ControlLabels,
 ) -> Result<Option<RecordingStarted>, AppError> {
     blocking(move || {
         // Its GPU device and its decoder would work beside the recording.
@@ -93,9 +94,11 @@ pub async fn start_recording(
         let started = if options.countdown > 0 && !app.state::<Countdown>().run(&app, &source, options.countdown)? {
             Ok(None)
         } else {
-            app.state::<Recorder>()
-                .start(&app, &source, target, &sound, webcam, options)
-                .map(Some)
+            let started = app.state::<Recorder>().start(&app, target, &sound, webcam, options);
+            if started.is_ok() {
+                crate::pill::show(&app, &source, &labels);
+            }
+            started.map(Some)
         };
         if options.minimize && !matches!(started, Ok(Some(_))) {
             crate::show_main_window(&app);
@@ -455,7 +458,9 @@ pub async fn start_export(app: AppHandle, title: String, options: ExportOptions)
             .set_title(title)
             .set_file_name(format!("{}.mp4", crate::library::title_of(&source.root)))
             .add_filter("MP4", &["mp4"]);
-        if let Ok(dir) = app.path().video_dir() {
+        // Some Linux systems do not say where the videos are.
+        let videos = app.path().video_dir().or_else(|_| crate::library::recordings_dir(&app));
+        if let Ok(dir) = videos {
             dialog = dialog.set_directory(dir);
         }
         let Some(chosen) = dialog.blocking_save_file() else {
