@@ -793,6 +793,8 @@ impl Film {
 struct FakeWebcam {
     film: Film,
     left: u32,
+    /// When each picture was taken.
+    taken: std::sync::Arc<std::sync::Mutex<Vec<MonoTime>>>,
 }
 
 impl br_codec::webcam::PictureSource for FakeWebcam {
@@ -811,7 +813,9 @@ impl br_codec::webcam::PictureSource for FakeWebcam {
             .checked_sub(1)
             .ok_or(br_codec::CodecError::Unsupported("unplugged"))?;
         std::thread::sleep(Duration::from_millis(20));
-        Ok(Some((self.film.show(&pixels(7)), br_platform::SystemClock.now())))
+        let now = br_platform::SystemClock.now();
+        self.taken.lock().unwrap().push(now);
+        Ok(Some((self.film.show(&pixels(7)), now)))
     }
 }
 
@@ -825,33 +829,50 @@ fn a_webcam_is_recorded_from_the_origin_until_it_is_unplugged() {
     let tmp = tempfile::tempdir().unwrap();
     let record = |name: &str, left| {
         let path = tmp.path().join(name);
+        let taken = std::sync::Arc::default();
+        let log = std::sync::Arc::clone(&taken);
         let open = move |device: br_codec::webcam::Device| {
             Ok(FakeWebcam {
                 film: Film::new(device),
                 left,
+                taken: log,
             })
         };
         let (webcam, track) = WebcamRecorder::prepare_source(open, path.clone()).unwrap();
         assert_eq!((track.size, track.fps), (SIZE, 30));
         // Pictures taken before the origin are not kept.
         std::thread::sleep(Duration::from_millis(200));
-        webcam.begin(br_platform::SystemClock.now());
+        let origin = br_platform::SystemClock.now();
+        webcam.begin(origin);
         std::thread::sleep(Duration::from_millis(1000));
-        (webcam, path)
+        (webcam, path, origin, taken)
     };
-    let (webcam, path) = record("whole.mp4", u32::MAX);
+    let (webcam, path, origin, taken) = record("whole.mp4", u32::MAX);
     assert!(!webcam.is_lost());
     webcam.stop().unwrap();
     let mut playback = VideoPlayback::open(&path, adapter()).unwrap();
     let times = playback.frame_times();
     assert!((6..=60).contains(&times.len()), "{} pictures", times.len());
-    // Few, without a graphics card to encode them.
-    assert!(times[0].as_nanos() < 300_000_000, "{:?}", times[0]);
+    // It starts with the first picture taken from the origin on, or with the
+    // next one if that one was being taken when the recording began.
+    let since: Vec<_> = taken
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|t| **t >= origin)
+        .map(|t| t.media_time_since(origin))
+        .collect();
+    let first = times[0].as_nanos();
+    assert!(
+        since[..2].iter().any(|t| (t.as_nanos() - first).abs() < 1_000_000),
+        "{first} is none of {:?}",
+        &since[..2]
+    );
     assert_eq!(shown(&mut playback, times[times.len() / 2]), 7);
     drop(playback);
 
     // Unplugged: what was filmed can be played.
-    let (webcam, path) = record("lost.mp4", 40);
+    let (webcam, path, ..) = record("lost.mp4", 40);
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while !webcam.is_lost() && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));

@@ -115,6 +115,13 @@ jobs:
           pgrep -x better-record
           ps -o rss=,time=,comm= -p "$(pgrep -x better-record)"
           cat "$HOME/Library/Logs/Better Record/"*.log || find "$HOME/Library" -name "better-record.log" -exec cat {} +
+      - name: Subtitles of a voice
+        if: ${{ !cancelled() }}
+        run: |
+          say -o "$RUNNER_TEMP/voice.wav" --data-format=LEI16@16000 "The recorder follows the mouse and the keyboard."
+          curl -sfL -o "$RUNNER_TEMP/model.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin
+          BR_TEST_SPEECH_MODEL="$RUNNER_TEMP/model.bin" BR_TEST_SPEECH_WAV="$RUNNER_TEMP/voice.wav" BR_TEST_SPEECH_TEXT="mouse keyboard" \
+            cargo test -p br-speech --release --locked -- --ignored --nocapture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
