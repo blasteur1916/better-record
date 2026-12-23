@@ -45,5 +45,11 @@ jobs:
       - name: What encoding costs
         if: ${{ !cancelled() }}
         run: cargo test --release -p br-codec --test videotoolbox --locked -- --ignored --nocapture
+      # Read "maximum resident set size", and the user and sys times.
+      - name: What recording costs
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release -p br-cli --locked
+          /usr/bin/time -l target/release/br record --duration 10 --system-audio --out "$RUNNER_TEMP/cost.brec"
       - name: Doc tests
         run: cargo test --workspace --exclude br-desktop --doc --locked

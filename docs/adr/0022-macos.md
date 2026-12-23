@@ -37,3 +37,10 @@ same bundle as on Windows and Linux. macOS 13 or later.
 - Playback, preview and export, so the desktop app.
 - Signing and notarization, needed to distribute an app. They require a paid
   Apple developer account.
+
+## Not verified
+
+Everything ran on GitHub's virtual Macs (Apple Silicon, one display of 1024 x
+768 at one pixel per point). No recording was made on a physical Mac: Retina
+displays, several displays, a real microphone and the permission dialogs are
+still to be tried.
