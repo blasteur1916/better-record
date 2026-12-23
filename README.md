@@ -88,7 +88,7 @@ system.
 | Webcam, in its own file | Yes | _Tried with a virtual one_ | _Not tried yet_ |
 | Encoding by the graphics card | Yes | **No**, by the processor | _Not on a virtual Mac_ |
 | 3-2-1 countdown | Yes | Yes | Yes |
-| Pause and stop bar | Yes | Yes, in the desktop's panel with a single screen | _Shown, its buttons not tried yet_ |
+| Pause and stop bar | Yes | Yes, in the desktop's panel with a single screen | Yes, Tried on a virtual Mac |
 | Start and stop with a shortcut, from any app | Yes | _On X11; tried with a stand-in on Wayland_ | Yes |
 | Recording kept after a crash | Yes | Yes | Yes |
 

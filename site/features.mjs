@@ -28,7 +28,7 @@ export const groups = [
       ["Webcam, in its own file", "Webcam, dans son propre fichier", yes, trying("Tried with a virtual one", "Essayée avec une caméra virtuelle"), untried],
       ["Encoding by the graphics card", "Encodage par la carte graphique", yes, no("By the processor", "Par le processeur"), trying("Not on a virtual Mac", "Pas sur un Mac virtuel")],
       ["3-2-1 countdown", "Décompte 3-2-1", yes, yes, yes],
-      ["Pause and stop bar", "Barre avec pause et stop", yes, but("In the desktop's panel with a single screen", "Dans la barre du bureau avec un seul écran"), trying("Shown, its buttons not tried yet", "Affichée, boutons pas encore essayés")],
+      ["Pause and stop bar", "Barre avec pause et stop", yes, but("In the desktop's panel with a single screen", "Dans la barre du bureau avec un seul écran"), but("Tried on a virtual Mac", "Essayée sur un Mac virtuel")],
       ["Start and stop with a shortcut, from any app", "Raccourci pour lancer et arrêter, depuis toute app", yes, trying("On X11; tried with a stand-in on Wayland", "Sur X11 ; essayé avec un faux bureau sous Wayland"), yes],
       ["Recording kept after a crash", "Enregistrement gardé après un plantage", yes, yes, yes],
     ],
