@@ -21,6 +21,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::start_recording,
             commands::cancel_countdown,
             commands::stop_recording,
+            commands::set_recording_paused,
             commands::is_recording,
             commands::list_projects,
             commands::project_thumbnail,

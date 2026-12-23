@@ -274,6 +274,9 @@ const de: Dictionary = {
   "Very smooth animations": "Besonders flüssige Animationen",
   "Uses about 70 MB more memory. Applies when the app restarts.": "Braucht etwa 70 MB mehr Speicher. Gilt nach einem Neustart der App.",
   "{n} seconds": "{n} Sekunden",
+  "Paused": "Pausiert",
+  "Pause": "Pause",
+  "Resume": "Fortsetzen",
 };
 
 export default de;

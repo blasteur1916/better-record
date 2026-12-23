@@ -27,8 +27,10 @@ pub fn arguments(gpu: bool) -> String {
     }
 }
 
-/// Asks the browser to give back what it can while nobody uses the window.
+/// Asks the browser to give back what it can while nobody uses the window
+/// (`low`), and to draw nothing while it is not on the screen.
 pub fn set_low_memory(window: &WebviewWindow, low: bool) {
+    let hidden = low && window.is_minimized().unwrap_or(false);
     let asked = window.with_webview(move |webview| {
         let level = if low {
             COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
@@ -36,6 +38,10 @@ pub fn set_low_memory(window: &WebviewWindow, low: bool) {
             COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
         };
         // SAFETY: called on the thread of the web view, with its live controller.
+        if let Err(e) = unsafe { webview.controller().SetIsVisible(!hidden) } {
+            tracing::debug!("visibility of the web view: {e}");
+        }
+        // SAFETY: as above.
         let view = unsafe { webview.controller().CoreWebView2() };
         let set = view.and_then(|v| v.cast::<ICoreWebView2_19>()).and_then(|v| {
             // SAFETY: as above.

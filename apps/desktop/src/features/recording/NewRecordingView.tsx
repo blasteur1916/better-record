@@ -236,13 +236,26 @@ function Recording({ recorder }: { recorder: RecorderState }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-6 pb-12" aria-live="polite">
       <div className="flex items-center gap-2 text-base font-medium text-fg-muted">
-        <span className={cn("size-3 rounded-full bg-record", !stopping && "animate-pulse")} aria-hidden="true" />
-        {stopping ? t("Finishing the recording") : recorder.sourceLost ? t("The source was closed") : t("Recording")}
+        <span className={cn("size-3 rounded-full bg-record", recorder.paused ? "bg-fg-faint" : !stopping && "animate-pulse")} aria-hidden="true" />
+        {stopping ? t("Finishing the recording") : recorder.paused ? t("Paused") : recorder.sourceLost ? t("The source was closed") : t("Recording")}
       </div>
       <div className="text-clock font-semibold text-fg tabular">{formatClock(recorder.elapsedMs)}</div>
-      <Button variant="record" size="lg" icon="stop" className="min-w-40" busy={stopping} onClick={recorder.stop}>
-        {t("Stop recording")}
-      </Button>
+      <div className="flex gap-3">
+        <Button
+          size="lg"
+          icon={recorder.paused ? "play" : "pause"}
+          className="min-w-40"
+          disabled={stopping}
+          onClick={() => {
+            recorder.setPaused(!recorder.paused);
+          }}
+        >
+          {recorder.paused ? t("Resume") : t("Pause")}
+        </Button>
+        <Button variant="record" size="lg" icon="stop" className="min-w-40" busy={stopping} onClick={recorder.stop}>
+          {t("Stop recording")}
+        </Button>
+      </div>
       <p className="max-w-80 text-center text-xs text-fg-subtle">
         {recorder.microphoneLost && !stopping && (
           <span className="mb-2 block font-semibold text-danger">{t("The microphone is disconnected. Plug it back in to record your voice.")}</span>

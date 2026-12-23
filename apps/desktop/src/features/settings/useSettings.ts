@@ -21,7 +21,7 @@ const defaults: Values = {
   animations: true,
   countdown: "3",
   recordingRate: "fps60",
-  minimize: false,
+  minimize: true,
   automaticZooms: true,
   openEditor: true,
   exportResolution: "hd",

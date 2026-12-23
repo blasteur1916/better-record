@@ -20,6 +20,7 @@ pub mod ipc;
 pub mod library;
 pub mod log;
 pub mod picture;
+pub mod pill;
 pub mod preferences;
 pub mod project;
 pub mod recording;

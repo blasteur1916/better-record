@@ -113,9 +113,21 @@ impl Recorder {
             })
             .map_err(|e| AppError::internal(e.to_string()))?;
         *lock(&self.monitor) = Some((stop, thread));
+        // Not while `active` is locked: the main thread may be waiting for it.
+        crate::pill::show(app, source);
         Ok(RecordingStarted {
             bundle: bundle.display().to_string(),
         })
+    }
+
+    /// Pauses the recording, or goes on.
+    pub fn set_paused(&self, paused: bool) -> Result<(), AppError> {
+        lock(&self.active)
+            .as_mut()
+            .ok_or_else(|| AppError::new(ErrorCode::Internal, "no recording is running"))?
+            .session
+            .set_paused(paused)?;
+        Ok(())
     }
 
     /// Stops the recording (bounded: see `RecordingSession::stop`) and
@@ -147,6 +159,7 @@ fn monitor(active: &Mutex<Option<Active>>, stop: &AtomicBool, app: &AppHandle) {
             let p = a.session.progress();
             let event = RecordingProgress {
                 elapsed_ms: crate::dto::ms(a.session.elapsed()),
+                paused: a.session.is_paused(),
                 frames: u32::try_from(p.frames).unwrap_or(u32::MAX),
                 source_lost: p.source_lost,
                 microphone_lost: p.microphone_lost,
@@ -165,7 +178,8 @@ fn monitor(active: &Mutex<Option<Active>>, stop: &AtomicBool, app: &AppHandle) {
             && !stop.load(Ordering::Acquire)
         {
             tracing::warn!("the recording ended on its own (source lost, pipeline error or full disk)");
-            if let Some(a) = lock(active).take() {
+            let ended = lock(active).take();
+            if let Some(a) = ended {
                 finish(a, app, reason);
             }
             return;
@@ -186,6 +200,7 @@ fn low_on_space(bundle: &Path, needed: u64) -> bool {
 fn finish(active: Active, app: &AppHandle, reason: Option<AppError>) -> RecordingFinished {
     let bundle = active.bundle.display().to_string();
     let minimized = active.options.minimize;
+    crate::pill::hide(app);
     let event = match active.session.stop() {
         Ok(summary) => {
             // The recording itself is complete: without zooms it still opens.

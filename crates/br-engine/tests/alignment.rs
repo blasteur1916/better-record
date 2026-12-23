@@ -468,3 +468,86 @@ fn the_recorded_pointer_lands_on_what_it_pointed_at() {
         "dragged pointer off by {drag_error:.2} physical px: {drag_errors:?}"
     );
 }
+
+/// Processor time used by this process.
+fn cpu_time() -> Duration {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let mut t = [FILETIME::default(); 4];
+    let [created, exited, kernel, user] = &mut t;
+    // SAFETY: a pseudo-handle and valid out-pointers.
+    unsafe { GetProcessTimes(GetCurrentProcess(), created, exited, kernel, user) }.unwrap();
+    let ticks = |f: &FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
+    Duration::from_nanos((ticks(&t[2]) + ticks(&t[3])) * 100)
+}
+
+/// Nothing of a pause is in the video, and the clips leave it out, also for a
+/// recovery.
+#[test]
+fn a_pause_is_not_recorded() {
+    if !WgcCapture::is_supported() {
+        eprintln!("skipped: Windows Graphics Capture is not supported here");
+        return;
+    }
+    let _ = br_platform::ensure_dpi_awareness();
+    let window = RemoteWindow::open();
+    thread::sleep(Duration::from_millis(300));
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("pause test.brec");
+    let mut session = RecordingSession::start(&RecordingConfig {
+        bundle: path.clone(),
+        target: CaptureTarget::Window(WindowId::from_raw(window.hwnd.0 as u64)),
+        fps: 60,
+        encoder: EncoderPreference::HardwareFirst,
+        sound: SoundConfig::default(),
+        webcam: None,
+        app_version: "test".into(),
+    })
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while session.progress().frames == 0 {
+        assert!(Instant::now() < deadline, "no frame captured");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let (used, from) = (cpu_time(), Instant::now());
+    thread::sleep(Duration::from_millis(1500));
+    eprintln!(
+        "recording: {:.1} % of one core",
+        (cpu_time() - used).as_secs_f64() / from.elapsed().as_secs_f64() * 100.0
+    );
+
+    session.set_paused(true).unwrap();
+    session.set_paused(true).unwrap(); // Nothing changes.
+    assert!(session.is_paused());
+    let at_pause = session.elapsed();
+    // What a crash would find: only what was recorded before.
+    let (_, project) = Bundle::open(&path).unwrap();
+    assert_eq!(project.edit.clips.len(), 1);
+    thread::sleep(Duration::from_millis(1200));
+    assert_eq!(session.elapsed(), at_pause, "the time stands still");
+    session.set_paused(false).unwrap();
+    let (_, project) = Bundle::open(&path).unwrap();
+    assert_eq!(project.edit.clips.len(), 2);
+    thread::sleep(Duration::from_millis(600));
+    // Ended during a pause.
+    session.set_paused(true).unwrap();
+    thread::sleep(Duration::from_millis(500));
+    session.stop().unwrap();
+    drop(window);
+
+    let (bundle, project) = Bundle::open(&path).unwrap();
+    let clips = &project.edit.clips;
+    assert_eq!(clips.len(), 2, "{clips:?}");
+    let pause = clips[1].src_in.as_secs_f64() - clips[0].src_out.as_secs_f64();
+    assert!((1.2..1.6).contains(&pause), "{pause}");
+    let video = bundle.resolve(&project.segments[0].screen.path);
+    let playback = VideoPlayback::open(&video, AdapterRequest::Any).unwrap();
+    let times: Vec<f64> = playback.frame_times().iter().map(|t| t.as_secs_f64()).collect();
+    // A frame on its way when the pause starts may still arrive.
+    let inside = |from: f64, to: f64| times.iter().filter(|t| **t > from + 0.1 && **t < to - 0.001).count();
+    assert_eq!(inside(clips[0].src_out.as_secs_f64(), clips[1].src_in.as_secs_f64()), 0);
+    assert_eq!(inside(clips[1].src_out.as_secs_f64(), f64::MAX), 0);
+    // It goes on with what is on the screen then.
+    let resumed = clips[1].src_in.as_secs_f64();
+    assert!(times.iter().any(|t| (*t - resumed).abs() < 0.02), "{resumed} {times:?}");
+}

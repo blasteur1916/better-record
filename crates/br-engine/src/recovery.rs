@@ -180,6 +180,18 @@ pub(crate) fn repair_segments(bundle: &Bundle, project: &mut Project) -> Result<
     let removed: Vec<SegmentId> = report.iter().filter(|r| r.removed).map(|r| r.id).collect();
     project.segments.retain(|s| !removed.contains(&s.id));
     project.edit.clips.retain(|c| !removed.contains(&c.segment));
+    // A recording that was paused ends its last clip where its files do.
+    for clip in &mut project.edit.clips {
+        if let Some(end) = project
+            .segments
+            .iter()
+            .find(|s| s.id == clip.segment)
+            .and_then(|s| s.duration)
+        {
+            clip.src_out = clip.src_out.min(end);
+        }
+    }
+    project.edit.clips.retain(|c| c.src_in < c.src_out);
     project.edit.zooms.retain(|z| !removed.contains(&z.segment));
     project.edit.blurs.retain(|b| !removed.contains(&b.segment));
     project.edit.webcam.layouts.retain(|l| !removed.contains(&l.segment));

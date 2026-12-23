@@ -24,11 +24,12 @@ use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CURSOR_SHOWING, CURSORINFO, CallNextHookEx, DispatchMessageW, GetCursorInfo, GetMessageW, HC_ACTION, HHOOK,
-    KBDLLHOOKSTRUCT, KillTimer, MSG, MSLLHOOKSTRUCT, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
-    WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDOWN,
-    WM_XBUTTONUP,
+    CURSOR_SHOWING, CURSORINFO, CallNextHookEx, DispatchMessageW, GA_ROOT, GetAncestor, GetCursorInfo, GetMessageW,
+    GetWindowDisplayAffinity, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer, MSG, MSLLHOOKSTRUCT, SetTimer,
+    SetWindowsHookExW, UnhookWindowsHookEx, WDA_EXCLUDEFROMCAPTURE, WH_KEYBOARD_LL, WH_MOUSE_LL,
+    WINDOW_DISPLAY_AFFINITY, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+    WM_XBUTTONDOWN, WM_XBUTTONUP, WindowFromPoint,
 };
 
 use crate::GeometrySource;
@@ -126,6 +127,19 @@ fn with_state(f: impl FnOnce(&mut HookState)) {
     });
 }
 
+/// Whether what is at `point` can be recorded. The app's own controls over a
+/// recording are left out of the picture, and so are the clicks on them.
+fn in_the_picture(point: POINT) -> bool {
+    // SAFETY: plain call; no window is a null handle.
+    let window = unsafe { WindowFromPoint(point) };
+    // SAFETY: any handle is allowed.
+    let root = unsafe { GetAncestor(window, GA_ROOT) };
+    let mut affinity = 0;
+    // SAFETY: valid out-pointer; fails for an invalid handle.
+    let known = unsafe { GetWindowDisplayAffinity(root, &mut affinity) }.is_ok();
+    !known || WINDOW_DISPLAY_AFFINITY(affinity) != WDA_EXCLUDEFROMCAPTURE
+}
+
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION.cast_signed() {
         let now = qpc::ticks();
@@ -179,6 +193,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             }),
             _ => None,
         };
+        let kind = kind.filter(|k| !matches!(k, RawKind::Button { .. }) || in_the_picture(info.pt));
         if let Some(kind) = kind {
             with_state(|s| {
                 s.position = (info.pt.x, info.pt.y);

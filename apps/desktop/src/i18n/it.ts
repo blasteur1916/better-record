@@ -274,6 +274,9 @@ const it: Dictionary = {
   "Very smooth animations": "Animazioni molto fluide",
   "Uses about 70 MB more memory. Applies when the app restarts.": "Usa circa 70 MB di memoria in più. Si applica al riavvio dell'app.",
   "{n} seconds": "{n} secondi",
+  "Paused": "In pausa",
+  "Pause": "Pausa",
+  "Resume": "Riprendi",
 };
 
 export default it;

@@ -21,6 +21,8 @@ export const commands = {
 	cancelCountdown: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_countdown", undefined, options),
 	/** Stops the recording. `RecordingFinished` is also emitted. */
 	stopRecording: (options?: InvokeOptions) => typedError<RecordingFinished_Serialize, AppError>(__TAURI_INVOKE("stop_recording", undefined, options)),
+	/** Pauses the recording, or goes on. */
+	setRecordingPaused: (paused: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_recording_paused", { paused }, options)),
 	isRecording: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("is_recording", undefined, options),
 	/** The recordings in the recordings folder, newest first. */
 	listProjects: (options?: InvokeOptions) => typedError<Library, AppError>(__TAURI_INVOKE("list_projects", undefined, options)),
@@ -470,6 +472,7 @@ export type RecordingProgress = {
 	microphoneLost: boolean,
 	/**  The webcam stopped: the rest is recorded without it. */
 	webcamLost: boolean,
+	paused: boolean,
 };
 
 export type RecordingStarted = {

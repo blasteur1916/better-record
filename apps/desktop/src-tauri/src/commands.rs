@@ -56,6 +56,8 @@ pub async fn start_recording(
     options: RecordingOptions,
 ) -> Result<Option<RecordingStarted>, AppError> {
     blocking(move || {
+        // Its GPU device and its decoder would work beside the recording.
+        app.state::<Viewport>().shared().close();
         if options.minimize {
             minimize(&app);
         }
@@ -79,7 +81,10 @@ fn minimize(app: &AppHandle) {
     const GONE_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
     if let Some(window) = app.get_webview_window("main") {
         match window.minimize() {
-            Ok(()) => std::thread::sleep(GONE_AFTER),
+            Ok(()) => {
+                std::thread::sleep(GONE_AFTER);
+                crate::webview::set_low_memory(&window, true);
+            }
             Err(e) => tracing::warn!("minimizing the window: {e}"),
         }
     }
@@ -94,6 +99,12 @@ pub fn cancel_countdown(app: AppHandle) {
 #[tauri::command]
 pub async fn stop_recording(app: AppHandle) -> Result<RecordingFinished, AppError> {
     blocking(move || app.state::<Recorder>().stop(&app)).await
+}
+
+/// Pauses the recording, or goes on.
+#[tauri::command]
+pub async fn set_recording_paused(app: AppHandle, paused: bool) -> Result<(), AppError> {
+    blocking(move || app.state::<Recorder>().set_paused(paused)).await
 }
 
 #[tauri::command]

@@ -272,6 +272,9 @@ const fr = {
   "Very smooth animations": "Animations très fluides",
   "Uses about 70 MB more memory. Applies when the app restarts.": "Utilise environ 70 Mo de mémoire en plus. S'applique au redémarrage de l'app.",
   "{n} seconds": "{n} secondes",
+  "Paused": "En pause",
+  "Pause": "Pause",
+  "Resume": "Reprendre",
 } as const;
 
 /** Every text of the interface, in English. */

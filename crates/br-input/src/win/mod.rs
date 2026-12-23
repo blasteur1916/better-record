@@ -38,7 +38,7 @@ use crate::{HIDDEN_CURSOR, InputError, InputOptions, InputStats};
 /// input, far more than the writer ever lets accumulate.
 const RING_CAPACITY: usize = 32_768;
 /// How often the writer drains the ring.
-const DRAIN_PERIOD: Duration = Duration::from_millis(4);
+const DRAIN_PERIOD: Duration = Duration::from_millis(16);
 /// How long events wait in the merge buffer for older ones.
 const MERGE_WINDOW: MediaTime = MediaTime::from_nanos(30_000_000);
 const MERGE_CAPACITY: usize = 8_192;
@@ -50,6 +50,7 @@ pub struct InputRecorder {
     hook_thread_id: u32,
     writer: Option<JoinHandle<Result<InputStats, InputError>>>,
     stop: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
 }
 
 impl InputRecorder {
@@ -92,6 +93,7 @@ impl InputRecorder {
             .map_err(InputError::Hooks)?;
 
         let stop = Arc::new(AtomicBool::new(false));
+        let paused = Arc::new(AtomicBool::new(false));
         // Never joined: it may be waiting for another application's answer.
         // It holds nothing of the recording and ends at its next step.
         let (caret_tx, carets) = channel();
@@ -105,8 +107,8 @@ impl InputRecorder {
         let writer = std::thread::Builder::new()
             .name("input-writer".into())
             .spawn({
-                let stop = Arc::clone(&stop);
-                move || Writer::new(options, log, consumer, dropped, carets).run(&stop)
+                let (stop, paused) = (Arc::clone(&stop), Arc::clone(&paused));
+                move || Writer::new(options, log, consumer, dropped, carets, paused).run(&stop)
             })
             .map_err(|e| InputError::Thread(e.to_string()))?;
         Ok(Self {
@@ -114,7 +116,14 @@ impl InputRecorder {
             hook_thread_id,
             writer: Some(writer),
             stop,
+            paused,
         })
+    }
+
+    /// While `paused`, only where the pointer is and what it looks like are
+    /// kept: it must be right when the recording goes on.
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
     }
 
     /// Stops the hooks, writes everything still buffered and makes the files durable.
@@ -158,6 +167,7 @@ struct Writer {
     geometry_dirty: bool,
     buttons: Buttons,
     cursor_id: u16,
+    paused: Arc<AtomicBool>,
     stats: InputStats,
 }
 
@@ -168,6 +178,7 @@ impl Writer {
         ring: rtrb::Consumer<RawEvent>,
         ring_dropped: Arc<AtomicU64>,
         carets: Receiver<RawEvent>,
+        paused: Arc<AtomicBool>,
     ) -> Self {
         let cursors = CursorCache::new(
             options.paths.cursor_dir.clone(),
@@ -185,6 +196,7 @@ impl Writer {
             geometry_dirty: false,
             buttons: Buttons::default(),
             cursor_id: HIDDEN_CURSOR,
+            paused,
             stats: InputStats::default(),
         }
     }
@@ -279,6 +291,9 @@ impl Writer {
                 (InputKind::CursorShape, 0)
             }
         };
+        if self.paused.load(Ordering::Relaxed) && !matches!(kind, InputKind::Move | InputKind::CursorShape) {
+            return Ok(None);
+        }
         Ok(Some(InputEvent {
             time,
             kind,

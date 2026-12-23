@@ -128,6 +128,7 @@ pub struct TrackRecorder {
     times: Option<Sender<MonoTime>>,
     thread: Option<JoinHandle<Result<(), AudioError>>>,
     lost: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
 }
 
 impl TrackRecorder {
@@ -136,13 +137,14 @@ impl TrackRecorder {
         let (times, received) = channel();
         let (ready, opened) = sync_channel(1);
         let lost = Arc::new(AtomicBool::new(false));
+        let paused = Arc::new(AtomicBool::new(false));
         let thread = std::thread::Builder::new()
             .name("audio-capture".into())
             .spawn({
-                let (lost, path) = (Arc::clone(&lost), path.to_path_buf());
+                let (lost, paused, path) = (Arc::clone(&lost), Arc::clone(&paused), path.to_path_buf());
                 move || {
                     let _com = Com::new();
-                    match Worker::new(input, &path, lost) {
+                    match Worker::new(input, &path, lost, paused) {
                         Ok(worker) => {
                             let _ = ready.send(Ok(()));
                             worker.run(&received)
@@ -162,6 +164,7 @@ impl TrackRecorder {
             times: Some(times),
             thread: Some(thread),
             lost,
+            paused,
         })
     }
 
@@ -171,6 +174,11 @@ impl TrackRecorder {
             // Fails only if the thread is gone: `stop` reports why.
             let _ = times.send(origin);
         }
+    }
+
+    /// Writes silence instead of the sound while `paused`.
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
     }
 
     /// The device is gone, or the file cannot be written any more.
@@ -208,12 +216,13 @@ struct Worker {
     file: WavWriter,
     aligner: Aligner,
     lost: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
     packet: Vec<f32>,
     aligned: Vec<f32>,
 }
 
 impl Worker {
-    fn new(input: Input, path: &Path, lost: Arc<AtomicBool>) -> Result<Self, AudioError> {
+    fn new(input: Input, path: &Path, lost: Arc<AtomicBool>, paused: Arc<AtomicBool>) -> Result<Self, AudioError> {
         let enumerator = enumerator()?;
         let device = Device::open(&enumerator, &input)?;
         Ok(Self {
@@ -223,6 +232,7 @@ impl Worker {
             device: Some(device),
             input,
             lost,
+            paused,
             packet: Vec::new(),
             aligned: Vec::new(),
         })
@@ -275,6 +285,9 @@ impl Worker {
         let Some(device) = &self.device else { return Ok(()) };
         let channels = usize::from(self.input.channels());
         while let Some(time) = device.packet(channels, &mut self.packet)? {
+            if self.paused.load(Ordering::Relaxed) {
+                self.packet.fill(0.0);
+            }
             let position = time.map(|t| t.media_time_since(origin).as_secs_f64() * f64::from(SAMPLE_RATE));
             self.aligner.push(position, &self.packet, &mut self.aligned);
         }

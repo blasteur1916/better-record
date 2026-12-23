@@ -51,6 +51,21 @@ What only the page needs is in its local storage; what the app needs without
 it (recordings folder, page drawn by the GPU) is in `settings.json`, in the
 app's configuration folder, replaced in one go.
 
+## Controls while recording, and pauses
+
+While recording, the main window leaves the screen (a setting) and stops
+drawing; a small window over everything has the time, pause and stop. It is
+excluded from capture, never takes the keyboard, and clicks on windows that are
+excluded from capture are not recorded, so that Stop does not make a zoom. The
+open project is closed first: its GPU device and decoder would compete with the
+recording.
+
+A pause keeps nothing of the screen, the webcam, the sounds, the clicks and the
+keys; only the pointer's place and shape are followed, to be right when the
+recording goes on. The files keep the computer's time (silence in the sounds,
+no frame in the videos) and the clips leave the pauses out: tracks cannot
+drift apart, and a crash keeps the pauses already made.
+
 ## macOS and Linux
 
 The app itself is Windows only. The project format, the zooms, the mixing and

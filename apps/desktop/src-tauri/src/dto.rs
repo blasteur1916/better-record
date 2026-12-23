@@ -124,6 +124,7 @@ pub struct RecordingProgress {
     pub microphone_lost: bool,
     /// The webcam stopped: the rest is recorded without it.
     pub webcam_lost: bool,
+    pub paused: bool,
 }
 
 /// Sent when a recording ends, whether stopped from the UI or because its

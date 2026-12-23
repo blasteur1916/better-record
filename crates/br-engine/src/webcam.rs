@@ -33,6 +33,7 @@ pub struct WebcamTrack {
 struct Flags {
     stop: AtomicBool,
     lost: AtomicBool,
+    paused: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -93,6 +94,11 @@ impl WebcamRecorder {
     pub fn begin(&self, origin: MonoTime) {
         // The thread is gone only after a failure, which `stop` reports.
         let _ = self.origin.send(origin);
+    }
+
+    /// Its pictures are not kept while `paused`.
+    pub fn set_paused(&self, paused: bool) {
+        self.flags.paused.store(paused, Ordering::Release);
     }
 
     /// It failed or was unplugged; the track ends there.
@@ -159,7 +165,11 @@ fn record<S: PictureSource>(
             }
         }
         match source.next_picture() {
-            Ok(Some((texture, time))) if begun && last.is_none_or(|l| time.as_nanos() >= l.as_nanos() + shortest) => {
+            Ok(Some((texture, time)))
+                if begun
+                    && !flags.paused.load(Ordering::Acquire)
+                    && last.is_none_or(|l| time.as_nanos() >= l.as_nanos() + shortest) =>
+            {
                 last = Some(time);
                 encoder.encode(texture, size, time)?;
             }

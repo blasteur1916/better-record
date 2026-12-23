@@ -6,12 +6,12 @@ const from = (saved: Record<string, string>) => readSettings((key) => saved[key]
 
 describe("readSettings", () => {
   it("has defaults, also for what it does not know", () => {
-    expect(from({})).toMatchObject({ countdown: "3", minimize: false, openEditor: true });
+    expect(from({})).toMatchObject({ countdown: "3", minimize: true, openEditor: true });
     expect(from({ countdown: "7", recordingRate: "fps999" })).toEqual(from({}));
   });
   it("keeps the choices, and the countdown of older versions", () => {
     expect(from({ countdown: "off" }).countdown).toBe("0");
     expect(from({ countdown: "on" }).countdown).toBe("3");
-    expect(from({ minimize: "on", exportResolution: "uhd" })).toMatchObject({ minimize: true, exportResolution: "uhd" });
+    expect(from({ minimize: "off", exportResolution: "uhd" })).toMatchObject({ minimize: false, exportResolution: "uhd" });
   });
 });

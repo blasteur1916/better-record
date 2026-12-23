@@ -8,6 +8,7 @@ export type RecorderStatus = "idle" | "counting" | "starting" | "recording" | "s
 export type RecorderState = {
   status: RecorderStatus;
   elapsedMs: number;
+  paused: boolean;
   /** The source went away: the recording is ending on its own. */
   sourceLost: boolean;
   /** Unplugged: silence is recorded until it is back. */
@@ -18,6 +19,7 @@ export type RecorderState = {
   clearError: () => void;
   start: (source: SourceRef, sound: SoundSources, webcam: string | null) => void;
   stop: () => void;
+  setPaused: (paused: boolean) => void;
   /** Gives up during the countdown. */
   cancel: () => void;
 };
@@ -29,6 +31,7 @@ export type RecorderState = {
 export function useRecorder(onFinished: (finished: RecordingFinished) => void, options: RecordingOptions): RecorderState {
   const [status, setStatus] = useState<RecorderStatus>("idle");
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [paused, setPausedState] = useState(false);
   const [sourceLost, setSourceLost] = useState(false);
   const [microphoneLost, setMicrophoneLost] = useState(false);
   const [webcamLost, setWebcamLost] = useState(false);
@@ -43,6 +46,7 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void, o
 
   useEvent(events.recordingProgress, (p) => {
     setElapsedMs(p.elapsedMs);
+    setPausedState(p.paused);
     setSourceLost(p.sourceLost);
     setMicrophoneLost(p.microphoneLost);
     setWebcamLost(p.webcamLost);
@@ -51,6 +55,7 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void, o
   useEvent(events.recordingFinished, (f) => {
     setStatus("idle");
     setElapsedMs(0);
+    setPausedState(false);
     setSourceLost(false);
     setMicrophoneLost(false);
     setWebcamLost(false);
@@ -86,9 +91,19 @@ export function useRecorder(onFinished: (finished: RecordingFinished) => void, o
     });
   }, []);
 
+  const setPaused = useCallback((next: boolean) => {
+    call(commands.setRecordingPaused(next))
+      .then(() => {
+        setPausedState(next);
+      })
+      .catch((e: unknown) => {
+        setError(describe(e));
+      });
+  }, []);
+
   const clearError = useCallback(() => {
     setError(null);
   }, []);
 
-  return { status, elapsedMs, sourceLost, microphoneLost, webcamLost, error, clearError, start, stop, cancel };
+  return { status, elapsedMs, paused, sourceLost, microphoneLost, webcamLost, error, clearError, start, stop, setPaused, cancel };
 }

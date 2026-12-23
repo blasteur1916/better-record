@@ -882,8 +882,11 @@ fn a_long_export_stays_exact_and_does_not_leak() {
         let (repeat, inside) = (time / length_ns(), MediaTime::from_nanos(time % length_ns()));
         let shown_then = match (0..FRAMES).rfind(|i| frame_time(*i) <= inside) {
             Some(i) => i,
-            // Still the last picture of the repetition before.
-            None if repeat > 0 => FRAMES - 1,
+            // Still a picture of the repetition before: its last ones come
+            // after this one begins.
+            None if repeat > 0 => (0..FRAMES)
+                .rfind(|i| frame_time(*i).as_nanos() - length_ns() <= inside.as_nanos())
+                .unwrap(),
             None => 0,
         };
         assert_eq!(

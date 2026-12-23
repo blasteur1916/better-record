@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use br_audio::SAMPLE_RATE;
 use br_audio::win::capture::{Input, TrackRecorder};
-use br_capture::wgc::{AdapterSelection, CaptureInfo, D3D11Device, WgcCapture};
+use br_capture::wgc::{AdapterSelection, CaptureInfo, D3D11Device, Frame, WgcCapture};
 use br_capture::{CaptureOptions, CaptureStats, CaptureTarget, EndReason, frame_interval};
 use br_codec::mf::MfH264Encoder;
 use br_codec::{EncodedPacket, EncoderConfig, EncoderInfo, EncoderPreference, EncoderStats};
@@ -48,6 +48,9 @@ use crate::webcam::WebcamRecorder;
 const POLL: Duration = Duration::from_millis(50);
 /// Input events reach the disk at least this often.
 const INPUT_FLUSH: Duration = Duration::from_millis(250);
+/// How far the clip being recorded goes in the project file until its end is
+/// known (a week): a recovery shortens it to the files.
+const UNKNOWN_END: MediaTime = MediaTime::from_nanos(7 * 24 * 3600 * 1_000_000_000);
 
 #[derive(Debug, Clone)]
 pub struct RecordingConfig {
@@ -149,6 +152,11 @@ pub struct RecordingSession {
     webcam: Option<WebcamRecorder>,
     pump: Option<JoinHandle<Result<PumpOutcome, EngineError>>>,
     stop: Arc<AtomicBool>,
+    pause: Arc<SharedPause>,
+    /// What was recorded before each pause, and since when it is recording
+    /// (`None`: paused).
+    kept: Vec<(MediaTime, MediaTime)>,
+    running_since: Option<MediaTime>,
     progress: Arc<SharedProgress>,
 }
 
@@ -217,6 +225,12 @@ impl Sounds {
                 microphone: microphone_track,
             },
         ))
+    }
+
+    fn set_paused(&self, paused: bool) {
+        for r in self.system.iter().chain(&self.microphone) {
+            r.set_paused(paused);
+        }
     }
 
     fn begin(&self, origin: MonoTime) {
@@ -347,12 +361,14 @@ impl RecordingSession {
         }
 
         let stop = Arc::new(AtomicBool::new(false));
+        let pause = Arc::new(SharedPause::default());
         let progress = Arc::new(SharedProgress::default());
         let pump = Pump {
             capture,
             encoder,
             file: VideoFile::new(bundle.resolve(&seg.video), config.fps),
             stop: Arc::clone(&stop),
+            pause: Arc::clone(&pause),
             progress: Arc::clone(&progress),
         };
         let pump = std::thread::Builder::new()
@@ -384,6 +400,9 @@ impl RecordingSession {
             webcam,
             pump: Some(pump),
             stop,
+            pause,
+            kept: Vec::new(),
+            running_since: Some(MediaTime::ZERO),
             progress,
         })
     }
@@ -409,9 +428,68 @@ impl RecordingSession {
         }
     }
 
-    /// Time since the start gate.
+    /// What was recorded so far, without the pauses.
     pub fn elapsed(&self) -> MediaTime {
-        SystemClock.now().media_time_since(self.origin)
+        let kept: i64 = self.kept.iter().map(|(from, to)| to.as_nanos() - from.as_nanos()).sum();
+        let running = self.running_since.map_or(0, |from| {
+            SystemClock.now().media_time_since(self.origin).as_nanos() - from.as_nanos()
+        });
+        MediaTime::from_nanos(kept + running)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.running_since.is_none()
+    }
+
+    /// Pauses or goes on. Nothing of the screen, the webcam, the sounds, the
+    /// clicks and the keys is kept meanwhile. The files keep the computer's
+    /// time, so that everything stays aligned; the clips leave the pauses out.
+    pub fn set_paused(&mut self, paused: bool) -> Result<(), EngineError> {
+        if paused == self.is_paused() {
+            return Ok(());
+        }
+        let now = SystemClock.now();
+        let time = now.media_time_since(self.origin);
+        if !paused {
+            self.pause.resumed_at.store(now.as_nanos(), Ordering::Relaxed);
+        }
+        self.pause.paused.store(paused, Ordering::Release);
+        self.sounds.set_paused(paused);
+        if let Some(input) = &self.input {
+            input.set_paused(paused);
+        }
+        if let Some(webcam) = &self.webcam {
+            webcam.set_paused(paused);
+        }
+        if let Some(from) = self.running_since.take() {
+            self.kept.push((from, time));
+        } else {
+            self.running_since = Some(time);
+        }
+        // For a recovery: the last clip ends where the files do.
+        self.project.edit.clips = self.clips(MediaTime::from_nanos(time.as_nanos() + UNKNOWN_END.as_nanos()));
+        self.bundle.write_project(&self.project)?;
+        Ok(())
+    }
+
+    /// What was recorded, up to `end`, without the pauses.
+    fn clips(&self, end: MediaTime) -> Vec<Clip> {
+        let Some(segment) = self.project.segments.first().map(|s| s.id) else {
+            return Vec::new();
+        };
+        self.kept
+            .iter()
+            .copied()
+            .chain(self.running_since.map(|from| (from, end)))
+            .filter(|(from, to)| to > from)
+            .map(|(src_in, src_out)| Clip {
+                id: ItemId::new(),
+                segment,
+                src_in,
+                src_out,
+                speed: 1.0,
+            })
+            .collect()
     }
 
     /// Stops in the documented order and finalizes the bundle. Every step
@@ -453,17 +531,7 @@ impl RecordingSession {
         if let Some(s) = self.project.segments.first_mut() {
             s.duration = Some(duration);
         }
-        if let Some(clip) = self.project.edit.clips.first_mut() {
-            clip.src_out = duration;
-        } else if let Some(s) = self.project.segments.first() {
-            self.project.edit.clips.push(Clip {
-                id: ItemId::new(),
-                segment: s.id,
-                src_in: MediaTime::ZERO,
-                src_out: duration,
-                speed: 1.0,
-            });
-        }
+        self.project.edit.clips = self.clips(duration);
         self.project.status = if input.is_err() || sound.is_err() || outcome.is_err() {
             RecordingStatus::Recovered
         } else {
@@ -505,20 +573,40 @@ impl Drop for RecordingSession {
     }
 }
 
+/// Told to the frame loop.
+#[derive(Debug, Default)]
+struct SharedPause {
+    paused: AtomicBool,
+    /// The last time it went on ([`MonoTime`]).
+    resumed_at: AtomicU64,
+}
+
 /// The frame loop: capture → encoder → muxer, on its own thread.
 struct Pump {
     capture: WgcCapture,
     encoder: MfH264Encoder,
     file: VideoFile,
     stop: Arc<AtomicBool>,
+    pause: Arc<SharedPause>,
     progress: Arc<SharedProgress>,
 }
 
 impl Pump {
     fn run(mut self) -> Result<PumpOutcome, EngineError> {
         let mut end_reason = None;
+        // The latest frame of a pause. Frames come only when something
+        // changes: it is what is shown when the recording goes on.
+        let mut held: Option<Frame> = None;
         while !self.stop.load(Ordering::Acquire) {
+            let paused = self.pause.paused.load(Ordering::Acquire);
+            if !paused && let Some(frame) = held.take() {
+                let resumed = MonoTime::from_nanos(self.pause.resumed_at.load(Ordering::Relaxed));
+                self.encoder
+                    .encode(&frame.texture()?, frame.valid_size(), frame.timing.pts.max(resumed))?;
+                self.progress.frames.fetch_add(1, Ordering::Relaxed);
+            }
             match self.capture.frames().recv_timeout(POLL) {
+                Ok(frame) if paused => held = Some(frame),
                 Ok(frame) => {
                     let texture = frame.texture()?;
                     // Never waits: a busy encoder drops and counts.
@@ -538,6 +626,7 @@ impl Pump {
             }
         }
 
+        drop(held);
         // 2. Capture off: dropping the session returns every buffer.
         let capture = self.capture.stats();
         drop(self.capture);
