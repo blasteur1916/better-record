@@ -6,12 +6,15 @@
 //!   second D3D12 device costs about 260 MB on NVIDIA, ADR 0002).
 //! - [`yuv`]: NV12 to RGBA conversion on the GPU, from the stream's colour
 //!   description (BT.709 limited range for our recordings).
+//! - [`memory`]: pictures from memory into the GPU, and back, for the systems
+//!   that decode and encode there.
 //! - `d3d11` (Windows): NV12 frames from a D3D11 device (the video decoder)
 //!   into wgpu, synchronized by shared fences, with no CPU copy or wait.
 
 mod context;
 #[cfg(windows)]
 pub mod d3d11;
+pub mod memory;
 pub mod yuv;
 
 use std::fmt;
@@ -22,6 +25,19 @@ use serde::Serialize;
 pub use context::{AdapterRequest, GpuContext, GpuInfo};
 /// The wgpu version every crate of the workspace builds against.
 pub use wgpu;
+
+/// What bringing decoded frames into the GPU took.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportStats {
+    pub frames: u64,
+    /// GPU-side waits queued on D3D11 before reusing a slot still being read.
+    pub d3d11_waits: u64,
+    /// Always 0: importing never waits on the CPU. Reported so that a
+    /// profile and the counters can be checked against each other.
+    pub cpu_waits: u64,
+    pub slots: usize,
+}
 
 /// Locally unique identifier of a GPU adapter, valid until reboot: the same
 /// value in DXGI, D3D11, D3D12 and wgpu. Packed as `high << 32 | low`.

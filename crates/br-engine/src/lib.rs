@@ -1,15 +1,13 @@
 //! Orchestration: `RecordingSession`, `PlaybackSession` and `ExportJob`. Contains no
 //! platform `cfg`.
 //!
-//! The bundle lock ([`lock`]), crash recovery ([`recovery`]), on Windows and
-//! Linux the recording session (the `session` module), and on Windows video
-//! playback and export (the `playback` and `export` modules).
+//! The bundle lock ([`lock`]), crash recovery ([`recovery`]), the recording
+//! session ([`session`]), video playback ([`playback`]) and export
+//! ([`export`](mod@export)).
 
 mod backend;
-#[cfg(windows)]
 pub mod export;
 pub mod lock;
-#[cfg(windows)]
 pub mod playback;
 pub mod recovery;
 pub mod session;

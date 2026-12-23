@@ -10,22 +10,23 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use br_core::MediaTime;
-use br_core::MonotonicClock;
-use br_platform::SystemClock;
 use br_project::Timeline;
 use br_project::schema::AudioStyle;
-use windows::Win32::Media::Audio::{IAudioClient, IAudioClock, IAudioRenderClient, eRender};
 
-use super::{Com, default_device, device_id, enumerator, open_client, win32};
+#[cfg(target_os = "linux")]
+use crate::linux::output::{Output, Speakers};
+#[cfg(target_os = "macos")]
+use crate::mac::output::{Output, Speakers};
 use crate::mix::Tracks;
 use crate::program::Program;
 use crate::resample::Resampler;
+#[cfg(windows)]
+use crate::win::output::{Output, Speakers};
 use crate::{AudioError, SAMPLE_RATE, frame_of};
 
 /// Sound written ahead (samples, 70 ms), and how often it is topped up.
 const AHEAD: u32 = 3360;
 const POLL: Duration = Duration::from_millis(8);
-const BUFFER_MS: i64 = 200;
 /// Further apart than this (50 ms), the sound jumps to where it should be.
 const JUMP: f64 = 2400.0;
 /// How often a missing or replaced output is looked for.
@@ -119,89 +120,6 @@ impl Drop for Player {
     }
 }
 
-/// The speakers, playing.
-struct Output {
-    client: IAudioClient,
-    render: IAudioRenderClient,
-    id: String,
-    /// What has left the device, and when.
-    clock: IAudioClock,
-    /// Units of `clock` per second.
-    frequency: f64,
-    /// Samples per channel written.
-    written: u64,
-}
-
-impl Output {
-    fn open() -> Result<Self, AudioError> {
-        let device = default_device(&enumerator()?, eRender)?.ok_or(AudioError::NoDevice("sound output"))?;
-        let client = open_client(&device, 2, 0, BUFFER_MS)?;
-        // SAFETY: the client is initialized for playback.
-        let render = unsafe { client.GetService() }.map_err(win32("IAudioRenderClient"))?;
-        // SAFETY: an initialized client.
-        let clock: IAudioClock = unsafe { client.GetService() }.map_err(win32("IAudioClock"))?;
-        // SAFETY: plain getter.
-        let frequency = unsafe { clock.GetFrequency() }.map_err(win32("IAudioClock::GetFrequency"))?;
-        // SAFETY: initialized and not started.
-        unsafe { client.Start() }.map_err(win32("IAudioClient::Start"))?;
-        Ok(Self {
-            client,
-            render,
-            id: device_id(&device)?,
-            clock,
-            frequency: frequency.max(1) as f64,
-            written: 0,
-        })
-    }
-
-    fn is_default(&self) -> bool {
-        enumerator()
-            .and_then(|e| default_device(&e, eRender))
-            .and_then(|d| d.map(|d| device_id(&d)).transpose())
-            .is_ok_and(|id| id.as_ref() == Some(&self.id))
-    }
-
-    /// Samples written and not played yet.
-    fn queued(&self) -> Result<u32, AudioError> {
-        // SAFETY: an initialized client.
-        unsafe { self.client.GetCurrentPadding() }.map_err(win32("GetCurrentPadding"))
-    }
-
-    /// Seconds until a sample written now is heard, once the device plays.
-    fn ahead(&self) -> Result<Option<f64>, AudioError> {
-        let (mut position, mut time) = (0, 0);
-        // SAFETY: valid out-pointers.
-        unsafe { self.clock.GetPosition(&mut position, Some(&mut time)) }.map_err(win32("IAudioClock::GetPosition"))?;
-        if position == 0 {
-            return Ok(None);
-        }
-        // `time` is in units of 100 ns, on the performance counter.
-        let age = SystemClock.now().as_nanos() as f64 / 1e9 - time as f64 / 1e7;
-        let ahead = self.written as f64 / f64::from(SAMPLE_RATE) - position as f64 / self.frequency - age;
-        Ok(Some(ahead.clamp(0.0, 2.0)))
-    }
-
-    fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
-        let frames =
-            u32::try_from(samples.len() / 2).map_err(|_| AudioError::Internal("too much sound at once".into()))?;
-        // SAFETY: a started client; released below.
-        let data = unsafe { self.render.GetBuffer(frames) }.map_err(win32("IAudioRenderClient::GetBuffer"))?;
-        // SAFETY: the buffer holds `frames` stereo float samples.
-        unsafe { std::ptr::copy_nonoverlapping(samples.as_ptr(), data.cast::<f32>(), samples.len()) };
-        // SAFETY: gives back exactly what GetBuffer returned.
-        unsafe { self.render.ReleaseBuffer(frames, 0) }.map_err(win32("IAudioRenderClient::ReleaseBuffer"))?;
-        self.written += u64::from(frames);
-        Ok(())
-    }
-}
-
-impl Drop for Output {
-    fn drop(&mut self) {
-        // SAFETY: stopping a client is always allowed.
-        let _ = unsafe { self.client.Stop() };
-    }
-}
-
 /// The open sound, and how far it is from the picture.
 struct Playing {
     sound: Arc<Sound>,
@@ -251,7 +169,7 @@ impl Playing {
 }
 
 fn run(shared: &Shared) {
-    let _com = Com::new();
+    let speakers = Speakers::new();
     let mut output: Option<Output> = None;
     let mut playing: Option<Playing> = None;
     let mut started: Option<(MediaTime, Instant)> = None;
@@ -311,7 +229,7 @@ fn run(shared: &Shared) {
             }
         }
         if output.is_none() && std::mem::take(&mut retry) {
-            match Output::open() {
+            match speakers.open() {
                 Ok(o) => output = Some(o),
                 Err(e) => tracing::debug!("no sound output: {e}"),
             }

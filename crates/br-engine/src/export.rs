@@ -1,14 +1,18 @@
 //! Export: a recording and its edit, drawn frame by frame into an MP4 file.
 //!
 //! ```text
-//! VideoPlayback ─► Recording::picture + Compositor ─► BgraExporter (D3D12 ─► D3D11)
-//!               ─► MfH264Encoder ─► ProgressiveWriter ─► <name>.part ─► <name>.mp4
+//! VideoPlayback ─► Recording::picture + Compositor ─► the system's H.264 encoder
+//!               (the `encoding` module) ─► ProgressiveWriter ─► <name>.part ─► <name>.mp4
 //! Program (cut, mixed sound) ─► AacEncoder ─┘
 //! ```
 //!
 //! The picture is composed by the same code as the preview, at the same times
-//! of the recording, so both look the same. Frames never leave the GPU before
-//! they are encoded (except where there is no video processor).
+//! of the recording, so both look the same. On Windows, frames never leave
+//! the GPU before they are encoded (except where there is no video processor).
+
+#[cfg_attr(windows, path = "export/d3d11.rs")]
+#[cfg_attr(not(windows), path = "export/memory.rs")]
+mod encoding;
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -19,11 +23,12 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use br_audio::mix::Tracks;
 use br_audio::program::Program;
 use br_audio::{SAMPLE_RATE, wav};
-use br_capture::wgc::{AdapterLuid, AdapterSelection, D3D11Device};
-use br_codec::mf::{AAC_PRIMING, AacEncoder, MfH264Encoder};
-use br_codec::{EncodedPacket, EncoderConfig, EncoderInfo};
-use br_core::{MediaTime, MonoTime, PhysicalSize};
-use br_gpu::d3d11::BgraExporter;
+#[cfg(not(windows))]
+use br_codec::aac::{AAC_PRIMING, AacEncoder};
+#[cfg(windows)]
+use br_codec::mf::{AAC_PRIMING, AacEncoder};
+use br_codec::{EncodedPacket, EncoderInfo};
+use br_core::{MediaTime, PhysicalSize};
 use br_gpu::{AdapterRequest, GpuError, wgpu};
 use br_mux::{AudioTrackConfig, ProgressiveStats, ProgressiveWriter, VideoTrackConfig};
 use br_project::input_log::InputEvent;
@@ -35,15 +40,16 @@ use br_render::mapping::CaptureMapping;
 use br_render::recording::Recording;
 use br_render::{Compositor, Scene};
 
+use self::encoding::Encoding;
 use crate::EngineError;
 use crate::playback::{OUTPUT_FORMAT, VideoPlayback};
 
-/// Frames between the compositor and the encoder's colour conversion.
-const SLOTS: usize = 3;
+/// What frames are drawn into.
+const FRAME_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 /// A multiple of every frame rate offered.
 const TIMESCALE: u32 = 60_000;
-/// The widest and tallest picture hardware H.264 encoders take.
-const MAX_SIDE: u32 = 4096;
+/// The widest and tallest picture that the H.264 encoders take.
+const MAX_SIDE: u32 = if cfg!(target_os = "linux") { 3840 } else { 4096 };
 
 /// What a recording is made of.
 #[derive(Debug, Clone)]
@@ -179,7 +185,7 @@ pub fn export(
         CursorSet::load(&source.cursors, &source.root),
     )
     .with_webcam(webcam.as_ref().and_then(VideoPlayback::size));
-    let mut compositor = Compositor::new(gpu.device(), BgraExporter::FORMAT.add_srgb_suffix())?;
+    let mut compositor = Compositor::new(gpu.device(), FRAME_FORMAT.add_srgb_suffix())?;
     compositor.set_assets(source.root.clone());
     let target = gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("br-engine: export frame"),
@@ -191,38 +197,18 @@ pub fn export(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: BgraExporter::FORMAT,
+        format: FRAME_FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[BgraExporter::FORMAT.add_srgb_suffix()],
+        view_formats: &[FRAME_FORMAT.add_srgb_suffix()],
         texture_binding_view_dimension: None,
     });
     let target_view = target.create_view(&wgpu::TextureViewDescriptor {
-        format: Some(BgraExporter::FORMAT.add_srgb_suffix()),
+        format: Some(FRAME_FORMAT.add_srgb_suffix()),
         ..Default::default()
     });
 
-    let luid = gpu
-        .info()
-        .luid
-        .ok_or(GpuError::Unsupported("video export needs a D3D12 device"))?;
-    let d3d11 = D3D11Device::create(&AdapterSelection::Luid(AdapterLuid {
-        low: (luid.0 & 0xFFFF_FFFF) as u32,
-        high: ((luid.0 >> 32) as u32).cast_signed(),
-    }))?;
-    let mut frames = BgraExporter::new(
-        Arc::clone(&gpu),
-        d3d11.device(),
-        d3d11.immediate_context(),
-        size.width,
-        size.height,
-        SLOTS,
-    )?;
-    let mut encoder = MfH264Encoder::new(
-        Arc::clone(&d3d11),
-        &EncoderConfig::new(size, fps),
-        MonoTime::from_nanos(0),
-    )?;
-    let info = encoder.info().clone();
+    let mut encoding = Encoding::new(&gpu, size, fps)?;
+    let info = encoding.info().clone();
 
     let mut part = PartFile {
         path: part_path(destination),
@@ -273,15 +259,11 @@ pub fn export(
                 extras: picture.extras,
             },
         )?;
-        let queued = frames.send(&target, |texture| {
-            encoder.encode_waiting(texture, size, time, &|| control.is_cancelled())
-        })??;
-        if !queued {
+        if !encoding.send(&target, time, &|| control.is_cancelled())? {
             return Ok(None);
         }
-        let packets: Vec<EncodedPacket> = encoder.packets().collect();
-        for packet in packets {
-            output.write(&packet, || encoder.avcc())?;
+        for packet in encoding.packets() {
+            output.write(&packet, encoding.avcc())?;
         }
         // Twice a second, once the file is there.
         if n % (fps / 2).max(1) == 0
@@ -291,15 +273,12 @@ pub fn export(
         }
         control.frames.store(n + 1, Ordering::Relaxed);
     }
-    let avcc = encoder.avcc();
-    let (rest, _) = encoder.finish()?;
+    let avcc = encoding.avcc();
+    let Some(rest) = encoding.finish(&|| control.is_cancelled())? else {
+        return Ok(None);
+    };
     for packet in rest {
-        output.write(&packet, || {
-            avcc.clone().or_else(|| {
-                let (sps, pps) = br_mux::h264::parameter_sets(&packet.data)?;
-                br_mux::h264::avc_decoder_configuration_record(sps, pps).ok()
-            })
-        })?;
+        output.write(&packet, avcc.clone())?;
     }
     let mut writer = output
         .writer
@@ -421,11 +400,16 @@ struct Output<'a> {
 }
 
 impl Output<'_> {
-    fn write(&mut self, packet: &EncodedPacket, avcc: impl Fn() -> Option<Vec<u8>>) -> Result<(), EngineError> {
+    fn write(&mut self, packet: &EncodedPacket, avcc: Option<Vec<u8>>) -> Result<(), EngineError> {
         let writer = match &mut self.writer {
             Some(w) => w,
             None => {
-                let avcc = avcc().ok_or_else(|| EngineError::Internal("a video without parameter sets".into()))?;
+                let avcc = avcc
+                    .or_else(|| {
+                        let (sps, pps) = br_mux::h264::parameter_sets(&packet.data)?;
+                        br_mux::h264::avc_decoder_configuration_record(sps, pps).ok()
+                    })
+                    .ok_or_else(|| EngineError::Internal("a video without parameter sets".into()))?;
                 let track = VideoTrackConfig {
                     timescale: TIMESCALE,
                     ..VideoTrackConfig::new(avcc, self.fps)
@@ -461,7 +445,8 @@ mod tests {
         assert_eq!(size(Aspect::Square, 2160), (2160, 2160));
         assert_eq!(size(Aspect::Source, 1080), (1728, 1080));
         let wide = output_size(Aspect::Source, PhysicalSize::new(3440, 1440), 2160);
-        assert_eq!((wide.width, wide.height), (4096, 1714));
+        let expected = if MAX_SIDE == 4096 { (4096, 1714) } else { (3840, 1608) };
+        assert_eq!((wide.width, wide.height), expected);
     }
 
     #[test]

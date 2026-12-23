@@ -1,7 +1,6 @@
 //! Playback and recording on the real sound output, with quiet beeps. Only
 //! with `BR_TEST_SOUND=1`: it is heard, and needs a sound device.
 
-#![cfg(windows)]
 // Test helpers outside `#[test]` functions are not covered by clippy.toml's test exemptions.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::cast_sign_loss, clippy::cast_possible_wrap)]
@@ -10,9 +9,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use br_audio::mix::Tracks;
+use br_audio::player::{Player, Sound};
 use br_audio::recorder::{Input, TrackRecorder};
 use br_audio::wav::{WavReader, WavWriter};
-use br_audio::win::player::{Player, Sound};
 use br_core::{MediaTime, MonotonicClock};
 use br_platform::SystemClock;
 use br_project::schema::AudioStyle;

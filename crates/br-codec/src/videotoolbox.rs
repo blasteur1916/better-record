@@ -5,10 +5,13 @@
 //! another size (a window that was resized) is fitted inside the video, with
 //! black bars, by VideoToolbox.
 
+mod decoder;
+
 use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 
 use block2::RcBlock;
 use br_core::{MediaTime, MonoTime, PhysicalSize};
@@ -18,8 +21,10 @@ use objc2_core_media::{
     kCMVideoCodecType_H264,
 };
 use objc2_core_video::{
-    CVPixelBuffer, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunction_ITU_R_709_2,
-    kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+    CVPixelBuffer, CVPixelBufferCreate, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow,
+    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+    kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunction_ITU_R_709_2,
+    kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVPixelFormatType_32BGRA,
 };
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionCopyProperty, VTSessionSetProperty,
@@ -32,6 +37,8 @@ use objc2_video_toolbox::{
     kVTPixelTransferPropertyKey_ScalingMode, kVTProfileLevel_H264_High_AutoLevel, kVTScalingMode_Letterbox,
     kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder,
 };
+
+pub use decoder::{VideoReader, VideoToolboxDecoder};
 
 use crate::{
     CodecError, Converter, EncodedPacket, EncoderConfig, EncoderInfo, EncoderPreference, EncoderStats, RateControl,
@@ -354,6 +361,33 @@ impl VideoToolboxEncoder {
         Ok(Submitted::Queued)
     }
 
+    /// Queues the BGRX picture `pixels`, `valid` large, with rows `stride`
+    /// bytes apart, for work without a deadline (export): waits for the
+    /// encoder instead of dropping the frame. `Ok(false)` if `cancelled` said
+    /// so meanwhile. `time` is from the origin.
+    pub fn encode_waiting(
+        &mut self,
+        pixels: &[u8],
+        stride: usize,
+        valid: PhysicalSize,
+        time: MediaTime,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<bool, CodecError> {
+        if time.is_negative() || self.last_time.is_some_and(|last| time <= last) {
+            return Err(CodecError::Unsupported("frame times must increase"));
+        }
+        while self.shared.in_flight.load(Ordering::Acquire) >= IN_FLIGHT {
+            if cancelled() {
+                return Ok(false);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let picture = pixel_buffer(pixels, stride, valid)?;
+        let since = u64::try_from(time.as_nanos()).unwrap_or(0);
+        let pts = MonoTime::from_nanos(self.origin.as_nanos() + since);
+        Ok(self.encode(&picture, pts)? == Submitted::Queued)
+    }
+
     /// Packets produced so far, in order. A failure stops them, and is given
     /// by the next call to [`encode`](Self::encode) or [`finish`](Self::finish).
     pub fn packets(&mut self) -> impl Iterator<Item = EncodedPacket> + use<> {
@@ -403,6 +437,53 @@ impl Drop for VideoToolboxEncoder {
         // SAFETY: nothing uses the session after this.
         unsafe { self.session.invalidate() };
     }
+}
+
+/// A copy of the BGRX picture `pixels`, for VideoToolbox.
+fn pixel_buffer(pixels: &[u8], stride: usize, size: PhysicalSize) -> Result<CFRetained<CVPixelBuffer>, CodecError> {
+    let (width, height) = (size.width as usize, size.height as usize);
+    if size.is_empty() || stride < width * 4 || pixels.len() < stride * (height - 1) + width * 4 {
+        return Err(CodecError::Unsupported("invalid frame size for conversion"));
+    }
+    let mut buffer = std::ptr::null_mut();
+    // SAFETY: a valid place for the result.
+    let status = unsafe {
+        CVPixelBufferCreate(
+            None,
+            width,
+            height,
+            kCVPixelFormatType_32BGRA,
+            None,
+            NonNull::from(&mut buffer),
+        )
+    };
+    check("CVPixelBufferCreate", status)?;
+    let buffer = NonNull::new(buffer).ok_or(CodecError::Unsupported("no memory for a picture"))?;
+    // SAFETY: created above, and owned by us.
+    let buffer = unsafe { CFRetained::from_raw(buffer) };
+    let flags = CVPixelBufferLockFlags(0);
+    // SAFETY: a valid buffer, unlocked below.
+    check("CVPixelBufferLockBaseAddress", unsafe {
+        CVPixelBufferLockBaseAddress(&buffer, flags)
+    })?;
+    let to = CVPixelBufferGetBaseAddress(&buffer).cast::<u8>();
+    let to_stride = CVPixelBufferGetBytesPerRow(&buffer);
+    if !to.is_null() && to_stride >= width * 4 {
+        for (row, from) in pixels.chunks(stride).take(height).enumerate() {
+            // SAFETY: `row` is within the `height` rows of the locked buffer.
+            let to = unsafe { to.add(row * to_stride) };
+            // SAFETY: both rows are at least `width * 4` bytes long.
+            unsafe { std::ptr::copy_nonoverlapping(from.as_ptr(), to, width * 4) };
+        }
+    }
+    // SAFETY: locked above with the same flags.
+    check("CVPixelBufferUnlockBaseAddress", unsafe {
+        CVPixelBufferUnlockBaseAddress(&buffer, flags)
+    })?;
+    if to.is_null() {
+        return Err(CodecError::Unsupported("a picture without memory"));
+    }
+    Ok(buffer)
 }
 
 fn handler(sender: Sender<Result<EncodedPacket, CodecError>>, shared: Arc<Shared>) -> Handler {

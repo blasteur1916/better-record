@@ -2,7 +2,7 @@
 //! device's format and ours.
 
 pub(crate) mod capture;
-pub mod player;
+pub(crate) mod output;
 
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_NOT_FOUND};

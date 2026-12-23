@@ -1,6 +1,8 @@
 //! Recording devices on macOS: ScreenCaptureKit for what the computer plays,
 //! an audio queue for a microphone. Both convert to our format themselves.
 
+pub(crate) mod output;
+
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;

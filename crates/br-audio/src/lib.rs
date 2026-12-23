@@ -12,6 +12,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 pub mod mix;
+pub mod player;
 pub mod program;
 pub mod recorder;
 pub mod resample;
@@ -65,8 +66,9 @@ pub enum AudioError {
     Format(PathBuf),
     #[error("there is no {0}")]
     NoDevice(&'static str),
+    #[cfg_attr(target_os = "linux", error("the system does not let the app use the microphone"))]
     #[cfg_attr(
-        not(target_os = "macos"),
+        windows,
         error(
             "Windows does not let the app use the microphone. Allow desktop apps in Settings > Privacy & security > Microphone"
         )

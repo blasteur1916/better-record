@@ -1,6 +1,8 @@
 //! Recording devices through the PulseAudio protocol, which PipeWire speaks
 //! too. The server converts between the device's format and ours.
 
+pub(crate) mod output;
+
 use std::ffi::{CStr, CString};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 

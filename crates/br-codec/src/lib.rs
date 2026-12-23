@@ -1,14 +1,16 @@
 //! Hardware video encode and decode behind the `VideoEncoder` / `VideoDecoder`
 //! traits. Backends: Media Foundation, VideoToolbox, Vulkan Video.
 //!
-//! H.264 through Media Foundation on Windows (the `mf` module): encoding, and
-//! DXVA decoding with frame-accurate access to recorded fMP4 files. On Linux,
-//! encoding on the processor (the `openh264` module). On macOS, encoding with
-//! VideoToolbox (the `videotoolbox` module). The encoder's output is what the MP4 muxer expects: Annex B access
+//! H.264 through Media Foundation on Windows (the `mf` module), on the
+//! processor on Linux (the `openh264` module), and through VideoToolbox on
+//! macOS (the `videotoolbox` module), with frame-accurate access to recorded
+//! fMP4 files (the [`reader`] module). The encoder's output is what the MP4 muxer expects: Annex B access
 //! units, no B-frames (`pts == dts`), a keyframe at least every second,
 //! timestamps taken from the capture (variable frame rate), and BT.709
 //! limited-range colour signalled in the bitstream.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod aac;
 /// H.264 bitstream helpers, shared with the muxer.
 pub use br_mux::h264;
 pub mod i420;
@@ -17,6 +19,9 @@ pub mod mf;
 pub mod nv12;
 #[cfg(target_os = "linux")]
 pub mod openh264;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod picture;
+pub mod reader;
 #[cfg(target_os = "macos")]
 pub mod videotoolbox;
 

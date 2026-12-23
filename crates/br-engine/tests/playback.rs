@@ -1,11 +1,11 @@
 //! Video playback end to end on the machine's GPU: a variable-frame-rate
-//! fMP4 (10 MHz) made by our encoder and muxer, decoded (DXVA when
-//! available), shared into the wgpu D3D12 device and converted to RGBA.
+//! fMP4 (10 MHz) made by our encoder and muxer, decoded (on the
+//! graphics card when it can), brought into the wgpu device and converted to
+//! RGBA.
 //!
 //! Every frame carries its index as binary bars and fixed colour patches, so
 //! the test reads back what a seek returned and checks it exactly.
 
-#![cfg(windows)]
 // Test helpers outside `#[test]` functions are not covered by clippy.toml's test exemptions.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::print_stderr)]
 // Synthetic frames and timestamps are small, known values.
@@ -15,19 +15,28 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use br_capture::wgc::{AdapterSelection, D3D11Device};
+#[cfg(windows)]
 use br_codec::mf::MfH264Encoder;
-use br_codec::{EncoderConfig, Submitted};
+#[cfg(target_os = "linux")]
+use br_codec::openh264::OpenH264Encoder as Encoder;
+#[cfg(target_os = "macos")]
+use br_codec::videotoolbox::VideoToolboxEncoder as Encoder;
+use br_codec::{EncodedPacket, EncoderConfig};
 use br_core::{MediaTime, MonoTime, PhysicalSize};
 use br_engine::playback::VideoPlayback;
 use br_gpu::wgpu;
 use br_gpu::yuv::YuvConversion;
 use br_gpu::{AdapterRequest, GpuContext, GpuError};
 use br_mux::{Mp4Writer, VideoSample, VideoTrackConfig};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Texture2D,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3, IDXGIFactory4,
 };
@@ -131,6 +140,7 @@ fn pixels(n: u32) -> Vec<u8> {
 }
 
 /// An empty picture of the test video.
+#[cfg(windows)]
 fn texture(device: &D3D11Device) -> ID3D11Texture2D {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: SIZE.width,
@@ -154,8 +164,10 @@ fn make_video(path: &Path) {
     make_long_video(path, 1);
 }
 
-/// The test video `repeats` times, one after the other.
-fn make_long_video(path: &Path, repeats: u32) {
+/// The packets of the test video, and its parameter sets if the encoder gives
+/// them apart.
+#[cfg(windows)]
+fn encoded() -> (Vec<EncodedPacket>, Option<Vec<u8>>) {
     let device = D3D11Device::create(&AdapterSelection::Default).unwrap();
     let origin = MonoTime::from_nanos(10_000_000_000);
     let config = EncoderConfig::new(SIZE, 60);
@@ -173,7 +185,7 @@ fn make_long_video(path: &Path, repeats: u32) {
         }
         let pts = MonoTime::from_nanos(origin.as_nanos() + frame_time(n).as_nanos() as u64);
         let deadline = Instant::now() + Duration::from_secs(5);
-        while encoder.encode(&source, SIZE, pts).unwrap() != Submitted::Queued {
+        while encoder.encode(&source, SIZE, pts).unwrap() != br_codec::Submitted::Queued {
             assert!(Instant::now() < deadline, "frame {n} not queued");
             packets.extend(encoder.packets());
             std::thread::sleep(Duration::from_millis(2));
@@ -181,9 +193,28 @@ fn make_long_video(path: &Path, repeats: u32) {
         packets.extend(encoder.packets());
     }
     let avcc = encoder.avcc();
-    let (rest, stats) = encoder.finish().unwrap();
+    let (rest, _) = encoder.finish().unwrap();
     packets.extend(rest);
-    assert_eq!(packets.len(), FRAMES as usize, "{stats:?}");
+    (packets, avcc)
+}
+
+#[cfg(not(windows))]
+fn encoded() -> (Vec<EncodedPacket>, Option<Vec<u8>>) {
+    let mut encoder = Encoder::new(&EncoderConfig::new(SIZE, 60), MonoTime::from_nanos(0)).unwrap();
+    let mut packets = Vec::new();
+    for n in 0..FRAMES {
+        let queued = encoder.encode_waiting(&pixels(n), SIZE.width as usize * 4, SIZE, frame_time(n), &|| false);
+        assert!(queued.unwrap());
+        packets.extend(encoder.packets());
+    }
+    packets.extend(encoder.finish().unwrap().0);
+    (packets, None)
+}
+
+/// The test video `repeats` times, one after the other.
+fn make_long_video(path: &Path, repeats: u32) {
+    let (packets, avcc) = encoded();
+    assert_eq!(packets.len(), FRAMES as usize);
     let avcc = avcc.or_else(|| {
         let (sps, pps) = br_mux::h264::parameter_sets(&packets[0].data)?;
         br_mux::h264::avc_decoder_configuration_record(sps, pps).ok()
@@ -204,7 +235,9 @@ fn make_long_video(path: &Path, repeats: u32) {
     let mux = mux.finish().unwrap();
     eprintln!(
         "test video: {} frames, {} keyframes, {} fragments",
-        FRAMES, stats.keyframes, mux.fragments
+        FRAMES,
+        packets.iter().filter(|p| p.keyframe).count(),
+        mux.fragments
     );
     assert!(mux.fragments >= 3, "the test needs several GOPs");
 }
@@ -275,7 +308,14 @@ fn shown(playback: &mut VideoPlayback, time: MediaTime) -> u32 {
     index_of(&read_back(&gpu, &texture))
 }
 
+/// Only told by Windows.
+#[cfg(not(windows))]
+fn video_memory(_gpu: &GpuContext) -> u64 {
+    0
+}
+
 /// Local video memory used by this process on the adapter.
+#[cfg(windows)]
 fn video_memory(gpu: &GpuContext) -> u64 {
     let luid = gpu.info().luid.unwrap();
     // SAFETY: plain factory creation and adapter lookup.
@@ -300,7 +340,7 @@ fn seeking_and_scrubbing_return_the_exact_frame_without_leaking() {
     eprintln!(
         "decoder: {}, GPU: {}",
         if playback.hardware_decoding().unwrap() {
-            "DXVA"
+            "hardware"
         } else {
             "software"
         },
@@ -341,7 +381,7 @@ fn seeking_and_scrubbing_return_the_exact_frame_without_leaking() {
     let after = video_memory(&gpu);
     let stats = playback.stats();
     eprintln!("{stats:#?}\nvideo memory {} -> {} MB", before >> 20, after >> 20);
-    assert!(stats.reader.seeks > 0 && stats.reader.discarded > 0);
+    assert!(stats.reader.seeks > 0 && stats.reader.sequential > 0);
     assert_eq!(stats.import.cpu_waits, 0);
     assert!(
         after <= before + 32 * 1024 * 1024,
@@ -409,7 +449,9 @@ fn playback_uses_the_process_gpu_device() {
     assert!(Arc::ptr_eq(first.gpu().unwrap(), &shared));
     assert!(Arc::ptr_eq(second.gpu().unwrap(), &shared));
     // Asking for the same adapter by LUID also returns it.
-    let luid = shared.info().luid.unwrap();
+    let Some(luid) = shared.info().luid else {
+        return;
+    };
     assert!(Arc::ptr_eq(
         &GpuContext::acquire(AdapterRequest::Luid(luid)).unwrap(),
         &shared
@@ -666,12 +708,14 @@ fn an_export_holds_every_frame_and_replaces_only_when_complete() {
 
 /// A webcam that films the test video, one picture every 20 ms, and is
 /// unplugged after `left` pictures.
+#[cfg(windows)]
 struct FakeWebcam {
     device: Arc<D3D11Device>,
     texture: ID3D11Texture2D,
     left: u32,
 }
 
+#[cfg(windows)]
 impl br_codec::mf::PictureSource for FakeWebcam {
     fn size(&self) -> PhysicalSize {
         SIZE
@@ -704,6 +748,7 @@ impl br_codec::mf::PictureSource for FakeWebcam {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn a_webcam_is_recorded_from_the_origin_until_it_is_unplugged() {
     use br_core::MonotonicClock;
@@ -752,6 +797,7 @@ fn a_webcam_is_recorded_from_the_origin_until_it_is_unplugged() {
     assert!(playback.frame_times().len() >= 5);
 }
 
+#[cfg(windows)]
 #[test]
 fn a_webcam_that_does_not_open_says_why() {
     let tmp = tempfile::tempdir().unwrap();
@@ -805,6 +851,26 @@ fn an_export_shows_the_webcam_in_its_corner() {
 }
 
 /// Memory this process has allocated.
+#[cfg(target_os = "linux")]
+fn private_memory() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find_map(|l| l.strip_prefix("RssAnon:")).unwrap();
+    line.trim().trim_end_matches(" kB").parse::<u64>().unwrap() * 1024
+}
+
+/// Memory this process has allocated.
+#[cfg(target_os = "macos")]
+fn private_memory() -> u64 {
+    let pid = std::process::id().to_string();
+    let ps = std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &pid])
+        .output()
+        .unwrap();
+    String::from_utf8(ps.stdout).unwrap().trim().parse::<u64>().unwrap() * 1024
+}
+
+/// Memory this process has allocated.
+#[cfg(windows)]
 fn private_memory() -> u64 {
     use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows::Win32::System::Threading::GetCurrentProcess;

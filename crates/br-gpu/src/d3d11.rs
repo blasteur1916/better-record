@@ -22,7 +22,6 @@
 
 use std::sync::Arc;
 
-use serde::Serialize;
 use windows::Win32::Foundation::{CloseHandle, GENERIC_ALL, HANDLE};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_FLAG, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_RESOURCE_MISC_SHARED,
@@ -41,6 +40,7 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::core::{HRESULT, Interface};
 
+use crate::ImportStats;
 use crate::yuv::{Nv12Converter, YuvConversion};
 use crate::{GpuContext, GpuError, Luid};
 
@@ -125,18 +125,6 @@ struct Slot {
     texture: wgpu::Texture,
     /// `free` fence value reached once this slot has been read; 0 if never used.
     free_after: u64,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportStats {
-    pub frames: u64,
-    /// GPU-side waits queued on D3D11 before reusing a slot still being read.
-    pub d3d11_waits: u64,
-    /// Always 0: the importer never waits on the CPU. Reported so that a
-    /// profile and the counters can be checked against each other.
-    pub cpu_waits: u64,
-    pub slots: usize,
 }
 
 /// Brings NV12 frames of a D3D11 device into wgpu as RGB.

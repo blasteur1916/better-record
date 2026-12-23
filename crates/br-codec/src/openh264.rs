@@ -1,7 +1,9 @@
 //! H.264 on the processor with Cisco's OpenH264 (BSD licence), for Linux.
 //!
-//! Same shape as the Media Foundation encoder: the front end converts and
+//! The encoder has the same shape as the Media Foundation one: the front end converts and
 //! queues without ever waiting, and a thread owns the encoder.
+
+mod decoder;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,6 +18,8 @@ use openh264::encoder::{
 use openh264::formats::YUVSlices;
 use openh264::{OpenH264API, Timestamp};
 use openh264_sys2::{ENCODER_OPTION_SVC_ENCODE_PARAM_EXT, SEncParamExt, SM_FIXEDSLCNUM_SLICE};
+
+pub use decoder::{OpenH264Decoder, VideoReader};
 
 use crate::i420::{self, Converter};
 use crate::{
@@ -231,10 +235,48 @@ impl OpenH264Encoder {
                 self.shared.dropped.fetch_add(1, Ordering::Relaxed);
                 Ok(Submitted::DroppedNoSlot)
             }
-            Err(TrySendError::Disconnected(_)) => Err(match self.done.try_recv() {
-                Ok(Err(e)) => e,
-                _ => CodecError::WorkerStopped("the encoder thread exited".into()),
-            }),
+            Err(TrySendError::Disconnected(_)) => Err(self.stopped()),
+        }
+    }
+
+    /// Like [`encode`](Self::encode), for work without a deadline (export):
+    /// waits for the encoder instead of dropping the frame. `Ok(false)` if
+    /// `cancelled` said so meanwhile. `time` is from the origin.
+    pub fn encode_waiting(
+        &mut self,
+        pixels: &[u8],
+        stride: usize,
+        valid: PhysicalSize,
+        time: MediaTime,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<bool, CodecError> {
+        let Some(input) = &self.input else {
+            return Err(CodecError::WorkerStopped("the encoder was finished".into()));
+        };
+        if time.is_negative() || self.last_time.is_some_and(|last| time <= last) {
+            return Err(CodecError::Unsupported("frame times must increase"));
+        }
+        if cancelled() {
+            return Ok(false);
+        }
+        let mut i420 = self.recycled.try_recv().unwrap_or_default();
+        self.converter
+            .convert(pixels, stride, valid, self.info.encoded_size, &mut i420)
+            .ok_or(CodecError::Unsupported("invalid frame size for conversion"))?;
+        // A few pictures at most: soon over.
+        if input.send(Input { i420, time }).is_err() {
+            return Err(self.stopped());
+        }
+        self.shared.submitted.fetch_add(1, Ordering::Relaxed);
+        self.last_time = Some(time);
+        Ok(true)
+    }
+
+    /// Why the thread is no longer there.
+    fn stopped(&self) -> CodecError {
+        match self.done.try_recv() {
+            Ok(Err(e)) => e,
+            _ => CodecError::WorkerStopped("the encoder thread exited".into()),
         }
     }
 

@@ -3,37 +3,36 @@
 //!
 //! ```text
 //! screen.mp4 ─► Mp4VideoReader (br-mux index, seek to keyframe)
-//!            ─► MfH264Decoder (DXVA, D3D11 device on the GPU's adapter)
-//!            ─► Nv12Importer (shared NV12 ring + shared fences, D3D11 ─► D3D12)
+//!            ─► the system's H.264 decoder ─► the GPU (the `source` module)
 //!            ─► NV12 to RGBA (colour from `colr`) ─► output texture
 //! ```
 //!
-//! The GPU device is the process's one (`GpuContext::acquire`); the D3D11
-//! device is created on the same adapter, which shared textures require.
+//! The GPU device is the process's one (`GpuContext::acquire`).
 //!
 //! Device loss (driver reset, TDR, removal) is detected on either device and
-//! rebuilds everything above on a new device: GPU context, D3D11 device,
-//! decoder, shared textures, fences and pipeline. The caller sees a new
+//! rebuilds everything above on a new device: GPU context, decoder, shared
+//! textures and pipeline. The caller sees a new
 //! output texture (and [`VideoPlayback::generation`] change), never a panic.
+
+#[cfg_attr(windows, path = "playback/d3d11.rs")]
+#[cfg_attr(not(windows), path = "playback/memory.rs")]
+mod source;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use br_capture::wgc::{AdapterLuid, AdapterSelection, D3D11Device};
-use br_codec::mf::{Mp4VideoReader, ReaderStats};
+use br_codec::reader::ReaderStats;
 use br_core::{ErrorCode, MediaTime, PhysicalSize};
-use br_gpu::d3d11::{ImportStats, Nv12Importer};
 use br_gpu::wgpu;
 use br_gpu::yuv::YuvConversion;
-use br_gpu::{AdapterRequest, GpuContext, GpuError};
+use br_gpu::{AdapterRequest, GpuContext, ImportStats};
 use serde::Serialize;
 
+use self::source::Source;
 use crate::EngineError;
 
 /// Consecutive rebuilds tried before a lost device is reported as an error.
 pub const MAX_REBUILDS: u32 = 3;
-/// NV12 slots between the decoder and the GPU device.
-const IMPORT_SLOTS: usize = 3;
 /// The frame's format: the video's non-linear values, as decoded. Sample it
 /// through a view of `OUTPUT_FORMAT.add_srgb_suffix()` (declared on the
 /// texture) to get linear light, as `br_render::Compositor` expects.
@@ -53,9 +52,7 @@ struct Pipeline {
     // Drop order: GPU users first, the devices last.
     output: wgpu::Texture,
     output_view: wgpu::TextureView,
-    importer: Nv12Importer,
-    /// Holds the decoder, and through it the D3D11 device.
-    reader: Mp4VideoReader,
+    source: Source,
     gpu: Arc<GpuContext>,
     conversion: YuvConversion,
 }
@@ -157,8 +154,8 @@ impl VideoPlayback {
 
     fn retire_pipeline(&mut self) {
         if let Some(p) = self.pipeline.take() {
-            let reader = p.reader.stats();
-            let import = p.importer.stats();
+            let reader = p.source.reader().stats();
+            let import = p.source.import_stats();
             let r = &mut self.previous.reader;
             r.seeks += reader.seeks;
             r.sequential += reader.sequential;
@@ -184,7 +181,7 @@ impl VideoPlayback {
     }
 
     pub fn size(&self) -> Option<PhysicalSize> {
-        self.pipeline.as_ref().map(|p| p.reader.size())
+        self.pipeline.as_ref().map(|p| p.source.reader().size())
     }
 
     pub fn conversion(&self) -> Option<YuvConversion> {
@@ -195,17 +192,17 @@ impl VideoPlayback {
     pub fn frame_times(&self) -> Vec<MediaTime> {
         self.pipeline
             .as_ref()
-            .map(|p| p.reader.frame_times().collect())
+            .map(|p| p.source.reader().frame_times().collect())
             .unwrap_or_default()
     }
 
     /// Decoder surfaces held right now (at most 1 between calls).
     pub fn frames_held(&self) -> usize {
-        self.pipeline.as_ref().map_or(0, |p| p.reader.frames_held())
+        self.pipeline.as_ref().map_or(0, |p| p.source.reader().frames_held())
     }
 
     pub fn hardware_decoding(&self) -> Option<bool> {
-        self.pipeline.as_ref().map(|p| p.reader.decoder_info().hardware)
+        self.pipeline.as_ref().map(|p| p.source.is_hardware())
     }
 
     pub fn stats(&self) -> PlaybackStats {
@@ -213,7 +210,7 @@ impl VideoPlayback {
         let (reader, import) = self
             .pipeline
             .as_ref()
-            .map(|p| (p.reader.stats(), p.importer.stats()))
+            .map(|p| (p.source.reader().stats(), p.source.import_stats()))
             .unwrap_or_default();
         let prev = &self.previous;
         s.reader = ReaderStats {
@@ -237,16 +234,8 @@ impl VideoPlayback {
 impl Pipeline {
     fn build(path: &Path, request: AdapterRequest) -> Result<Self, EngineError> {
         let gpu = GpuContext::acquire(request)?;
-        let luid = gpu
-            .info()
-            .luid
-            .ok_or(GpuError::Unsupported("video playback needs a D3D12 device"))?;
-        let d3d11 = D3D11Device::create(&AdapterSelection::Luid(AdapterLuid {
-            low: (luid.0 & 0xFFFF_FFFF) as u32,
-            high: ((luid.0 >> 32) as u32).cast_signed(),
-        }))?;
-        let reader = Mp4VideoReader::open(path, Arc::clone(&d3d11))?;
-        let conversion = match reader.colour() {
+        let source = Source::open(path, &gpu)?;
+        let conversion = match source.reader().colour() {
             Some(c) => YuvConversion::from_codes(c.matrix, c.full_range).unwrap_or_else(|| {
                 tracing::warn!(
                     "unsupported colour matrix {} in {}, assuming BT.709",
@@ -263,16 +252,7 @@ impl Pipeline {
                 YuvConversion::BT709_LIMITED
             }
         };
-        let size = reader.size();
-        let importer = Nv12Importer::new(
-            Arc::clone(&gpu),
-            d3d11.device(),
-            d3d11.immediate_context(),
-            size.width,
-            size.height,
-            IMPORT_SLOTS,
-            OUTPUT_FORMAT,
-        )?;
+        let size = source.reader().size();
         let output = gpu.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("br-engine: video frame"),
             size: wgpu::Extent3d {
@@ -296,28 +276,18 @@ impl Pipeline {
             "video playback of {} on {} (decoder: {})",
             path.display(),
             gpu.info().name,
-            if reader.decoder_info().hardware {
-                "DXVA"
-            } else {
-                "software"
-            }
+            if source.is_hardware() { "hardware" } else { "software" }
         );
         Ok(Self {
             output,
             output_view,
-            importer,
-            reader,
+            source,
             gpu,
             conversion,
         })
     }
 
     fn render(&mut self, time: MediaTime) -> Result<(), EngineError> {
-        // Seen before decoding: a removed device would fail anywhere below.
-        self.importer.check()?;
-        let frame = self.reader.frame_at(time)?;
-        self.importer
-            .import(&frame.texture, frame.subresource, &self.output_view, self.conversion)?;
-        Ok(())
+        self.source.render(time, &self.output_view, self.conversion)
     }
 }

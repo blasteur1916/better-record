@@ -210,14 +210,6 @@ impl Nv12Converter {
         target: &wgpu::TextureView,
         conversion: YuvConversion,
     ) {
-        let rows = conversion.rows();
-        let chroma_size = [source.width().div_ceil(2) as f32, source.height().div_ceil(2) as f32];
-        let mut bytes = Vec::with_capacity(PARAMS_SIZE as usize);
-        for v in rows.iter().flatten().chain(&chroma_size).chain(&[0.0, 0.0]) {
-            bytes.extend_from_slice(&v.to_le_bytes());
-        }
-        queue.write_buffer(&self.params, 0, &bytes);
-
         let plane = |format, aspect| {
             source.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("nv12 plane"),
@@ -228,17 +220,42 @@ impl Nv12Converter {
         };
         let luma = plane(wgpu::TextureFormat::R8Unorm, wgpu::TextureAspect::Plane0);
         let chroma = plane(wgpu::TextureFormat::Rg8Unorm, wgpu::TextureAspect::Plane1);
+        self.convert_planes(device, queue, encoder, &luma, &chroma, target, conversion);
+    }
+
+    /// Like [`convert`](Self::convert), from a texture for each plane: `R8Unorm`
+    /// luma, and `Rg8Unorm` chroma of half its size.
+    #[expect(clippy::too_many_arguments, reason = "what a draw call needs")]
+    pub fn convert_planes(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        luma: &wgpu::TextureView,
+        chroma: &wgpu::TextureView,
+        target: &wgpu::TextureView,
+        conversion: YuvConversion,
+    ) {
+        let rows = conversion.rows();
+        let size = luma.texture().size();
+        let chroma_size = [size.width.div_ceil(2) as f32, size.height.div_ceil(2) as f32];
+        let mut bytes = Vec::with_capacity(PARAMS_SIZE as usize);
+        for v in rows.iter().flatten().chain(&chroma_size).chain(&[0.0, 0.0]) {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        queue.write_buffer(&self.params, 0, &bytes);
+
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("nv12 to rgb"),
             layout: &self.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&luma),
+                    resource: wgpu::BindingResource::TextureView(luma),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&chroma),
+                    resource: wgpu::BindingResource::TextureView(chroma),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,

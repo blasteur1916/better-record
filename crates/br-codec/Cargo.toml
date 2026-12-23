@@ -41,6 +41,7 @@ windows = { workspace = true, features = ["Win32_Graphics_Direct3D11", "Win32_Gr
 [target.'cfg(target_os = "linux")'.dependencies]
 openh264 = { workspace = true }
 openh264-sys2 = { workspace = true }
+oxideav-aac = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }
@@ -48,6 +49,7 @@ objc2-core-foundation = { workspace = true }
 objc2-core-media = { workspace = true }
 objc2-core-video = { workspace = true }
 objc2-video-toolbox = { workspace = true }
+oxideav-aac = { workspace = true }
 
 [lints]
 workspace = true

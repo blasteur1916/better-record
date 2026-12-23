@@ -19,7 +19,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use br_audio::win::player::{Player, Sound};
+use br_audio::player::{Player, Sound};
 use br_core::{ErrorCode, MediaTime, PhysicalSize};
 use br_engine::export::ExportSource;
 use br_engine::lock::BundleLock;

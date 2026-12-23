@@ -296,6 +296,8 @@ impl GpuContext {
             return;
         }
         self.device.destroy();
+        // Other systems tell it when they are asked.
+        let _ = self.device.poll(wgpu::PollType::Poll);
     }
 }
 
