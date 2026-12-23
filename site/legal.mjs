@@ -59,7 +59,7 @@ export const pages = [
         ],
         [
           "This website",
-          "It has no cookies, no advertising and no audience measurement. Its host, Cloudflare, handles the technical data needed to show it and protect it, such as your IP address.",
+          "It has no cookies and no advertising. Its host, Cloudflare, handles the technical data needed to show it and protect it, such as your IP address. Cloudflare Web Analytics counts the visits (page, country, type of browser, site you come from, loading time) without cookies and without following you from one site to another. The page about downloads asks GitHub for its public numbers.",
         ],
         ["Children", "We do not collect information about anyone, children included."],
         [
@@ -119,7 +119,7 @@ export const pages = [
         ],
         [
           "Ce site",
-          "Il n'a ni cookie, ni publicité, ni mesure d'audience. Son hébergeur, Cloudflare, traite les données techniques nécessaires pour l'afficher et le protéger, comme ton adresse IP.",
+          "Il n'a ni cookie ni publicité. Son hébergeur, Cloudflare, traite les données techniques nécessaires pour l'afficher et le protéger, comme ton adresse IP. Cloudflare Web Analytics compte les visites (page, pays, type de navigateur, site d'où tu viens, temps de chargement) sans cookie et sans te suivre d'un site à l'autre. La page des téléchargements demande à GitHub ses chiffres publics.",
         ],
         ["Enfants", "Nous ne collectons d'informations sur personne, enfants compris."],
         [

@@ -272,6 +272,22 @@ pub fn open_google_drive(path: String) -> Result<(), AppError> {
         .map_err(|e| AppError::new(br_core::ErrorCode::Os, format!("cannot open the browser: {e}")))
 }
 
+/// Opens the form for a bug on the project's page, with the version and the
+/// system filled in. Nothing is sent before the user does it there.
+#[tauri::command]
+pub fn report_bug(app: AppHandle) -> Result<(), AppError> {
+    let system = match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        _ => "Linux",
+    };
+    let version = &app.package_info().version;
+    open::that_detached(format!(
+        "https://github.com/blasteur1916/better-record/issues/new?template=bug.yml&system={system}&version={version}"
+    ))
+    .map_err(|e| AppError::new(br_core::ErrorCode::Os, format!("cannot open the browser: {e}")))
+}
+
 /// Shows where the app writes what it does, to send with a problem.
 #[tauri::command]
 pub fn reveal_logs() -> Result<(), AppError> {

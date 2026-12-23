@@ -204,6 +204,16 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
               {t("Show logs")}
             </Button>
           </Row>
+          <Row icon="report" title={t("Something does not work?")} detail={t("Opens a form in your browser. Nothing is sent without you.")}>
+            <Button
+              size="sm"
+              onClick={() => {
+                call(commands.reportBug()).catch(failed);
+              }}
+            >
+              {t("Report a bug")}
+            </Button>
+          </Row>
         </Group>
       </div>
     </div>

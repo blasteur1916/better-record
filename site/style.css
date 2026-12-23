@@ -104,6 +104,11 @@ section{padding-top:clamp(112px,15vw,200px)}
 .legal ul{list-style:disc;padding-left:22px}
 .legal li::marker{color:var(--soft)}
 .legal a{color:var(--fg);text-decoration:underline;text-decoration-color:var(--soft);text-underline-offset:3px}
+.stats ul{list-style:none;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:44px}
+.stats li{margin:0;padding:26px;background:var(--panel);border-radius:24px}
+.stats b{display:block;color:var(--fg);font-size:2.6rem;font-weight:750;letter-spacing:-.04em;line-height:1.1}
+.stats table{width:100%;margin-top:36px;border-spacing:0;text-align:left}
+.stats th,.stats td{padding:13px 0;border-bottom:1px solid var(--line)}
 .faq{display:grid;grid-template-columns:4fr 7fr;gap:clamp(32px,6vw,88px)}
 details{border-bottom:1px solid var(--line)}
 details:first-child{border-top:1px solid var(--line)}

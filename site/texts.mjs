@@ -22,6 +22,15 @@ const en = {
     caption: "Same recording, no manual editing. Exported by the app.",
   },
   updated: "Last updated on",
+  stats: {
+    title: "Downloads",
+    text: "Counted by GitHub, where the app is downloaded from. The app itself sends no statistics.",
+    values: [["downloads", "downloads"], ["checks", "checks for a new version"], ["stars", "stars on GitHub"], ["issues", "open reports"]],
+    version: "Version",
+    note: "Updates count as downloads. The app looks for a new version each time it starts: that number gives an idea of how much it is used.",
+    none: "No version has been published yet.",
+    failed: "GitHub does not answer. Try again in a while.",
+  },
   pause: "Pause the video",
   play: "Play the video",
   zoom: {
@@ -131,6 +140,15 @@ const fr = {
     caption: "Le même enregistrement, sans montage à la main. Exporté par l'app.",
   },
   updated: "Dernière mise à jour :",
+  stats: {
+    title: "Téléchargements",
+    text: "Comptés par GitHub, d'où l'app est téléchargée. L'app elle-même n'envoie aucune statistique.",
+    values: [["downloads", "téléchargements"], ["checks", "recherches de mise à jour"], ["stars", "étoiles sur GitHub"], ["issues", "signalements ouverts"]],
+    version: "Version",
+    note: "Les mises à jour comptent comme des téléchargements. L'app cherche une nouvelle version à chaque démarrage : ce nombre donne une idée de son utilisation.",
+    none: "Aucune version n'est encore publiée.",
+    failed: "GitHub ne répond pas. Réessaie dans un moment.",
+  },
   pause: "Mettre la vidéo en pause",
   play: "Lire la vidéo",
   zoom: {

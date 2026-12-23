@@ -52,6 +52,11 @@ export const commands = {
 	 * beside the video, ready to be dropped in.
 	 */
 	openGoogleDrive: (path: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("open_google_drive", { path }, options)),
+	/**
+	 * Opens the form for a bug on the project's page, with the version and the
+	 * system filled in. Nothing is sent before the user does it there.
+	 */
+	reportBug: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_bug", undefined, options)),
 	/** Shows where the app writes what it does, to send with a problem. */
 	revealLogs: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_logs", undefined, options)),
 	/**

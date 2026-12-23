@@ -92,7 +92,7 @@ ${head}
 <a class="go" href="${home}#download">${t(x.nav.download)}</a>
 </nav></header>
 ${body}
-<footer><div class="wrap"><span>Better Record. ${t(x.footer.line)}</span><a href="${repository}">${t(x.footer.code)}</a><a href="${repository}/issues">${t(x.footer.issues)}</a>${pages.map((p) => `<a href="${up}${x.path}${p.path}">${t(p[x.lang].title)}</a>`).join("")}<a href="${toOther}" lang="${other.lang}" hreflang="${other.lang}">${x.other.name}</a></div></footer>
+<footer><div class="wrap"><span>Better Record. ${t(x.footer.line)}</span><a href="${repository}">${t(x.footer.code)}</a><a href="${repository}/issues/new?template=bug.yml">${t(x.footer.issues)}</a>${pages.map((p) => `<a href="${up}${x.path}${p.path}">${t(p[x.lang].title)}</a>`).join("")}<a href="${toOther}" lang="${other.lang}" hreflang="${other.lang}">${x.other.name}</a></div></footer>
 </body>
 </html>
 `;
@@ -122,6 +122,22 @@ function legal(x, page) {
 <p class="note">${t(x.updated)} ${p.date}</p>
 ${p.parts.map(([title, ...contents]) => `<h2>${t(title)}</h2>${contents.map(part).join("")}`).join("\n")}
 </main>`,
+  });
+}
+
+/** How many times the app was downloaded, from GitHub's own public count. */
+function stats(x) {
+  const s = x.stats;
+  return frame(x, {
+    file: "stats/",
+    title: `${s.title} - Better Record`,
+    description: s.text,
+    head: '<meta name="robots" content="noindex">',
+    body: `<main id="main" class="wrap legal stats"><h1>${t(s.title)}</h1><p class="lead">${t(s.text)}</p>
+<div id="stats"><ul>${s.values.map(([name, label]) => `<li><b data-value="${name}">-</b>${t(label)}</li>`).join("")}</ul>
+<table hidden><thead><tr><th>${t(s.version)}</th><th>Windows</th><th>Linux</th><th>macOS</th></tr></thead><tbody></tbody></table>
+<p class="note" hidden>${t(s.note)}</p><p class="none" hidden>${t(s.none)}</p><p class="failed" hidden>${t(s.failed)}</p></div></main>
+<script type="module">${read("stats.js")}</script>`,
   });
 }
 
@@ -212,6 +228,8 @@ function page(x) {
 for (const language of languages) {
   mkdirSync(out + language.path, { recursive: true });
   writeFileSync(`${out}${language.path}index.html`, page(language));
+  mkdirSync(`${out}${language.path}stats`, { recursive: true });
+  writeFileSync(`${out}${language.path}stats/index.html`, stats(language));
   for (const p of pages) {
     mkdirSync(out + language.path + p.path, { recursive: true });
     writeFileSync(`${out}${language.path}${p.path}index.html`, legal(language, p));
