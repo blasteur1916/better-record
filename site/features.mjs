@@ -49,7 +49,7 @@ export const groups = [
       ["16:9, 1:1 and 9:16 formats", "Formats 16:9, 1:1 et 9:16", yes, yes, yes],
       ["Cuts, speed, undo and redo", "Coupes, vitesse, annuler et rétablir", yes, yes, yes],
       ["Blurred areas", "Zones floutées", yes, yes, yes],
-      ["Private information found for you, to blur it", "Infos privées trouvées pour toi, à flouter", yes, but("After a 13 MB download", "Après un téléchargement de 13 Mo"), yes],
+      ["Private information found for you, to blur it", "Infos privées trouvées pour toi, à flouter", yes, but("After a 13 MB download", "Après un téléchargement de 13 Mo"), but("Misses small text for now", "Rate les petits textes pour l'instant")],
       ["Shortcuts shown in the video", "Raccourcis affichés dans la vidéo", yes, x11, permission],
       ["Webcam that places itself", "Webcam qui se place seule", yes, yes, yes],
       ["Noise removal and clearer voice", "Bruit de fond enlevé et voix plus claire", yes, yes, yes],

@@ -109,7 +109,7 @@ system.
 | 16:9, 1:1 and 9:16 formats | Yes | Yes | Yes |
 | Cuts, speed, undo and redo | Yes | Yes | Yes |
 | Blurred areas | Yes | Yes | Yes |
-| Private information found for you, to blur it | Yes | Yes, after a 13 MB download | Yes |
+| Private information found for you, to blur it | Yes | Yes, after a 13 MB download | Yes, Misses small text for now |
 | Shortcuts shown in the video | Yes | Yes, on X11 | Yes, with a permission |
 | Webcam that places itself | Yes | Yes | Yes |
 | Noise removal and clearer voice | Yes | Yes | Yes |
