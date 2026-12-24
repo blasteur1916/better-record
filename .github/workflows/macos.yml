@@ -91,6 +91,8 @@ jobs:
       - name: Use the app
         if: ${{ !cancelled() }}
         run: |
+          # Machines come with several display sizes; the places below are for one.
+          swift .github/display.swift 1920 1080
           brew install --quiet cliclick
           mkdir -p shots
           ("target/release/bundle/macos/Better Record.app/Contents/MacOS/better-record" > app.log 2>&1 &)

@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "br-audio"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "block2",
  "br-core",
@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "br-capture"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "block2",
  "br-core",
@@ -512,6 +512,7 @@ dependencies = [
  "objc2-screen-capture-kit",
  "pipewire",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tracing",
  "windows",
@@ -521,7 +522,7 @@ dependencies = [
 
 [[package]]
 name = "br-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "br-capture",
  "br-codec",
@@ -545,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "br-codec"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "block2",
  "br-capture",
@@ -580,7 +581,7 @@ dependencies = [
 
 [[package]]
 name = "br-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -589,7 +590,7 @@ dependencies = [
 
 [[package]]
 name = "br-desktop"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "br-audio",
  "br-capture",
@@ -638,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "br-engine"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "br-audio",
  "br-capture",
@@ -664,7 +665,7 @@ dependencies = [
 
 [[package]]
 name = "br-gpu"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "br-core",
  "pollster",
@@ -677,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "br-input"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "br-core",
  "br-platform",
@@ -704,7 +705,7 @@ dependencies = [
 
 [[package]]
 name = "br-mux"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "br-capture",
  "br-codec",
@@ -717,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "br-platform"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "block2",
  "br-core",
@@ -739,7 +740,7 @@ dependencies = [
 
 [[package]]
 name = "br-privacy"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "br-core",
  "objc2",
@@ -762,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "br-project"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "br-core",
  "serde",
@@ -775,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "br-render"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "br-codec",
  "br-core",
@@ -791,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "br-share"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "br-core",
@@ -808,7 +809,7 @@ dependencies = [
 
 [[package]]
 name = "br-speech"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "br-audio",
  "br-core",

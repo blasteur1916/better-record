@@ -38,6 +38,8 @@ struct Follower {
     /// Handles of the shapes seen, by picture.
     known: HashMap<(u32, u32, [u32; 2], Vec<u8>), usize>,
     position: (i32, i32),
+    /// Some desktops never tell the place: a click would be put in the corner.
+    located: bool,
     cursor: Option<(usize, bool)>,
 }
 
@@ -56,6 +58,7 @@ pub(crate) fn run(
         shapes,
         known: HashMap::new(),
         position: (0, 0),
+        located: false,
         cursor: None,
     };
     let _ = ready.send(Ok(ScaleFactor::IDENTITY));
@@ -73,7 +76,7 @@ pub(crate) fn run(
             follower.hear(news, origin);
         }
         for kind in mice.wait(TURN) {
-            follower.push(SystemClock.now(), kind);
+            follower.press(SystemClock.now(), kind);
         }
     }
 }
@@ -93,10 +96,18 @@ impl Follower {
         }
     }
 
+    /// A button or a wheel, which only mean something at a known place.
+    fn press(&mut self, time: MonoTime, kind: RawKind) {
+        if self.located {
+            self.push(time, kind);
+        }
+    }
+
     fn hear(&mut self, news: PointerNews, origin: MonoTime) {
         match news {
             PointerNews::Moved { time, x, y } => {
                 self.position = (x, y);
+                self.located = true;
                 self.push(time.max(origin), RawKind::Move);
             }
             PointerNews::Shaped { time, shape } => {
@@ -152,5 +163,45 @@ impl Follower {
                 });
                 next
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use br_project::input_log::MouseButton;
+
+    use super::*;
+
+    #[test]
+    fn a_click_without_a_place_is_not_put_in_the_corner() {
+        let (ring, mut events) = rtrb::RingBuffer::new(8);
+        let (shapes, _shapes) = std::sync::mpsc::channel();
+        let mut follower = Follower {
+            ring,
+            dropped: Arc::default(),
+            shapes,
+            known: HashMap::new(),
+            position: (0, 0),
+            located: false,
+            cursor: None,
+        };
+        let click = RawKind::Button {
+            button: MouseButton::Left,
+            down: true,
+        };
+        let time = MonoTime::from_nanos;
+        follower.press(time(1), click);
+        assert!(events.pop().is_err());
+
+        let moved = PointerNews::Moved {
+            time: time(2),
+            x: 30,
+            y: 40,
+        };
+        follower.hear(moved, time(0));
+        follower.press(time(3), click);
+        assert_eq!(events.pop().unwrap().kind, RawKind::Move);
+        let event = events.pop().unwrap();
+        assert_eq!((event.kind, event.x, event.y), (click, 30, 40));
     }
 }

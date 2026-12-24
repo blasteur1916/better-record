@@ -98,13 +98,18 @@ fn a_window_is_recorded_until_it_closes() {
             .success()
     );
     let start = Instant::now();
+    let mut last = None;
     let window = loop {
         let list = br_platform::list_windows().unwrap();
-        if let Some(w) = list.into_iter().find(|w| w.executable.as_deref() == Some("Calculator")) {
+        // It changes size while it opens.
+        let found = list.into_iter().find(|w| w.executable.as_deref() == Some("Calculator"));
+        if let Some(w) = found
+            && last.replace(w.bounds) == Some(w.bounds)
+        {
             break w;
         }
         assert!(start.elapsed() < Duration::from_secs(20), "the window did not open");
-        sleep(Duration::from_millis(200));
+        sleep(Duration::from_secs(1));
     };
     eprintln!("{window:#?}");
     let tmp = tempfile::tempdir().unwrap();

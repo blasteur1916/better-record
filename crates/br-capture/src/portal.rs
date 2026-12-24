@@ -7,6 +7,7 @@
 //! what it shows last.
 
 mod dialog;
+mod hyprland;
 mod shortcut;
 mod stream;
 
@@ -35,6 +36,8 @@ pub struct PortalCapture {
     begun: Arc<AtomicBool>,
     pointer: PointerFeed,
     thread: Option<JoinHandle<()>>,
+    /// Asks the compositor for the pointer that the portal does not tell.
+    follower: Option<JoinHandle<()>>,
     /// The desktop stops sending when this goes.
     _picked: Picked,
 }
@@ -49,6 +52,7 @@ impl PortalCapture {
         let shared = Arc::new(Shared::default());
         let begun = Arc::new(AtomicBool::new(false));
         let remote = picked.open_remote()?;
+        let places = news.clone();
         let thread = std::thread::Builder::new()
             .name("portal-capture".into())
             .spawn({
@@ -79,12 +83,23 @@ impl PortalCapture {
             begun,
             pointer,
             thread: Some(thread),
+            follower: None,
             _picked: picked.clone(),
         };
         capture.info.initial_size = opened
             .recv_timeout(FIRST_PICTURE)
             .map_err(|_| CaptureError::Unsupported("the desktop sent no picture"))??;
         *lock(&capture.shared.last_size) = capture.info.initial_size;
+        if picked.what() == What::Display
+            && !picked.pointer_apart()
+            && let Some(socket) = hyprland::socket()
+        {
+            let (shared, size) = (Arc::clone(&capture.shared), capture.info.initial_size);
+            capture.follower = std::thread::Builder::new()
+                .name("hyprland-pointer".into())
+                .spawn(move || hyprland::follow(&socket, size, &places, &shared))
+                .ok();
+        }
         Ok(capture)
     }
 
@@ -112,7 +127,7 @@ impl PortalCapture {
 impl Drop for PortalCapture {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Release);
-        if let Some(thread) = self.thread.take() {
+        for thread in [self.thread.take(), self.follower.take()].into_iter().flatten() {
             let _ = thread.join();
         }
     }
