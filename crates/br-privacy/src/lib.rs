@@ -2,7 +2,7 @@
 //! passwords and keys. Everything happens on this computer.
 //!
 //! - [`Reader`]: the words of a picture, and where they are.
-//! - [`find`]: which of them are private.
+//! - [`mod@find`]: which of them are private.
 //! - [`follow`]: where each one is from picture to picture.
 //!
 //! It can miss some: what it finds is proposed to the user, who decides.
