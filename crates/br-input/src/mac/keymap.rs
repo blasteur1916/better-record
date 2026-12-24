@@ -20,6 +20,18 @@ pub(super) fn modifier(code: i64) -> Option<(u16, u64)> {
     })
 }
 
+/// The key codes of [`modifier`], and their keys.
+pub(super) const MODIFIERS: [(u16, u16); 8] = [
+    (54, vk::RWIN),
+    (55, vk::LWIN),
+    (56, vk::LSHIFT),
+    (58, vk::LMENU),
+    (59, vk::LCONTROL),
+    (60, vk::RSHIFT),
+    (61, vk::RMENU),
+    (62, vk::RCONTROL),
+];
+
 /// The keys that are the same on every layout.
 pub(super) fn special(code: i64) -> Option<u16> {
     Some(match code {
@@ -115,5 +127,12 @@ mod tests {
         let bits: Vec<u64> = (0..128).filter_map(modifier).map(|(_, bit)| bit).collect();
         assert_eq!(bits.len(), 8);
         assert_eq!(bits.iter().fold(0, |a, b| a ^ b).count_ones(), 8);
+    }
+
+    #[test]
+    fn the_modifiers_are_the_same_in_both_lists() {
+        for (code, key) in MODIFIERS {
+            assert_eq!(modifier(code.into()).map(|m| m.0), Some(key));
+        }
     }
 }

@@ -107,7 +107,7 @@ fn render_strip(video: &Path, duration: i64) -> Result<Vec<u8>, AppError> {
     encode_png(&strip, TILES * TILE_WIDTH, height)
 }
 
-fn frame_rgba(playback: &mut VideoPlayback, at: MediaTime) -> Result<(Vec<u8>, u32, u32), AppError> {
+pub(crate) fn frame_rgba(playback: &mut VideoPlayback, at: MediaTime) -> Result<(Vec<u8>, u32, u32), AppError> {
     let texture = playback.frame_at(at)?.clone();
     let gpu = Arc::clone(
         playback

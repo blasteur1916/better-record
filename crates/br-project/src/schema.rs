@@ -193,6 +193,8 @@ pub struct Edit {
     #[serde(default)]
     pub shortcuts: ShortcutStyle,
     #[serde(default)]
+    pub drawings: DrawingStyle,
+    #[serde(default)]
     pub webcam: WebcamStyle,
     #[serde(default)]
     pub captions: Captions,
@@ -201,6 +203,22 @@ pub struct Edit {
     pub cursor: CursorStyle,
     #[serde(default)]
     pub audio: AudioStyle,
+}
+
+/// The lines drawn with the mouse while recording (`crate::drawing`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DrawingStyle {
+    pub show: bool,
+    pub color: Color,
+}
+
+impl Default for DrawingStyle {
+    fn default() -> Self {
+        Self {
+            show: false,
+            color: Color::rgb(0x8B, 0x6B, 0xFF),
+        }
+    }
 }
 
 /// What is said, written at the bottom of the video.

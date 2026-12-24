@@ -8,10 +8,14 @@ const MAX_WAITING = 100;
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-/** A picture of the user's belongs to its recording, and shortcuts to theirs. */
+/** What belongs to one recording: the shortcuts used, and whether it was drawn on. */
+const OWN: readonly string[] = ["hiddenShortcuts", "showDrawings"] satisfies (keyof Appearance)[];
+
+/** A picture of the user's belongs to its recording too. */
 function styleOf(appearance: Appearance): Partial<Appearance> {
   const style: Partial<Appearance> = { ...appearance };
   delete style.hiddenShortcuts;
+  delete style.showDrawings;
   if (appearance.background.kind === "image") delete style.background;
   return style;
 }
@@ -41,7 +45,7 @@ export function saveStyle(appearance: Appearance | null, store: Store = localSto
 export function withStyle(appearance: Appearance, style: Partial<Appearance>): Appearance {
   const kept = new Map<string, unknown>(Object.entries(style));
   const changed = Object.entries(appearance)
-    .filter(([key, now]) => key !== "hiddenShortcuts" && typeof kept.get(key) === typeof now && kept.get(key) !== null)
+    .filter(([key, now]) => !OWN.includes(key) && typeof kept.get(key) === typeof now && kept.get(key) !== null)
     .map(([key]) => [key, kept.get(key)] as const);
   return { ...appearance, ...(Object.fromEntries(changed) as Partial<Appearance>) };
 }

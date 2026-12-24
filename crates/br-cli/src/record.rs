@@ -31,6 +31,12 @@ pub(crate) struct RecordArgs {
     /// Defaults to the primary display.
     #[arg(long, conflicts_with = "window")]
     display: Option<String>,
+    /// With several displays, goes to the one where the pointer is.
+    #[arg(long, conflicts_with_all = ["window", "dry"])]
+    follow_pointer: bool,
+    /// The mouse draws while Ctrl and Alt are held.
+    #[arg(long, conflicts_with = "dry")]
+    drawing: bool,
     /// Window to capture, by the id shown in `br probe` (e.g. 0x1a2b3c).
     #[arg(long)]
     window: Option<String>,

@@ -186,7 +186,12 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
                     }
                     return;
                 }
+                let drawing = s.modifiers.draws();
                 if s.modifiers.update(key, down) {
+                    // A line ends when the keys go up, not at the next move.
+                    if drawing != s.modifiers.draws() {
+                        s.push(now, RawKind::Move);
+                    }
                     return;
                 }
                 if up {
@@ -237,7 +242,7 @@ fn poll_cursor() {
         let current = match &s.geometry_source {
             Some(GeometrySource::Window(id)) => br_platform::win32::window_geometry(*id),
             Some(GeometrySource::Display(id)) => br_platform::win32::display_geometry(id),
-            None => None,
+            Some(GeometrySource::Stage(_)) | None => None,
         };
         if let Some((rect, scale)) = current
             && s.geometry != Some((rect, scale))

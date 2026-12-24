@@ -3,6 +3,7 @@
 
 pub(crate) mod awake;
 mod desktop;
+pub(crate) mod ink;
 pub(crate) mod preview;
 mod shareable;
 

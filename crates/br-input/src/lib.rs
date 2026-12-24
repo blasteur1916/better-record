@@ -15,6 +15,7 @@ mod mac;
 pub mod merge;
 mod raw;
 mod recorder;
+mod stage;
 #[cfg(unix)]
 mod threaded;
 #[cfg(windows)]
@@ -31,6 +32,7 @@ use serde::Serialize;
 pub use br_project::tracks::HIDDEN_CURSOR;
 #[cfg(target_os = "linux")]
 pub use fed::warm_up;
+pub use stage::{Placed, Stage};
 #[cfg(unix)]
 pub use threaded::InputRecorder;
 
@@ -80,6 +82,8 @@ impl InputPaths {
 pub enum GeometrySource {
     Display(DisplayId),
     Window(WindowId),
+    /// Told by the recording, which goes from display to display.
+    Stage(Stage),
     /// Told by the capture itself, with the pointer.
     #[cfg(target_os = "linux")]
     Feed(br_platform::PointerFeed),
@@ -98,6 +102,8 @@ pub struct InputOptions {
     /// and not by a keyboard. They were not pressed, so a recording leaves
     /// them out; the tests need them. Only Windows tells them apart.
     pub synthetic_shortcuts: bool,
+    /// Shows on the screen what is drawn with the mouse.
+    pub ink: Option<br_platform::ink::Ink>,
     /// Left out: the app's own shortcut.
     pub own_shortcut: Option<Chord>,
 }

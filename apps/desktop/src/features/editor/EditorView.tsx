@@ -26,6 +26,7 @@ import type { Exporting } from "./useExport";
 import type { Sharing } from "./useShare";
 import { useCaptions } from "./useCaptions";
 import { useFilmstrip } from "./useFilmstrip";
+import { usePrivacy } from "./usePrivacy";
 import { useSceneAssets } from "./useSceneAssets";
 import { WebcamPanel } from "./WebcamPanel";
 import { ZoomPanel } from "./ZoomPanel";
@@ -108,6 +109,7 @@ export function EditorView({
   const making = useCaptions(project?.path ?? null, (lines) => {
     if (project) onCaptions({ ...project.captions, show: true, lines });
   });
+  const searching = usePrivacy(project?.path ?? null);
   const ready = project !== null && !opening;
   const revealPath = (path: string) => {
     call(commands.revealInFolder(path)).catch((e: unknown) => {
@@ -393,6 +395,8 @@ export function EditorView({
                 onSelect={select}
                 onChange={onBlurs}
                 onAdd={addBlur}
+                searching={searching}
+                onSeek={(ms) => { seek(toOutput(clips, ms)); }}
                 onRemove={removeBlur}
               />
             ) : tool === "clips" ? (

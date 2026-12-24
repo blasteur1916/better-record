@@ -29,6 +29,8 @@ use br_core::{MediaTime, MonoTime, MonotonicClock};
 use br_input::{GeometrySource, InputOptions, InputPaths, InputStats};
 use br_mux::MuxStats;
 use br_platform::SystemClock;
+use br_platform::ink::{Ink, InkStyle};
+use br_project::drawing;
 use br_project::schema::{
     AudioTrack, AudioTracks, CaptureGeometry, CaptureSource, Clip, ColorInfo, InputTrack, RecordingStatus, Segment,
     VideoCodec, VideoTrack,
@@ -39,6 +41,7 @@ use serde::Serialize;
 use crate::EngineError;
 use crate::backend::{self, Capture, Encoder, Frame, InputRecorder, Prepared};
 pub use crate::backend::{Adapter, CaptureInfo};
+use crate::follow::Follower;
 use crate::lock::BundleLock;
 use crate::video_file::{VideoFile, Written};
 use crate::webcam::WebcamRecorder;
@@ -56,6 +59,11 @@ pub struct RecordingConfig {
     /// The `.brec` directory to create. It must not exist.
     pub bundle: PathBuf,
     pub target: CaptureTarget,
+    /// Goes to the display where the pointer is. For a display, when there
+    /// are several.
+    pub follow_pointer: bool,
+    /// The mouse draws while Ctrl and Alt are held (`br_project::drawing`).
+    pub drawing: bool,
     /// Frame rate to guarantee while content moves (see `br_capture::frame_interval`).
     pub fps: u32,
     pub encoder: EncoderPreference,
@@ -282,6 +290,7 @@ impl RecordingSession {
             mut encoder,
             interval,
             fps,
+            open,
         } = backend::prepare(config, display.as_ref())?;
         let capture_info = capture.info().clone();
         let encoder_info = encoder.info().clone();
@@ -294,7 +303,17 @@ impl RecordingSession {
             .map(|id| WebcamRecorder::prepare(id, bundle.resolve(&seg.webcam)))
             .transpose()?
             .unzip();
+        let follow = match (&config.target, &display) {
+            (CaptureTarget::Display(_), Some(current)) if config.follow_pointer => {
+                let displays = br_platform::list_displays()?;
+                let stage = br_input::Stage::default();
+                (displays.len() > 1).then(|| (stage.clone(), Follower::new(stage, open, displays, current)))
+            }
+            _ => None,
+        };
+        let (stage, follow) = follow.unzip();
         let geometry_source = match &config.target {
+            CaptureTarget::Display(_) if stage.is_some() => GeometrySource::Stage(stage.unwrap_or_default()),
             CaptureTarget::Display(id) => GeometrySource::Display(id.clone()),
             CaptureTarget::Window(id) => GeometrySource::Window(*id),
             #[cfg(target_os = "linux")]
@@ -349,6 +368,17 @@ impl RecordingSession {
             },
             audio,
         });
+        project.edit.drawings.show = config.drawing;
+        let color = project.edit.drawings.color;
+        let ink = config.drawing.then(|| {
+            Ink::start(InkStyle {
+                color: [color.r, color.g, color.b],
+                width: drawing::WIDTH,
+                stays: Duration::from_nanos(drawing::STAYS.unsigned_abs()),
+                goes: Duration::from_nanos(drawing::GOES.unsigned_abs()),
+            })
+        });
+        let ink = ink.flatten();
         bundle.write_project(&project)?;
 
         // Start gate: one origin for input and video, taken when everything is ready.
@@ -360,6 +390,7 @@ impl RecordingSession {
             geometry: Some(geometry_source),
             flush_interval: INPUT_FLUSH,
             synthetic_shortcuts: false,
+            ink,
             own_shortcut: config.own_shortcut,
         })?;
         capture.begin()?;
@@ -373,6 +404,9 @@ impl RecordingSession {
         let progress = Arc::new(SharedProgress::default());
         let pump = Pump {
             capture,
+            closed: CaptureStats::default(),
+            follow,
+            last: None,
             encoder,
             file: VideoFile::new(bundle.resolve(&seg.video), fps),
             stop: Arc::clone(&stop),
@@ -592,6 +626,11 @@ struct SharedPause {
 /// The frame loop: capture → encoder → muxer, on its own thread.
 struct Pump {
     capture: Capture,
+    /// Of the displays recorded before this one.
+    closed: CaptureStats,
+    follow: Option<Follower>,
+    /// The time of the last frame encoded.
+    last: Option<MonoTime>,
     encoder: Encoder,
     file: VideoFile,
     stop: Arc<AtomicBool>,
@@ -609,14 +648,17 @@ impl Pump {
             let paused = self.pause.paused.load(Ordering::Acquire);
             if !paused && let Some(frame) = held.take() {
                 let resumed = MonoTime::from_nanos(self.pause.resumed_at.load(Ordering::Relaxed));
-                backend::encode(&mut self.encoder, &frame, frame.timing.pts.max(resumed))?;
+                self.encode(&frame, frame.timing.pts.max(resumed))?;
                 self.progress.frames.fetch_add(1, Ordering::Relaxed);
+            }
+            if !paused {
+                self.follow_pointer()?;
             }
             match self.capture.frames().recv_timeout(POLL) {
                 Ok(frame) if paused => held = Some(frame),
                 Ok(frame) => {
                     // Never waits: a busy encoder drops and counts.
-                    backend::encode(&mut self.encoder, &frame, frame.timing.pts)?;
+                    self.encode(&frame, frame.timing.pts)?;
                     self.progress.frames.fetch_add(1, Ordering::Relaxed);
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -634,7 +676,8 @@ impl Pump {
 
         drop(held);
         // 2. Capture off: dropping the session returns every buffer.
-        let capture = self.capture.stats();
+        drop(self.follow);
+        let capture = sum(&self.closed, &self.capture.stats());
         drop(self.capture);
         // 3. Drain: every queued frame is encoded (bounded by the encoder's drain timeout).
         let (rest, encoder) = self.encoder.finish()?;
@@ -651,6 +694,50 @@ impl Pump {
             end_reason,
             packets_before_keyframe,
         })
+    }
+}
+
+impl Pump {
+    /// `false` if the encoder was busy.
+    fn encode(&mut self, frame: &Frame, pts: MonoTime) -> Result<bool, EngineError> {
+        let taken = backend::encode(&mut self.encoder, frame, pts)?;
+        if taken {
+            self.last = Some(self.last.map_or(pts, |last| last.max(pts)));
+        }
+        Ok(taken)
+    }
+
+    /// Goes on with the display where the pointer is, once it is ready.
+    fn follow_pointer(&mut self) -> Result<(), EngineError> {
+        let Some(follow) = &mut self.follow else { return Ok(()) };
+        let Some(ready) = follow.turn() else { return Ok(()) };
+        let time = ready.time(self.last);
+        let Some(frame) = &ready.frame else { return Ok(()) };
+        // Its only picture, if nothing moves there: when the encoder is
+        // busy, the previous display goes on until the next turn.
+        if !backend::encode(&mut self.encoder, frame, time)? {
+            return Ok(());
+        }
+        ready.frame = None;
+        self.last = Some(time);
+        self.progress.frames.fetch_add(1, Ordering::Relaxed);
+        if let Some(next) = follow.switched(time) {
+            let previous = std::mem::replace(&mut self.capture, next);
+            self.closed = sum(&self.closed, &previous.stats());
+            crate::follow::close(previous);
+        }
+        Ok(())
+    }
+}
+
+fn sum(a: &CaptureStats, b: &CaptureStats) -> CaptureStats {
+    CaptureStats {
+        delivered: a.delivered + b.delivered,
+        dropped_backpressure: a.dropped_backpressure + b.dropped_backpressure,
+        pool_starvations: a.pool_starvations + b.pool_starvations,
+        resizes: a.resizes + b.resizes,
+        callback_errors: a.callback_errors + b.callback_errors,
+        last_content_size: b.last_content_size,
     }
 }
 

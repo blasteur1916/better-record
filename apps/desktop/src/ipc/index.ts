@@ -12,6 +12,7 @@ export type {
   AppError,
   Appearance,
   BlurBlock,
+  PrivateItem,
   CaptionBlock,
   CaptionSettings,
   VoiceModel,

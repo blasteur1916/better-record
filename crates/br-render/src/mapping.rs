@@ -32,6 +32,16 @@ struct Sample {
     y: f64,
     size: PhysicalSize,
     scale: ScaleFactor,
+    cut: bool,
+}
+
+/// The recording goes on with another display.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cut {
+    pub time: MediaTime,
+    /// Where the new display is from the previous one: right or left (1 or
+    /// -1), or else below or above.
+    pub towards: [f64; 2],
 }
 
 /// The captured area at one time.
@@ -62,24 +72,50 @@ pub struct VideoPoint {
 pub struct CaptureMapping {
     encoded: PhysicalSize,
     samples: Vec<Sample>,
+    cuts: Vec<Cut>,
 }
 
 impl CaptureMapping {
     /// `encoded` is the video's size (`br_codec::nv12::encoded_size` of the
     /// initial geometry, as the MP4 records it).
     pub fn new(initial: CaptureGeometry, track: &GeometryTrack, encoded: PhysicalSize) -> Self {
-        let sample = |time, rect: br_core::PhysicalRect, scale| Sample {
+        let sample = |time, rect: br_core::PhysicalRect, scale, cut| Sample {
             time,
             x: f64::from(rect.x),
             y: f64::from(rect.y),
             size: PhysicalSize::new(rect.width, rect.height),
             scale,
+            cut,
         };
-        let mut samples = vec![sample(MediaTime::ZERO, initial.rect, initial.scale)];
-        samples.extend(track.changes.iter().map(|c| sample(c.time, c.rect, c.scale)));
+        let mut samples = vec![sample(MediaTime::ZERO, initial.rect, initial.scale, false)];
+        samples.extend(track.changes.iter().map(|c| sample(c.time, c.rect, c.scale, c.cut)));
         // A track that fails validation (out of order) is used in time order.
         samples.sort_by_key(|s| s.time);
-        Self { encoded, samples }
+        let cuts = samples
+            .windows(2)
+            .filter(|pair| pair[1].cut)
+            .map(|pair| Cut {
+                time: pair[1].time,
+                towards: direction(&pair[0], &pair[1]),
+            })
+            .collect();
+        Self { encoded, samples, cuts }
+    }
+
+    /// When another display starts to be recorded, in time order.
+    pub fn cuts(&self) -> &[Cut] {
+        &self.cuts
+    }
+
+    /// The time around `time` without a change of display: its first
+    /// nanosecond, and the one after its last.
+    pub fn shot(&self, time: MediaTime) -> (i64, i64) {
+        let next = self.cuts.partition_point(|c| c.time <= time);
+        let at = |i: usize| self.cuts.get(i).map(|c| c.time.as_nanos());
+        (
+            next.checked_sub(1).and_then(at).unwrap_or(i64::MIN),
+            at(next).unwrap_or(i64::MAX),
+        )
     }
 
     pub fn encoded_size(&self) -> PhysicalSize {
@@ -96,6 +132,7 @@ impl CaptureMapping {
             scale: a.scale,
         };
         if let Some(b) = self.samples.get(i + 1)
+            && !b.cut
             && a.size == b.size
             && a.scale == b.scale
             && time > a.time
@@ -129,6 +166,22 @@ impl CaptureMapping {
     }
 }
 
+fn direction(from: &Sample, to: &Sample) -> [f64; 2] {
+    let middle = |s: &Sample| {
+        [
+            s.x + f64::from(s.size.width) / 2.0,
+            s.y + f64::from(s.size.height) / 2.0,
+        ]
+    };
+    let (a, b) = (middle(from), middle(to));
+    let (x, y) = (b[0] - a[0], b[1] - a[1]);
+    if x.abs() >= y.abs() {
+        [1.0_f64.copysign(x), 0.0]
+    } else {
+        [0.0, 1.0_f64.copysign(y)]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use br_core::PhysicalRect;
@@ -149,7 +202,30 @@ mod tests {
             time: MediaTime::from_nanos(ms * 1_000_000),
             rect: g.rect,
             scale: g.scale,
+            cut: false,
         }
+    }
+
+    #[test]
+    fn another_display_is_a_cut() {
+        let cut = |ms, x, y| GeometryChange {
+            cut: true,
+            ..change(ms, x, y, 1920, 1080, 1.0)
+        };
+        let track = GeometryTrack {
+            changes: vec![cut(50, 1920, 200), cut(5000, 0, 0), cut(9000, 100, -1080)],
+        };
+        let m = CaptureMapping::new(geometry(0, 0, 1920, 1080, 1.0), &track, PhysicalSize::new(1920, 1080));
+        let towards: Vec<_> = m.cuts().iter().map(|c| c.towards).collect();
+        assert_eq!(towards, [[1.0, 0.0], [-1.0, 0.0], [0.0, -1.0]]);
+        // Held until the cut: the picture never slides from one to the other.
+        assert_eq!(m.area_at(ms(49)).x, 0.0);
+        assert_eq!(m.area_at(ms(50)).x, 1920.0);
+        assert!(!m.to_video(ms(49), 2000.0, 300.0).inside);
+        assert_eq!(m.to_video(ms(50), 2000.0, 300.0).x, 80.0);
+        assert_eq!(m.shot(ms(49)), (i64::MIN, 50_000_000));
+        assert_eq!(m.shot(ms(50)), (50_000_000, 5_000_000_000));
+        assert_eq!(m.shot(ms(9000)), (9_000_000_000, i64::MAX));
     }
 
     fn ms(v: i64) -> MediaTime {

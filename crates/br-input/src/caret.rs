@@ -72,7 +72,8 @@ pub(crate) fn is_recorded(source: Option<&crate::GeometrySource>, p: PhysicalPoi
         Some(GeometrySource::Display(id)) => br_platform::display_geometry(id),
         #[cfg(target_os = "linux")]
         Some(GeometrySource::Feed(_)) => None,
-        None => return true,
+        // The recording may go there.
+        Some(GeometrySource::Stage(_)) | None => return true,
     };
     area.is_some_and(|(area, _)| contains(&area, p))
 }

@@ -9,9 +9,9 @@ use tauri_specta::{Builder, ErrorHandlingMode, collect_commands, collect_events}
 
 use crate::commands;
 use crate::dto::{
-    CaptionsFinished, CaptionsProgress, ExportFinished, ExportProgress, PlayerState, PreviewFault,
-    RecordShortcutPressed, RecordingFinished, RecordingProgress, SaveFailed, ShareFinished, ShareProgress,
-    UpdateProgress,
+    CaptionsFinished, CaptionsProgress, ExportFinished, ExportProgress, PlayerState, PreviewFault, PrivacyFinished,
+    PrivacyProgress, RecordShortcutPressed, RecordingFinished, RecordingProgress, SaveFailed, ShareFinished,
+    ShareProgress, UpdateProgress,
 };
 
 pub fn builder() -> Builder<tauri::Wry> {
@@ -57,6 +57,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::voice_models,
             commands::make_captions,
             commands::cancel_captions,
+            commands::private_download,
+            commands::find_private,
+            commands::cancel_find_private,
             commands::suggest_webcam,
             commands::pick_background,
             commands::background_sample,
@@ -87,6 +90,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             ExportFinished,
             CaptionsProgress,
             CaptionsFinished,
+            PrivacyProgress,
+            PrivacyFinished,
             ShareProgress,
             ShareFinished,
             UpdateProgress

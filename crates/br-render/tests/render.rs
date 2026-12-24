@@ -26,6 +26,7 @@ use br_project::tracks::{CursorIndex, CursorKind, CursorShape, GeometryChange, G
 use br_render::compositor::{BlurDraw, LensDraw, Region};
 use br_render::cursor::CursorTrack;
 use br_render::cursors::{CursorSet, cursor_at};
+use br_render::ink::InkDraw;
 use br_render::layout::Layout;
 use br_render::mapping::CaptureMapping;
 use br_render::{ClickDraw, Compositor, CursorDraw, Extras, Scene};
@@ -276,6 +277,7 @@ struct Case {
 
 fn change(ms_: i64, x: i32, y: i32, w: u32, h: u32) -> GeometryChange {
     GeometryChange {
+        cut: false,
         time: ms(ms_),
         rect: PhysicalRect::new(x, y, w, h),
         scale: ScaleFactor::IDENTITY,
@@ -1021,6 +1023,54 @@ fn a_blurred_area_cannot_be_read_and_the_rest_is_untouched() {
 }
 
 #[test]
+fn a_drawn_line_goes_from_point_to_point() {
+    let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(gpu) = gpu() else { return };
+    let mut compositor = Compositor::new(gpu.device(), TARGET).unwrap();
+    let size = PhysicalSize::new(400, 200);
+    let video = stripes(&gpu, size);
+    let mut draw = |points: Vec<[f32; 3]>| {
+        let scene = Scene {
+            layout: Layout::new(size, size, &plain_frame()),
+            shutter: None,
+            clicks: &[],
+            background: &black(),
+            video: &video,
+            cursor: None,
+            extras: Extras {
+                ink: Some(InkDraw {
+                    points,
+                    color: Color::rgb(0xFF, 0x3B, 0x5C),
+                }),
+                ..Extras::default()
+            },
+        };
+        render(&gpu, &mut compositor, &scene)
+    };
+    // Two lines: nothing joins them.
+    let gap = [0.0; 3];
+    let rgba = draw(vec![
+        gap,
+        [50.0, 50.0, 8.0],
+        [150.0, 50.0, 8.0],
+        gap,
+        [250.0, 50.0, 8.0],
+        [250.0, 150.0, 8.0],
+    ]);
+    let ink = |x, y| pixel(&rgba, size, x, y)[..3] == [0xFF, 0x3B, 0x5C];
+    for (x, y) in [(50, 50), (100, 50), (149, 52), (250, 100), (252, 149)] {
+        assert!(ink(x, y), "{x}, {y}");
+    }
+    for (x, y) in [(200, 50), (200, 100), (100, 58), (260, 100), (250, 160)] {
+        assert!(!ink(x, y), "{x}, {y}");
+    }
+    // As many as can be, and more.
+    let many: Vec<_> = (0..1200u16).map(|i| [f32::from(i) / 4.0, 100.0, 8.0]).collect();
+    let rgba = draw(many);
+    assert_eq!(pixel(&rgba, size, 240, 100)[..3], [0xFF, 0x3B, 0x5C]);
+}
+
+#[test]
 fn a_lens_shows_an_enlarged_picture_inside_only() {
     let _lock = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(gpu) = gpu() else { return };
@@ -1049,6 +1099,7 @@ fn a_lens_shows_an_enlarged_picture_inside_only() {
                 shutter: None,
                 cursor: None,
                 clicks: Vec::new(),
+                ink: None,
             }),
             ..Extras::default()
         },

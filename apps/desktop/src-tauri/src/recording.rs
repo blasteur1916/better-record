@@ -78,6 +78,8 @@ impl Recorder {
         let session = RecordingSession::start(&RecordingConfig {
             bundle: bundle.clone(),
             target,
+            follow_pointer: options.follow_pointer,
+            drawing: options.drawing,
             fps: match options.frame_rate {
                 ExportFrameRate::Fps30 => 30,
                 ExportFrameRate::Fps60 => 60,

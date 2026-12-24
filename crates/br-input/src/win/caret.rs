@@ -79,7 +79,8 @@ impl CaretFinder {
                 Some(br_platform::win32::window_geometry(*id)?.0)
             }
             Some(GeometrySource::Display(id)) => Some(br_platform::win32::display_geometry(id)?.0),
-            None => None,
+            // The recording may go there.
+            Some(GeometrySource::Stage(_)) | None => None,
         };
         let centre = centre(self.locate(window)?);
         area.is_none_or(|a| contains(&a, centre)).then_some(centre)

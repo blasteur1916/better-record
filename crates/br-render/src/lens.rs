@@ -47,7 +47,13 @@ pub struct Lenses {
 }
 
 impl Lenses {
-    pub(crate) fn new(zooms: &[Zoom], segment: SegmentId, watched: impl Fn(MediaTime) -> Option<Watched>) -> Self {
+    /// `shot_end` is when the display shown at a time gives way to another.
+    pub(crate) fn new(
+        zooms: &[Zoom],
+        segment: SegmentId,
+        watched: impl Fn(MediaTime) -> Option<Watched>,
+        shot_end: impl Fn(MediaTime) -> i64,
+    ) -> Self {
         let mut zooms: Vec<&Zoom> = zooms
             .iter()
             .filter(|z| z.style == ZoomStyle::Lens)
@@ -60,16 +66,24 @@ impl Lenses {
         };
         let spans = zooms.into_iter().map(|zoom| {
             let (start, end) = (zoom.start.as_nanos(), zoom.end.as_nanos());
-            let mut focus = place(zoom, start + LEAD).unwrap_or([0.5; 2]);
+            let mut shot = shot_end(zoom.start);
+            let mut focus = place(zoom, (start + LEAD).min(shot - 1)).unwrap_or([0.5; 2]);
             let mut at = focus.map(Spring::at);
             let mut open = Spring::at(0.0);
             let mut steps = Vec::new();
             let mut t = start;
             while t < end || open.value > CLOSED {
-                if let Some(p) = place(zoom, t + LEAD) {
+                let cut = t >= shot;
+                if cut {
+                    shot = shot_end(MediaTime::from_nanos(t));
+                }
+                if let Some(p) = place(zoom, (t + LEAD).min(shot - 1)) {
                     for (focus, p) in focus.iter_mut().zip(p) {
                         *focus = focus.clamp(p - ZONE, p + ZONE);
                     }
+                }
+                if cut {
+                    at = focus.map(Spring::at);
                 }
                 #[expect(clippy::cast_possible_truncation, reason = "fractions")]
                 steps.push([at[0].value as f32, at[1].value as f32, open.value.max(0.0) as f32]);
@@ -139,7 +153,7 @@ mod tests {
                 text: false,
             })
         };
-        let lenses = Lenses::new(&[zoom], SegmentId::from_index(0), watched);
+        let lenses = Lenses::new(&[zoom], SegmentId::from_index(0), watched, |_| i64::MAX);
         assert_eq!(lenses.at(ms(999)), None);
         let open = lenses.at(ms(1900)).unwrap();
         // It already leaves for the next place.
@@ -152,6 +166,9 @@ mod tests {
             glass: br_project::schema::GLASS,
             ..zoom
         };
-        assert_eq!(Lenses::new(&[camera], zoom.segment, watched).at(ms(1900)), None);
+        assert_eq!(
+            Lenses::new(&[camera], zoom.segment, watched, |_| i64::MAX).at(ms(1900)),
+            None
+        );
     }
 }

@@ -35,6 +35,8 @@ const project = (title: string, createdAt: string): ProjectSummary => ({
     closeText: true,
     showShortcuts: false,
     hiddenShortcuts: [],
+    showDrawings: true,
+    drawingColor: "#8B6BFF",
   },
 });
 const projects = [

@@ -136,3 +136,59 @@ fn without_an_x_server_enumeration_is_unsupported() {
     let err = br_platform::list_windows().unwrap_err();
     assert_eq!(err.code(), br_core::ErrorCode::Unsupported);
 }
+
+/// Draws on the screen for a moment: only when asked for.
+#[cfg(windows)]
+#[test]
+fn lines_are_on_the_screen_but_not_in_captures_and_go() {
+    use std::time::Duration;
+
+    use ::windows::Win32::Foundation::POINT;
+    use ::windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WindowFromPoint,
+    };
+    use ::windows::core::w;
+    use br_platform::ink::{Ink, InkStyle, Stroke};
+
+    if std::env::var_os("BR_TEST_SHOW_INK").is_none() {
+        return;
+    }
+    // SAFETY: plain query.
+    let window = || unsafe { FindWindowW(w!("STATIC"), w!("Better Record ink")) }.ok();
+    let ink = Ink::start(InkStyle {
+        color: [0x8B, 0x6B, 0xFF],
+        width: 5.0,
+        stays: Duration::from_millis(600),
+        goes: Duration::from_millis(300),
+    })
+    .unwrap();
+    assert!(window().is_none(), "nothing before the first line");
+    let area = br_platform::list_displays().unwrap()[0].bounds;
+    for i in 0..100 {
+        ink.send(Stroke::To(area.x + 300 + i * 4, area.y + 300 + (i % 20)));
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    let shown = window().expect("a window");
+    let mut affinity = 0;
+    // SAFETY: valid out-pointer.
+    unsafe { GetWindowDisplayAffinity(shown, &mut affinity) }.unwrap();
+    assert_eq!(affinity, WDA_EXCLUDEFROMCAPTURE.0);
+    // Clicks go through it.
+    // SAFETY: plain query.
+    let under = unsafe {
+        WindowFromPoint(POINT {
+            x: area.x + 400,
+            y: area.y + 305,
+        })
+    };
+    assert_ne!(under, shown);
+    ink.send(Stroke::Lift);
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(window().is_some());
+    std::thread::sleep(Duration::from_millis(900));
+    assert!(window().is_none());
+    ink.send(Stroke::To(area.x + 300, area.y + 300));
+    ink.send(Stroke::Cancel);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(window().is_none());
+}

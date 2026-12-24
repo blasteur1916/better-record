@@ -323,6 +323,31 @@ impl Layout {
         }
     }
 
+    /// The same layout on its way out of the canvas: out of sight on the right
+    /// at 1, on the left at -1 (`by[0]`), at the bottom and the top (`by[1]`).
+    #[must_use]
+    pub fn slid(&self, by: [f64; 2]) -> Self {
+        let c = &self.content;
+        let (w, h) = (f64::from(self.canvas.width), f64::from(self.canvas.height));
+        // With its shadow, and what a tilt brings closer.
+        let margin = 3.0 * self.shadow_sigma + self.shadow_offset_y.abs() + 0.06 * w.max(h);
+        let along = |by: f64, start: f64, length: f64, canvas: f64| {
+            by * if by > 0.0 {
+                canvas - start + margin
+            } else {
+                start + length + margin
+            }
+        };
+        Self {
+            content: Rect {
+                x: c.x + along(by[0], c.x, c.width, w),
+                y: c.y + along(by[1], c.y, c.height, h),
+                ..*c
+            },
+            ..*self
+        }
+    }
+
     /// Canvas pixels per video pixel.
     pub fn scale(&self) -> f64 {
         self.content.width / (f64::from(self.video.width.max(1)) * self.crop.width.abs())

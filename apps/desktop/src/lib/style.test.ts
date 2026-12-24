@@ -8,6 +8,8 @@ const appearance = {
   padding: 80,
   closeText: true,
   hiddenShortcuts: [12],
+  showDrawings: true,
+  drawingColor: "#8B6BFF",
 } as unknown as Appearance;
 
 function memory(start: Record<string, string> = {}) {

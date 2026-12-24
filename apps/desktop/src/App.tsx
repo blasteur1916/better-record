@@ -74,6 +74,8 @@ export function App() {
     countdown: Number(settings.countdown),
     frameRate: settings.recordingRate,
     minimize: settings.minimize,
+    followPointer: settings.followPointer,
+    drawing: settings.drawing,
     automaticZooms: settings.automaticZooms,
   });
   const { status, start, clearError } = recorder;

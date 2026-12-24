@@ -1,5 +1,5 @@
 import type { Appearance, SceneAssets } from "../../ipc";
-import { Button, cn, Icon, Panel, SegmentedControl, Slider, Toggle } from "../../ui";
+import { Button, cn, Icon, Panel, SegmentedControl, Slider, Swatch, Toggle } from "../../ui";
 import { t } from "../../i18n";
 
 type Props = {
@@ -28,9 +28,18 @@ const clickEffects = [
   { value: "none", label: t("Off") },
 ] as const;
 
+/** The first is `DrawingStyle::default` in br-project. */
+const inks = [
+  { color: "#8B6BFF", label: t("Violet") },
+  { color: "#FF3B5C", label: t("Red") },
+  { color: "#FFC93C", label: t("Yellow") },
+  { color: "#34D399", label: t("Green") },
+  { color: "#FFFFFF", label: t("White") },
+] as const;
+
 /** How the recorded pointer is drawn: its movement and its style. */
 export function CursorPanel({ appearance, cursors, onChange }: Props) {
-  const { cursorPack, cursorSize, cursorSmoothing, cursorMotionBlur, cursorAutoHide, cursorLean, clickEffect } = appearance;
+  const { cursorPack, cursorSize, cursorSmoothing, cursorMotionBlur, cursorAutoHide, cursorLean, clickEffect, showDrawings, drawingColor } = appearance;
   const choose = (pack: Appearance["cursorPack"]) => {
     onChange({ ...appearance, cursorPack: pack });
   };
@@ -112,6 +121,34 @@ export function CursorPanel({ appearance, cursors, onChange }: Props) {
               onChange({ ...appearance, clickEffect: effect });
             }}
           />
+        </section>
+        <section aria-label={t("Drawings")} className="flex flex-col gap-3">
+          <div className="flex items-center justify-between text-xs font-medium text-fg">
+            {t("Drawings")}
+            <Toggle
+              label={t("Drawings")}
+              checked={showDrawings}
+              onChange={(show) => {
+                onChange({ ...appearance, showDrawings: show });
+              }}
+            />
+          </div>
+          <p className="text-xs text-fg-subtle">{t("What you drew by holding Ctrl and Alt while recording.")}</p>
+          {showDrawings && (
+            <div role="radiogroup" aria-label={t("Color")} className="flex gap-2.5">
+              {inks.map((ink) => (
+                <Swatch
+                  key={ink.color}
+                  label={ink.label}
+                  background={ink.color}
+                  selected={drawingColor === ink.color}
+                  onSelect={() => {
+                    onChange({ ...appearance, drawingColor: ink.color });
+                  }}
+                />
+              ))}
+            </div>
+          )}
         </section>
         <div className="flex items-center justify-between text-xs font-medium text-fg">
           {t("Hide when not used")}

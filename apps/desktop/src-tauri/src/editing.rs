@@ -17,7 +17,7 @@ const SPEEDS: std::ops::RangeInclusive<u32> = 25..=1600;
 const VOLUMES: std::ops::RangeInclusive<u32> = 0..=200;
 const MAX_CLIPS: usize = 2000;
 /// All of them may be drawn in the same frame.
-const MAX_BLURS: usize = 50;
+pub const MAX_BLURS: usize = 300;
 
 fn invalid(message: &str) -> AppError {
     AppError::new(ErrorCode::InvalidData, message)

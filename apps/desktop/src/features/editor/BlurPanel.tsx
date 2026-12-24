@@ -5,7 +5,9 @@ import { areaBetween, changeBlur } from "../../lib/blurs";
 import { toOutput } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
 import { Button, Icon, Panel, Slider } from "../../ui";
+import { PrivacySearch } from "./PrivacySearch";
 import { stillStyle } from "./still";
+import type { SearchingPrivacy } from "./usePrivacy";
 import { t } from "../../i18n";
 
 type Props = {
@@ -15,11 +17,14 @@ type Props = {
   onSelect: (id: string | null) => void;
   onChange: (blurs: BlurBlock[]) => void;
   onAdd: () => void;
+  searching: SearchingPrivacy;
+  /** Goes to a moment of the recording. */
+  onSeek: (recordedMs: number) => void;
   onRemove: (id: string) => void;
 };
 
 /** The hidden parts of the picture, or the settings of the selected one. */
-export function BlurPanel({ project, strip, selected, onSelect, onChange, onAdd, onRemove }: Props) {
+export function BlurPanel({ project, strip, selected, onSelect, onChange, onAdd, onRemove, searching, onSeek }: Props) {
   const { blurs } = project;
   const blur = blurs.find((b) => b.id === selected);
   if (blur) {
@@ -66,6 +71,15 @@ export function BlurPanel({ project, strip, selected, onSelect, onChange, onAdd,
           {t("Blur an area")}
         </Button>
         <p className="text-xs text-fg-subtle">{t("Hides a password, an address or a face for as long as you want.")}</p>
+      </div>
+      <div className="mt-6">
+        <PrivacySearch
+          key={project.path}
+          searching={searching}
+          shownAt={(ms) => toOutput(project.clips, ms)}
+          onSeek={onSeek}
+          onBlur={(found) => { onChange([...blurs, ...found]); }}
+        />
       </div>
       <ol className="-mx-2 mt-5 flex flex-col gap-0.5">
         {blurs.map((b) => (

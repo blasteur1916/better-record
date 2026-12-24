@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 use br_core::{MediaTime, MonotonicClock, PhysicalPoint, PhysicalRect, ScaleFactor};
 use br_platform::SystemClock;
+use br_platform::ink::Stroke;
+use br_project::drawing::{Pen, Step};
 use br_project::input_log::{
     Appended, Buttons, ClockKind, Header, InputEvent, InputKind, InputLogWriter, Modifiers, MouseButton,
 };
@@ -25,7 +27,7 @@ use br_project::tracks::{GeometryChange, GeometryTrack};
 use crate::cursors::{CursorCache, CursorSource};
 use crate::merge::Merger;
 use crate::raw::{RawEvent, RawKind};
-use crate::{HIDDEN_CURSOR, InputError, InputOptions, InputStats};
+use crate::{GeometrySource, HIDDEN_CURSOR, InputError, InputOptions, InputStats};
 
 /// Events between the input thread and the writer: minutes of 1000 Hz mouse
 /// input, far more than the writer ever lets accumulate.
@@ -127,6 +129,7 @@ struct Writer<S> {
     buttons: Buttons,
     cursor_id: u16,
     paused: Arc<AtomicBool>,
+    pen: Pen,
     stats: InputStats,
 }
 
@@ -158,6 +161,7 @@ impl<S: CursorSource> Writer<S> {
             buttons: Buttons::default(),
             cursor_id: HIDDEN_CURSOR,
             paused,
+            pen: Pen::default(),
             stats: InputStats::default(),
         }
     }
@@ -190,8 +194,22 @@ impl<S: CursorSource> Writer<S> {
     }
 
     fn drain_ring(&mut self) -> Result<(), InputError> {
+        let stage = match &self.options.geometry {
+            Some(GeometrySource::Stage(stage)) => Some(stage.clone()),
+            _ => None,
+        };
+        for placed in stage.iter().flat_map(crate::Stage::take) {
+            let time = placed.time.media_time_since(self.options.origin);
+            self.record_geometry(time, placed.rect, placed.scale, placed.cut);
+        }
         while let Ok(raw) = self.ring.pop() {
+            if let Some(stage) = &stage
+                && !matches!(raw.kind, RawKind::Geometry { .. } | RawKind::Caret)
+            {
+                stage.see(PhysicalPoint::new(raw.x, raw.y));
+            }
             if let Some(event) = self.convert(&raw)? {
+                self.draw(&event);
                 self.merger.push(event);
             }
         }
@@ -201,6 +219,22 @@ impl<S: CursorSource> Writer<S> {
             }
         }
         Ok(())
+    }
+
+    /// Shows on the screen what the renderer will draw for this event.
+    fn draw(&mut self, event: &InputEvent) {
+        let Some(ink) = &self.options.ink else { return };
+        let to = |x: f32, y: f32| Stroke::To(x as i32, y as i32);
+        match self.pen.see(event) {
+            Step::Up => {}
+            Step::Start(x, y) => {
+                ink.send(to(x, y));
+                ink.send(to(event.x, event.y));
+            }
+            Step::Draw => ink.send(to(event.x, event.y)),
+            Step::Lift => ink.send(Stroke::Lift),
+            Step::Cancel => ink.send(Stroke::Cancel),
+        }
     }
 
     /// Turns a raw hook event into a log record, tracking button and cursor state.
@@ -241,7 +275,7 @@ impl<S: CursorSource> Writer<S> {
                 (InputKind::Caret, 0)
             }
             RawKind::Geometry { rect, scale } => {
-                self.record_geometry(time, rect, scale);
+                self.record_geometry(time, rect, scale, false);
                 return Ok(None);
             }
             RawKind::Cursor { handle, visible } => {
@@ -286,10 +320,10 @@ impl<S: CursorSource> Writer<S> {
         Ok(())
     }
 
-    fn record_geometry(&mut self, time: MediaTime, rect: PhysicalRect, scale: ScaleFactor) {
+    fn record_geometry(&mut self, time: MediaTime, rect: PhysicalRect, scale: ScaleFactor, cut: bool) {
         let time = if time.is_negative() { MediaTime::ZERO } else { time };
         let time = self.geometry.changes.last().map_or(time, |l| time.max(l.time));
-        self.geometry.changes.push(GeometryChange { time, rect, scale });
+        self.geometry.changes.push(GeometryChange { time, rect, scale, cut });
         self.geometry_dirty = true;
         self.stats.geometry_changes += 1;
     }

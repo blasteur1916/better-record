@@ -80,6 +80,7 @@ fn carets_in(kind: &str) -> Vec<(f32, f32)> {
         geometry: None,
         flush_interval: Duration::from_millis(100),
         synthetic_shortcuts: false,
+        ink: None,
         own_shortcut: None,
     })
     .unwrap();

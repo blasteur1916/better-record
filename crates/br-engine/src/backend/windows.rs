@@ -3,15 +3,15 @@ use std::sync::Arc;
 pub use br_capture::wgc::{AdapterLuid as Adapter, CaptureInfo};
 use br_capture::wgc::{AdapterSelection, D3D11Device, graphics_cards};
 pub(crate) use br_capture::wgc::{Frame, WgcCapture as Capture};
-use br_capture::{CaptureOptions, frame_interval};
+use br_capture::{CaptureOptions, CaptureTarget, frame_interval};
 pub(crate) use br_codec::mf::MfH264Encoder as Encoder;
 use br_codec::webcam::{Device, Image};
-use br_codec::{EncoderConfig, EncoderPreference};
+use br_codec::{EncoderConfig, EncoderPreference, Submitted};
 use br_core::{MonoTime, MonotonicClock, PhysicalSize};
 pub(crate) use br_input::win::InputRecorder;
 use br_platform::{DisplayInfo, SystemClock};
 
-use super::{Prepared, sustained_fps};
+use super::{OpenDisplay, Prepared, sustained_fps};
 use crate::EngineError;
 use crate::session::RecordingConfig;
 
@@ -45,6 +45,7 @@ pub(crate) fn prepare(config: &RecordingConfig, display: Option<&DisplayInfo>) -
             encoder,
             interval,
             fps,
+            open: open_display(device, fps),
         })
     };
     let mut prepared = open(&device, config.fps)?;
@@ -78,10 +79,21 @@ pub(crate) fn prepare(config: &RecordingConfig, display: Option<&DisplayInfo>) -
     Ok(prepared)
 }
 
-/// Never waits: a busy encoder drops the frame and counts it.
-pub(crate) fn encode(encoder: &mut Encoder, frame: &Frame, pts: MonoTime) -> Result<(), EngineError> {
-    encoder.encode(&frame.texture()?, frame.valid_size(), pts)?;
-    Ok(())
+/// Windows copies the pictures of a display that another card drives.
+fn open_display(device: &Arc<D3D11Device>, fps: u32) -> OpenDisplay {
+    let device = Arc::clone(device);
+    Arc::new(move |display| {
+        let options = CaptureOptions {
+            target: CaptureTarget::Display(display.id.clone()),
+            frame_interval: frame_interval(display.refresh_hz, Some(fps)),
+        };
+        Ok(Capture::prepare(Arc::clone(&device), &options)?)
+    })
+}
+
+/// Never waits: a busy encoder drops the frame and counts it (`false`).
+pub(crate) fn encode(encoder: &mut Encoder, frame: &Frame, pts: MonoTime) -> Result<bool, EngineError> {
+    Ok(encoder.encode(&frame.texture()?, frame.valid_size(), pts)? != Submitted::DroppedNoSlot)
 }
 
 pub(crate) fn avcc(encoder: &Encoder) -> Option<Vec<u8>> {

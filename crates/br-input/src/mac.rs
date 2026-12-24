@@ -80,6 +80,9 @@ struct Listener {
     stopped_tap: bool,
     /// Without a tap for the mouse, its buttons are read instead.
     polled_buttons: Option<[bool; 3]>,
+    /// Without the events of the keyboard, only Ctrl, Alt and the like are
+    /// read, for what the mouse does with them.
+    polls_modifiers: bool,
     /// Set when a key is pressed, and nothing more: see [`crate::caret`].
     typed: Arc<AtomicBool>,
     /// Keys pressed since the session began. Needs no permission.
@@ -161,6 +164,7 @@ pub(crate) fn run(
         geometry: None,
         stopped_tap: false,
         polled_buttons: None,
+        polls_modifiers: false,
         typed,
         presses: presses(),
     });
@@ -237,6 +241,8 @@ unsafe fn open_taps(listener: *mut Listener) -> Vec<Tap> {
         tracing::warn!(
             "shortcuts are not recorded: allow Better Record in System Settings > Privacy & Security > Input Monitoring"
         );
+        // SAFETY: as promised by the caller, and the run loop is not running.
+        unsafe { (*listener).polls_modifiers = true };
     }
     mouse.into_iter().chain(keyboard).collect()
 }
@@ -289,7 +295,14 @@ impl Listener {
     /// What no event told: programs can move the pointer.
     fn poll(&mut self) {
         let now = SystemClock.now();
-        if self.locate() {
+        let drawing = self.modifiers.draws();
+        if self.polls_modifiers {
+            for (code, key) in keymap::MODIFIERS {
+                let held = CGEventSource::key_state(CGEventSourceStateID::CombinedSessionState, code);
+                self.modifiers.update(key, held);
+            }
+        }
+        if self.locate() || drawing != self.modifiers.draws() {
             self.push(now, RawKind::PolledMove);
         }
         if let Some(before) = self.polled_buttons {
@@ -321,7 +334,12 @@ impl Listener {
             CGEventType::FlagsChanged => {
                 let flags = CGEvent::flags(Some(event)).0;
                 if let Some((key, bit)) = keymap::modifier(field(CGEventField::KeyboardEventKeycode)) {
+                    let drawing = self.modifiers.draws();
                     self.modifiers.update(key, flags & bit != 0);
+                    // A line ends when the keys go up, not at the next move.
+                    if drawing != self.modifiers.draws() {
+                        self.push(time, RawKind::Move);
+                    }
                 }
             }
             _ => {
@@ -422,7 +440,7 @@ impl Listener {
         let current = match source {
             Some(GeometrySource::Window(id)) => self.desktop.window_geometry(*id),
             Some(GeometrySource::Display(id)) => self.desktop.display_geometry(id),
-            None => None,
+            Some(GeometrySource::Stage(_)) | None => None,
         };
         // A minimized window has no geometry: it keeps its last one.
         if let Some((rect, scale)) = current

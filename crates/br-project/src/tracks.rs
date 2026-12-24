@@ -65,7 +65,8 @@ impl CursorIndex {
 }
 
 /// `geometry.json`: changes of the captured area after the segment started
-/// (a captured window moved, was resized, or changed monitor).
+/// (a captured window moved, was resized, or changed monitor; the recording
+/// went on with another display).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GeometryTrack {
     pub changes: Vec<GeometryChange>,
@@ -77,6 +78,9 @@ pub struct GeometryChange {
     pub time: MediaTime,
     pub rect: PhysicalRect,
     pub scale: ScaleFactor,
+    /// From here on another display is recorded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 impl GeometryTrack {
@@ -134,6 +138,7 @@ mod tests {
             time: MediaTime::from_nanos(t),
             rect: PhysicalRect::new(0, 0, 10, 10),
             scale: ScaleFactor::IDENTITY,
+            cut: false,
         };
         assert!(
             GeometryTrack {

@@ -68,6 +68,11 @@ impl ModifierState {
         true
     }
 
+    /// Whether the mouse draws while these are held.
+    pub fn draws(self) -> bool {
+        br_project::drawing::draws(self.modifiers())
+    }
+
     pub fn modifiers(self) -> Modifiers {
         Modifiers(self.0)
     }

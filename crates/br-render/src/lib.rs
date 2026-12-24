@@ -12,6 +12,7 @@
 //!   put them (ADR 0012).
 //! - [`reframe`]: the part of the video seen on a canvas of another shape.
 //! - [`lens`]: zooms drawn as a magnifying glass.
+//! - [`ink`]: lines drawn with the mouse.
 //! - [`label`] and [`keys`]: text on the video.
 //! - [`recording`]: all of these at one time, for one frame.
 //! - [`typing`]: when and where text was typed.
@@ -30,6 +31,7 @@ pub mod compositor;
 pub mod cursor;
 pub mod cursor_art;
 pub mod cursors;
+pub mod ink;
 pub mod keys;
 pub mod label;
 pub mod layout;
@@ -37,6 +39,7 @@ pub mod lens;
 pub mod mapping;
 pub mod recording;
 pub mod reframe;
+mod switch;
 pub mod typing;
 pub mod wallpapers;
 pub mod webcam;

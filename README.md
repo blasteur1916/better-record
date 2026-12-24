@@ -184,7 +184,9 @@ In short (the [full policy](https://better-record.com/privacy/) is on the websit
   for a new version (can be turned off), downloading the speech model the first
   time you make subtitles, and sending a video when you ask for it. On Linux, it
   also downloads its video codec from Cisco, once (OpenH264 Video Codec provided
-  by Cisco Systems, Inc.).
+  by Cisco Systems, Inc.), and what reads the text of a recording the first time
+  you look for private information ([Ocrs models](https://github.com/robertknight/ocrs-models),
+  trained on the HierText dataset by Google Research, CC BY-SA 4.0).
 
 ## Building it
 
@@ -239,6 +241,7 @@ why they look the same. The reasons behind each choice are in
 | `crates/br-mux` | Fragmented MP4 writer and reader |
 | `crates/br-audio` | Sound: system and microphone recording, mix, playback |
 | `crates/br-speech` | Subtitles: speech recognition on the computer (Whisper) |
+| `crates/br-privacy` | Finds private information in the text of a recording |
 | `crates/br-share` | Sends a video to the user's Google Drive or Dropbox |
 | `crates/br-gpu` | Shared wgpu device, interop, device-loss recovery |
 | `crates/br-render` | WGSL compositor shared by preview and export |

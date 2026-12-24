@@ -5,6 +5,7 @@
 
 pub mod bundle;
 pub mod color;
+pub mod drawing;
 pub mod error;
 pub mod ids;
 pub mod input_log;

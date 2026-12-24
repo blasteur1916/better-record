@@ -23,6 +23,7 @@ pub mod log;
 pub mod picture;
 pub mod pill;
 pub mod preferences;
+pub mod privacy;
 pub mod project;
 pub mod recording;
 pub mod sharing;
@@ -64,6 +65,7 @@ pub(crate) fn close_down(app: &tauri::AppHandle) {
         tracing::error!("stopping the recording on close: {e}");
     }
     app.state::<captions::Captioner>().cancel();
+    app.state::<privacy::Searcher>().cancel();
     app.state::<sharing::Sharer>().cancel();
     app.state::<export::Exporter>().stop();
     if let Err(e) = app.state::<appearance::Saver>().flush() {
@@ -107,6 +109,7 @@ pub fn run() {
         .manage(recording::Recorder::default())
         .manage(export::Exporter::default())
         .manage(captions::Captioner::default())
+        .manage(privacy::Searcher::default())
         .manage(sharing::Sharer::default())
         .manage(countdown::Countdown::default())
         .invoke_handler(ipc.invoke_handler())

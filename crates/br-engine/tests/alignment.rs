@@ -356,6 +356,8 @@ fn the_recorded_pointer_lands_on_what_it_pointed_at() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("alignment test.brec");
     let session = RecordingSession::start(&RecordingConfig {
+        follow_pointer: false,
+        drawing: false,
         bundle: path.clone(),
         target: CaptureTarget::Window(WindowId::from_raw(window.hwnd.0 as u64)),
         fps: 60,
@@ -509,6 +511,8 @@ fn a_pause_is_not_recorded() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("pause test.brec");
     let mut session = RecordingSession::start(&RecordingConfig {
+        follow_pointer: false,
+        drawing: false,
         bundle: path.clone(),
         target: CaptureTarget::Window(WindowId::from_raw(window.hwnd.0 as u64)),
         fps: 60,

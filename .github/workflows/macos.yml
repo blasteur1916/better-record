@@ -102,8 +102,15 @@ jobs:
           cliclick c:600,820; sleep 1; shot tutorial
           cliclick c:389,733; sleep 2; shot library
           cliclick c:626,571; sleep 5; shot new-recording
-          cliclick c:1000,823; sleep 1.5; shot countdown
-          sleep 5; open -a TextEdit; sleep 2; cliclick c:500,400; sleep 2; shot recording
+          cliclick c:266,823; sleep 1; shot drawing-on
+          cliclick c:1065,823; sleep 1.5; shot countdown
+          printf 'Name: Jane Doe\nE-mail: jane.doe@example.com\nPhone: 06 12 34 56 78\nCard: 4242 4242 4242 4242\nPassword: hunter2-blue\n' > "$RUNNER_TEMP/customer.txt"
+          sleep 5; open -a TextEdit "$RUNNER_TEMP/customer.txt"; sleep 2; cliclick c:500,400; sleep 2; shot recording
+          # A line with Ctrl and Alt held, seen on the screen.
+          cliclick m:850,250 kd:ctrl,alt
+          for i in $(seq 0 20); do cliclick "m:$((850 + i * 20)),$((250 + i * 12))"; done
+          shot drawn
+          cliclick ku:ctrl,alt; sleep 4; shot line-gone
           # The bar hides from every capture: pause, resume, stop.
           cliclick c:1006,982; sleep 2; cliclick c:1006,982; sleep 2; cliclick c:1050,982; sleep 7; shot stopped
           cliclick c:300,45; sleep 1
@@ -119,6 +126,10 @@ jobs:
           # Where the button is with and without a notice above.
           cliclick c:220,391; sleep 1; cliclick c:220,346; sleep 4; shot where-to-save
           key 'key code 36'; sleep 60; shot exported
+          # Closes the notice, if any, then looks for private information.
+          cliclick c:1321,110; sleep 1; cliclick c:32,348; sleep 1; shot blur
+          cliclick c:222,276; sleep 40; shot private
+          cp "$HOME/Movies/"*.mp4 "$HOME/Movies/"*/*.mp4 shots/ 2> /dev/null || true
           find "$HOME/Movies" -name "*.mp4" -size +0 -exec ls -l {} +
           ps -o rss=,time=,comm= -p "$(pgrep -x better-record)"
           cat "$HOME/Library/Logs/Better Record/"*.log || find "$HOME/Library" -name "better-record.log" -exec cat {} +
@@ -138,4 +149,5 @@ jobs:
           retention-days: 7
           path: |
             shots/*.png
+            shots/*.mp4
             target/release/bundle/dmg/*.dmg

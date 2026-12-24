@@ -10,6 +10,10 @@ export type Values = {
   recordingRate: ExportFrameRate;
   /** The app leaves the screen while it records. */
   minimize: boolean;
+  /** With several displays, the recording goes to the one where the pointer is. */
+  followPointer: boolean;
+  /** The mouse draws on the recording while Ctrl and Alt are held. */
+  drawing: boolean;
   /** Look for a new version of the app when it starts. */
   updates: boolean;
   automaticZooms: boolean;
@@ -26,6 +30,8 @@ const defaults: Values = {
   countdown: "3",
   recordingRate: "fps60",
   minimize: true,
+  followPointer: false,
+  drawing: false,
   updates: true,
   automaticZooms: true,
   openEditor: true,
@@ -40,6 +46,8 @@ const allowed: { readonly [K in keyof Values]: readonly Values[K][] } = {
   countdown: ["0", "3", "5", "10"],
   recordingRate: ["fps30", "fps60"],
   minimize: [true, false],
+  followPointer: [true, false],
+  drawing: [true, false],
   updates: [true, false],
   automaticZooms: [true, false],
   openEditor: [true, false],
@@ -62,6 +70,8 @@ export function readSettings(get: (key: string) => string | null): Values {
     countdown: read("countdown", get("countdown")),
     recordingRate: read("recordingRate", get("recordingRate")),
     minimize: read("minimize", get("minimize")),
+    followPointer: read("followPointer", get("followPointer")),
+    drawing: read("drawing", get("drawing")),
     updates: read("updates", get("updates")),
     automaticZooms: read("automaticZooms", get("automaticZooms")),
     openEditor: read("openEditor", get("openEditor")),

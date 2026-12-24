@@ -7,6 +7,7 @@
 
 mod backend;
 pub mod export;
+mod follow;
 pub mod lock;
 pub mod playback;
 pub mod recovery;

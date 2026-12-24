@@ -241,7 +241,12 @@ impl Listener {
         let Some(key) = self.keymap.virtual_key(code) else {
             return;
         };
+        let drawing = self.modifiers.draws();
         if self.modifiers.update(key, down) {
+            // A line ends when the keys go up, not at the next move.
+            if drawing != self.modifiers.draws() {
+                self.push(now, RawKind::Move);
+            }
             return;
         }
         if !down {
@@ -291,7 +296,7 @@ impl Listener {
         let current = match source {
             Some(GeometrySource::Window(id)) => self.desktop.window_geometry(*id),
             Some(GeometrySource::Display(id)) => self.desktop.display_geometry(id),
-            Some(GeometrySource::Feed(_)) | None => None,
+            Some(GeometrySource::Stage(_) | GeometrySource::Feed(_)) | None => None,
         };
         // A minimized window has no geometry: it keeps its last one.
         if let Some((rect, scale)) = current

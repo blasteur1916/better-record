@@ -23,6 +23,7 @@ use crate::dto::{
 use crate::error::AppError;
 use crate::export::{ExportJob, Exporter};
 use crate::preferences::Preferences;
+use crate::privacy::{SearchJob, Searcher};
 use crate::recording::Recorder;
 use crate::sharing::Sharer;
 use crate::viewport::Viewport;
@@ -450,6 +451,39 @@ pub fn make_captions(app: AppHandle, precise: bool, language: Option<String>) ->
 #[tauri::command]
 pub fn cancel_captions(app: AppHandle) {
     app.state::<Captioner>().cancel();
+}
+
+/// What looking for private information downloads the first time, in
+/// megabytes. 0 where the system can read by itself.
+#[tauri::command]
+pub fn private_download() -> u32 {
+    br_privacy::Reader::DOWNLOAD_MB
+}
+
+/// Looks for addresses, numbers and passwords that can be read in the open
+/// project, on this computer. They come with
+/// [`crate::dto::PrivacyFinished`]; nothing is changed.
+#[tauri::command]
+pub fn find_private(app: AppHandle) -> Result<(), AppError> {
+    let (source, _, _) = app.state::<Viewport>().shared().export_source()?;
+    let job = SearchJob {
+        project: source.root.clone(),
+        video: source.video.clone(),
+        duration: source.duration,
+        cuts: source
+            .geometry
+            .changes
+            .iter()
+            .filter(|c| c.cut)
+            .map(|c| c.time)
+            .collect(),
+    };
+    app.state::<Searcher>().start(&app, job)
+}
+
+#[tauri::command]
+pub fn cancel_find_private(app: AppHandle) {
+    app.state::<Searcher>().cancel();
 }
 
 /// Where the webcam of the open project goes, from its captions and from

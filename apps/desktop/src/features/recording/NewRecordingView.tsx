@@ -185,7 +185,7 @@ export function NewRecordingView({ sources, recorder, settings }: Props) {
       )}
 
       <div className="flex max-w-full shrink-0 items-center gap-1 rounded-full bg-panel p-2.5 ring-1 ring-fg/10 ring-inset">
-        <Extras sound={sound} webcam={webcam} settings={settings} disabled={!idle} />
+        <Extras sound={sound} webcam={webcam} settings={settings} displays={kind === "display" ? sources.sources?.displays.length ?? 0 : 0} canDraw={!sources.sources?.asked} disabled={!idle} />
         {recorder.status === "counting" ? (
           <Button size="lg" icon="close" className="ml-1 h-14 min-w-40 rounded-full! px-7" onClick={recorder.cancel}>
             {t("Cancel")}
@@ -312,14 +312,50 @@ function Arrow({ side, disabled, onClick }: { side: "left" | "right"; disabled: 
 const countdowns = ["0", "3", "5", "10"] as const;
 const seconds = (value: Settings["countdown"]) => (value === "0" ? t("Off") : t("{n} seconds", { n: value }));
 
-type ExtrasProps = { sound: SoundChoice; webcam: WebcamChoice; settings: Settings; disabled: boolean };
+type ExtrasProps = { sound: SoundChoice; webcam: WebcamChoice; settings: Settings; displays: number; canDraw: boolean; disabled: boolean };
 
 /** What goes with the picture: sounds, webcam, countdown. */
-function Extras({ sound, webcam: { webcams, webcam, setWebcam }, settings, disabled }: ExtrasProps) {
+function Extras({ sound, webcam: { webcams, webcam, setWebcam }, settings, displays, canDraw, disabled }: ExtrasProps) {
   const { system, setSystem, microphones, microphone, setMicrophone } = sound;
   const none = (found: number) => (found === 0 ? t("None found") : t("Off"));
   return (
     <div inert={disabled} className={cn("flex min-w-0 items-center transition-opacity", disabled && "opacity-50")}>
+      {displays > 1 && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.followPointer}
+          aria-label={t("Follow the mouse")}
+          title={t("Records the display where the mouse is, and goes with it from one to another.")}
+          onClick={() => {
+            settings.set("followPointer", !settings.followPointer);
+          }}
+          className={tool}
+        >
+          <ToolFace
+            icon="follow"
+            title={t("Follow the mouse")}
+            detail={settings.followPointer ? t("All displays") : t("This display only")}
+            on={settings.followPointer}
+          />
+        </button>
+      )}
+      {/* Wayland does not tell which keys are held. */}
+      {canDraw && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.drawing}
+          aria-label={t("Draw")}
+          title={t("Hold Ctrl and Alt and move the mouse to draw on the recording. It fades away by itself.")}
+          onClick={() => {
+            settings.set("drawing", !settings.drawing);
+          }}
+          className={tool}
+        >
+          <ToolFace icon="draw" title={t("Draw")} detail={settings.drawing ? t("Ctrl + Alt") : t("Off")} on={settings.drawing} />
+        </button>
+      )}
       <button
         type="button"
         role="switch"
@@ -375,7 +411,7 @@ function ToolFace({ icon, title, detail, on, children }: Face & { children?: Rea
   return (
     <>
       <Icon name={icon} size={25} className={cn("shrink-0 transition-colors", on ? "text-fg" : "text-fg-faint")} />
-      <span className="flex max-w-36 min-w-0 flex-col">
+      <span className="flex max-w-36 min-w-0 flex-col max-xl:hidden">
         <span className={cn("truncate text-sm font-semibold", on ? "text-fg" : "text-fg-subtle")}>{title}</span>
         <span className="truncate text-2xs text-fg-subtle">{detail}</span>
       </span>

@@ -58,13 +58,22 @@ impl Reframe {
         let steps = usize::try_from(end / STEP + 1).unwrap_or(1);
         let mut centres = Vec::with_capacity(steps);
         let mut t = 0;
+        let mut shot = mapping.shot(MediaTime::ZERO).1;
         for _ in 0..steps {
-            if let Some((at, zone)) = place(t + LEAD) {
+            let cut = t >= shot;
+            if cut {
+                shot = mapping.shot(MediaTime::from_nanos(t)).1;
+            }
+            // Not yet what the next display shows.
+            if let Some((at, zone)) = place((t + LEAD).min(shot - 1)) {
                 for ((focus, at), part) in focus.iter_mut().zip(at).zip(part) {
                     let free = zone * part / 2.0;
                     *focus = focus.clamp(at - free, at + free);
                 }
                 focus = keep(focus);
+            }
+            if cut {
+                springs = focus.map(Spring::at);
             }
             #[expect(clippy::cast_possible_truncation, reason = "a fraction of the picture")]
             centres.push(springs.map(|s| s.value as f32));

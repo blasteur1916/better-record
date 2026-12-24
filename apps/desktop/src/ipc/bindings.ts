@@ -121,6 +121,18 @@ export const commands = {
 	makeCaptions: (precise: boolean, language: string | null, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("make_captions", { precise, language }, options)),
 	cancelCaptions: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_captions", undefined, options),
 	/**
+	 * What looking for private information downloads the first time, in
+	 * megabytes. 0 where the system can read by itself.
+	 */
+	privateDownload: (options?: InvokeOptions) => __TAURI_INVOKE<number>("private_download", undefined, options),
+	/**
+	 * Looks for addresses, numbers and passwords that can be read in the open
+	 * project, on this computer. They come with
+	 * [`crate::dto::PrivacyFinished`]; nothing is changed.
+	 */
+	findPrivate: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("find_private", undefined, options)),
+	cancelFindPrivate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_find_private", undefined, options),
+	/**
 	 * Where the webcam of the open project goes, from its captions and from
 	 * what is done on the screen. Nothing is changed.
 	 */
@@ -174,6 +186,8 @@ export const events = {
 	exportProgress: makeEvent<ExportProgress_Serialize, ExportProgress_Deserialize>("export-progress"),
 	playerState: makeEvent<PlayerState, PlayerState>("player-state"),
 	previewFault: makeEvent<PreviewFault, PreviewFault>("preview-fault"),
+	privacyFinished: makeEvent<PrivacyFinished_Serialize, PrivacyFinished_Deserialize>("privacy-finished"),
+	privacyProgress: makeEvent<PrivacyProgress, PrivacyProgress>("privacy-progress"),
 	recordShortcutPressed: makeEvent<RecordShortcutPressed, RecordShortcutPressed>("record-shortcut-pressed"),
 	recordingFinished: makeEvent<RecordingFinished_Serialize, RecordingFinished_Deserialize>("recording-finished"),
 	recordingProgress: makeEvent<RecordingProgress, RecordingProgress>("recording-progress"),
@@ -266,6 +280,9 @@ export type Appearance = {
 	showShortcuts: boolean,
 	/**  The shortcuts left out, by their `time_ms`. */
 	hiddenShortcuts: number[],
+	/**  Show what was drawn with the mouse, in this colour (`#RRGGBB`). */
+	showDrawings: boolean,
+	drawingColor: string,
 	/**  How zooms follow the cursor. */
 	follow: CameraFollow,
 	/**  How much the video tilts while the camera moves. Percent, 0 to 100. */
@@ -499,6 +516,43 @@ export type PreviewFault = {
 	error: AppError,
 };
 
+/**  Sent once when looking for private information ends, in any way. */
+export type PrivacyFinished = PrivacyFinished_Serialize | PrivacyFinished_Deserialize;
+
+/**  Sent once when looking for private information ends, in any way. */
+export type PrivacyFinished_Deserialize = {
+	project: string,
+	/**  `None` when cancelled or failed. */
+	found?: PrivateItem[] | null,
+	error?: AppError | null,
+};
+
+/**  Sent once when looking for private information ends, in any way. */
+export type PrivacyFinished_Serialize = {
+	project: string,
+	/**  `None` when cancelled or failed. */
+	found: PrivateItem[] | null,
+	error: AppError | null,
+};
+
+/**  Sent several times a second while private information is looked for. */
+export type PrivacyProgress = {
+	percent: number,
+	/**  Waiting for the end of a recording. */
+	paused: boolean,
+};
+
+/**  Something private that can be read in the recording. */
+export type PrivateItem = {
+	kind: PrivateKind,
+	/**  As it was read; it is only shown to the user. */
+	text: string,
+	/**  The blurred areas that hide it. Never empty. */
+	blurs: BlurBlock[],
+};
+
+export type PrivateKind = "email" | "phone" | "card" | "account" | "password" | "key";
+
 export type ProjectInfo = {
 	path: string,
 	title: string,
@@ -601,6 +655,10 @@ export type RecordingOptions = {
 	frameRate: ExportFrameRate,
 	/**  The app leaves the screen meanwhile. */
 	minimize: boolean,
+	/**  With several displays, goes to the one where the pointer is. */
+	followPointer: boolean,
+	/**  The mouse draws while Ctrl and Alt are held. */
+	drawing: boolean,
 	/**  Zooms on the clicks and the typing are added when it ends. */
 	automaticZooms: boolean,
 };

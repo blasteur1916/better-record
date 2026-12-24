@@ -122,6 +122,10 @@ pub struct RecordingOptions {
     pub frame_rate: ExportFrameRate,
     /// The app leaves the screen meanwhile.
     pub minimize: bool,
+    /// With several displays, goes to the one where the pointer is.
+    pub follow_pointer: bool,
+    /// The mouse draws while Ctrl and Alt are held.
+    pub drawing: bool,
     /// Zooms on the clicks and the typing are added when it ends.
     pub automatic_zooms: bool,
 }
@@ -448,6 +452,9 @@ pub struct Appearance {
     pub show_shortcuts: bool,
     /// The shortcuts left out, by their `time_ms`.
     pub hidden_shortcuts: Vec<u32>,
+    /// Show what was drawn with the mouse, in this colour (`#RRGGBB`).
+    pub show_drawings: bool,
+    pub drawing_color: String,
     /// How zooms follow the cursor.
     pub follow: CameraFollow,
     /// How much the video tilts while the camera moves. Percent, 0 to 100.
@@ -653,6 +660,47 @@ pub struct CaptionsFinished {
     /// `None` when cancelled or failed; empty when nobody speaks.
     pub lines: Option<Vec<CaptionBlock>>,
     pub error: Option<AppError>,
+}
+
+/// Sent several times a second while private information is looked for.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyProgress {
+    pub percent: u32,
+    /// Waiting for the end of a recording.
+    pub paused: bool,
+}
+
+/// Sent once when looking for private information ends, in any way.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyFinished {
+    pub project: String,
+    /// `None` when cancelled or failed.
+    pub found: Option<Vec<PrivateItem>>,
+    pub error: Option<AppError>,
+}
+
+/// Something private that can be read in the recording.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivateItem {
+    pub kind: PrivateKind,
+    /// As it was read; it is only shown to the user.
+    pub text: String,
+    /// The blurred areas that hide it. Never empty.
+    pub blurs: Vec<BlurBlock>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PrivateKind {
+    Email,
+    Phone,
+    Card,
+    Account,
+    Password,
+    Key,
 }
 
 /// Where a video can be sent.

@@ -50,6 +50,20 @@ const glyphs = {
       {solid(box(7, 18.8, 10, 2.8, 1.4))}
     </>
   ),
+  // Two displays, and the pointer on its way to the second.
+  follow: (
+    <>
+      {solid(box(1.6, 4, 9.4, 16, 3.2))}
+      {solid(box(13, 4, 9.4, 16, 3.2), "M15.4 8.6l5 4.1-2.4.4-1.2 2.3z")}
+    </>
+  ),
+  // A marker, and what it leaves.
+  draw: (
+    <>
+      {soft("M14.7 4.9l4.4 4.4-8.6 8.6-5.2.8.8-5.2z", 2.8)}
+      {line("M14.6 20.4h5.6", 3)}
+    </>
+  ),
   window: solid(box(2, 3, 20, 18, 5), box(5.8, 6.7, 6.4, 2.3, 1.15)),
   language: line("M12 3.4a8.6 8.6 0 1 0 0 17.2 8.6 8.6 0 0 0 0-17.2zM3.8 12h16.4M12 3.6c-4.6 4.8-4.6 12 0 16.8 4.6-4.8 4.6-12 0-16.8", 2.6),
   folder: solid(

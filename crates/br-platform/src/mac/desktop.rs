@@ -107,6 +107,17 @@ impl Desktop {
         self.layout.rect(&points(r))
     }
 
+    /// The display under `at`: its pixels, its points, and the height of the
+    /// main display in points.
+    pub(crate) fn screen_at(&self, at: PhysicalPoint) -> Option<(PhysicalRect, CGRect, f64)> {
+        let main_height = CGDisplayBounds(CGMainDisplayID()).size.height;
+        self.numbers.iter().find_map(|&n| {
+            let points = CGDisplayBounds(n);
+            let (pixels, _) = self.rect(points);
+            crate::ink::inside(&pixels, at.x, at.y).then_some((pixels, points, main_height))
+        })
+    }
+
     pub fn display_geometry(&self, id: &DisplayId) -> Option<(PhysicalRect, ScaleFactor)> {
         let number = self.numbers.iter().copied().find(|&n| display_id(n) == *id)?;
         Some(self.rect(CGDisplayBounds(number)))

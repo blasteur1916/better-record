@@ -2,8 +2,9 @@
 //! needs no graphics device from us.
 
 use std::convert::Infallible;
+use std::sync::Arc;
 
-use br_capture::{CaptureOptions, frame_interval};
+use br_capture::{CaptureOptions, CaptureTarget, frame_interval};
 use br_codec::EncoderConfig;
 use br_codec::webcam::Device;
 use br_core::MonotonicClock;
@@ -14,7 +15,7 @@ use br_platform::{DisplayInfo, SystemClock};
 use super::linux::{Capture, Encoder};
 #[cfg(target_os = "macos")]
 use super::macos::{Capture, Encoder};
-use super::{Prepared, sustained_fps};
+use super::{OpenDisplay, Prepared, sustained_fps};
 use crate::EngineError;
 use crate::session::RecordingConfig;
 
@@ -40,6 +41,7 @@ pub(crate) fn prepare(config: &RecordingConfig, display: Option<&DisplayInfo>) -
             encoder,
             interval,
             fps,
+            open: open_display(fps),
         })
     };
     let prepared = open(config.fps)?;
@@ -51,6 +53,15 @@ pub(crate) fn prepare(config: &RecordingConfig, display: Option<&DisplayInfo>) -
         return open(sustained);
     }
     Ok(prepared)
+}
+
+fn open_display(fps: u32) -> OpenDisplay {
+    Arc::new(move |display| {
+        Ok(Capture::prepare(&CaptureOptions {
+            target: CaptureTarget::Display(display.id.clone()),
+            frame_interval: frame_interval(display.refresh_hz, Some(fps)),
+        })?)
+    })
 }
 
 /// Read from the first keyframe instead.

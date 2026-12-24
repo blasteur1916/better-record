@@ -173,7 +173,7 @@ impl Camera {
         for (i, zoom) in zooms.iter().enumerate() {
             // Otherwise the previous span went on into this zoom.
             if zoom.start.as_nanos() >= rest_from {
-                let span = simulate(&zooms[i..], &watched, style);
+                let span = simulate(&zooms[i..], &watched, &|t| mapping.shot(t).1, style);
                 rest_from = span.start + STEP * i64::try_from(span.views.len()).unwrap_or(i64::MAX / STEP);
                 spans.push(span);
             }
@@ -257,7 +257,13 @@ fn frequencies(motion: &SpringParams) -> (f64, f64) {
 
 /// Runs the springs from the start of `zooms[0]` through every zoom that
 /// begins before they are at rest.
-fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>, style: CameraStyle) -> Span {
+/// `shot_end` is when the display shown at a time gives way to another.
+fn simulate(
+    zooms: &[Zoom],
+    watched: &impl Fn(MediaTime) -> Option<Watched>,
+    shot_end: &impl Fn(MediaTime) -> i64,
+    style: CameraStyle,
+) -> Span {
     let follow = style.follow;
     let (pointer_zone, pan_speed) = match follow {
         Follow::Natural => (POINTER_ZONE, 1.0),
@@ -276,14 +282,20 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>, sty
     let mut tilt = [Spring::default(); 2];
     let mut centre = [0.5; 2];
     let mut current = 0;
-    let mut focus = opening_focus(&zooms[0], watched, edge_of(&zooms[0]));
+    let mut shot = shot_end(zooms[0].start);
+    let mut focus = opening_focus(&zooms[0], watched, shot, edge_of(&zooms[0]));
     let mut pan_target = [0.0; 2];
     let mut aim = zooms[0].scale;
     let mut t = start;
     loop {
         while zooms.get(current + 1).is_some_and(|z| z.start.as_nanos() <= t) {
             current += 1;
-            focus = opening_focus(&zooms[current], watched, edge_of(&zooms[current]));
+            let opened = shot_end(zooms[current].start);
+            focus = opening_focus(&zooms[current], watched, opened, edge_of(&zooms[current]));
+        }
+        let cut = t >= shot;
+        if cut {
+            shot = shot_end(MediaTime::from_nanos(t));
         }
         let zoom = &zooms[current];
         let active = t < zoom.end.as_nanos();
@@ -297,12 +309,17 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>, sty
                 // aim at where the pointer will be by then.
                 #[expect(clippy::cast_possible_truncation, reason = "at most 0.4 s")]
                 let lead = ((2.0 / pan_frequency).min(0.4) * 1e9) as i64;
-                let ahead = t + lead;
+                // Not yet what the next display shows.
+                let ahead = (t + lead).min(shot - 1);
+                if cut && let Some(p) = watched(MediaTime::from_nanos(t)) {
+                    focus = p.at.map(|at| inside(at, aim, edge));
+                }
                 // From the first letter on, or already when the zoom opens on it.
                 let looks_at = MediaTime::from_nanos(
                     ahead
                         .max(zoom.start.as_nanos() + ENTRY.as_nanos())
-                        .min(zoom.end.as_nanos()),
+                        .min(zoom.end.as_nanos())
+                        .min(shot - 1),
                 );
                 let close = style.close_text && watched(looks_at).is_some_and(|w| w.text);
                 if close {
@@ -330,6 +347,11 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>, sty
             }
             let limit = pan_limit(aim, edge);
             pan_target = focus.map(|f| (aim * (2.0 * f - 1.0) / (aim - 1.0)).clamp(-limit, limit));
+            if cut {
+                // Another display: there at once, while it is out of sight.
+                pan = pan_target.map(Spring::at);
+                tilt = [Spring::default(); 2];
+            }
             if scale.value - 1.0 < REST {
                 // Nothing is enlarged yet: aim straight at the place.
                 pan = pan_target.map(Spring::at);
@@ -348,7 +370,11 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>, sty
         for axis in 0..2 {
             // The place of the video in the middle of the view.
             let now = 0.5 + shown_pan[axis] * (shown - 1.0) / (2.0 * shown);
-            let speed = (now - centre[axis]) / STEP_S * shown;
+            let speed = if cut {
+                0.0
+            } else {
+                (now - centre[axis]) / STEP_S * shown
+            };
             centre[axis] = now;
             tilt[axis].step((speed / TILT_SPEED).tanh(), TILT_FREQUENCY, 1.0);
         }
@@ -370,12 +396,14 @@ fn simulate(zooms: &[Zoom], watched: &impl Fn(MediaTime) -> Option<Watched>, sty
     Span { start, views }
 }
 
-fn opening_focus(zoom: &Zoom, watched: &impl Fn(MediaTime) -> Option<Watched>, edge: f64) -> [f64; 2] {
+fn opening_focus(zoom: &Zoom, watched: &impl Fn(MediaTime) -> Option<Watched>, shot_end: i64, edge: f64) -> [f64; 2] {
     let focus = match zoom.target {
         ZoomTarget::Fixed { center } => center,
         ZoomTarget::FollowCursor => {
             let arrival = zoom.start.as_nanos() + ENTRY.as_nanos();
-            match watched(MediaTime::from_nanos(arrival.min(zoom.end.as_nanos()))) {
+            match watched(MediaTime::from_nanos(
+                arrival.min(zoom.end.as_nanos()).min(shot_end - 1),
+            )) {
                 Some(Watched { at: [x, y], text: true }) => [x + TEXT_ROOM / zoom.scale, y],
                 Some(w) => w.at,
                 None => [0.5, 0.5],

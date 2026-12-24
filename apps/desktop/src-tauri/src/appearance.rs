@@ -176,6 +176,8 @@ impl Appearance {
             close_text: edit.camera.close_text,
             show_shortcuts: edit.shortcuts.show,
             hidden_shortcuts: edit.shortcuts.hidden_ms.clone(),
+            show_drawings: edit.drawings.show,
+            drawing_color: edit.drawings.color.to_string(),
             follow: edit.camera.follow.into(),
             tilt: percent(frame.tilt),
             motion_blur: percent(frame.motion_blur),
@@ -229,6 +231,7 @@ impl Appearance {
         let cursor_blur = from_percent("the cursor's motion blur", self.cursor_motion_blur)?;
         let tilt = from_percent("the tilt", self.tilt)?;
         let motion_blur = from_percent("the motion blur", self.motion_blur)?;
+        let drawing_color = color(&self.drawing_color)?;
         let lean = from_percent("the cursor's lean", self.cursor_lean)?;
 
         let aspect = Aspect::from(self.aspect);
@@ -258,6 +261,8 @@ impl Appearance {
         edit.cursor.lean = lean;
         edit.camera.follow = self.follow.into();
         edit.camera.close_text = self.close_text;
+        edit.drawings.show = self.show_drawings;
+        edit.drawings.color = drawing_color;
         edit.shortcuts.show = self.show_shortcuts;
         edit.shortcuts.hidden_ms.clone_from(&self.hidden_shortcuts);
         edit.cursor.hide_when_idle_ms = self
@@ -426,6 +431,8 @@ mod tests {
                 cursor_lean: value.min(100),
                 show_shortcuts: value == 0,
                 hidden_shortcuts: vec![value],
+                show_drawings: value == 0,
+                drawing_color: "#FF3B5C".into(),
             };
             appearance.apply(&mut project.edit, VIDEO).unwrap();
             project.validate().unwrap();

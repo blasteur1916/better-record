@@ -1,4 +1,4 @@
-//! The render graph: background, frame shadow, video, blurred areas, clicks,
+//! The render graph: background, frame shadow, video, blurred areas, drawn lines, clicks,
 //! cursor, magnifying glass and labels, on any sRGB colour target. The target can be an off-screen texture (tests,
 //! export) or a swapchain image (preview): the graph does not depend on it.
 //!
@@ -16,6 +16,7 @@ use br_project::schema::Background;
 
 use crate::RenderError;
 use crate::cursor_art::CursorImage;
+use crate::ink::{InkDraw, MAX_POINTS};
 use crate::layout::{Layout, Projection};
 
 /// The cursor, placed on the canvas.
@@ -75,6 +76,7 @@ pub struct LensDraw {
     pub shutter: Option<[Layout; 2]>,
     pub cursor: Option<CursorDraw>,
     pub clicks: Vec<ClickDraw>,
+    pub ink: Option<InkDraw>,
 }
 
 /// An image over everything else (text), its top-left corner at (`x`, `y`).
@@ -100,6 +102,7 @@ pub struct WebcamDraw {
 #[derive(Debug, Clone, Default)]
 pub struct Extras {
     pub blurs: Vec<BlurDraw>,
+    pub ink: Option<InkDraw>,
     pub lens: Option<LensDraw>,
     pub webcam: Option<WebcamDraw>,
     pub labels: Vec<LabelDraw>,
@@ -131,8 +134,10 @@ pub struct Scene<'a> {
     pub extras: Extras,
 }
 
-/// The uniforms of one draw: the largest is `FrameParams`.
+/// The uniforms of one draw: the largest is `FrameParams`, but for the lines
+/// drawn with the mouse, which have their own buffers.
 const UNIFORM_SIZE: u64 = 256;
+const INK_SIZE: u64 = 32 + 16 * MAX_POINTS as u64;
 #[cfg(test)]
 const BACKGROUND_SIZE: u64 = 192;
 /// The logo's violet, light enough for dark pictures (sRGB).
@@ -154,17 +159,28 @@ struct Uniform {
 
 /// Uniform buffers, one per draw of a frame, used again by the next frame.
 struct Uniforms {
+    /// Of each buffer.
+    size: u64,
     layout: wgpu::BindGroupLayout,
     buffers: Vec<Uniform>,
     used: usize,
 }
 
 impl Uniforms {
+    const fn new(size: u64, layout: wgpu::BindGroupLayout) -> Self {
+        Self {
+            size,
+            layout,
+            buffers: Vec::new(),
+            used: 0,
+        }
+    }
+
     fn write(&mut self, gpu: &GpuContext, bytes: &[u8]) -> wgpu::BindGroup {
         if self.used == self.buffers.len() {
             let buffer = gpu.device().create_buffer(&wgpu::BufferDescriptor {
                 label: Some("br-render uniforms"),
-                size: UNIFORM_SIZE,
+                size: self.size,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
@@ -252,6 +268,8 @@ struct Layers {
     video: wgpu::BindGroup,
     blurs: Vec<wgpu::BindGroup>,
     blurred: Option<wgpu::BindGroup>,
+    /// With its number of points.
+    ink: Option<(wgpu::BindGroup, u32)>,
     clicks: Option<wgpu::BindGroup>,
     cursor: Option<[wgpu::BindGroup; 2]>,
 }
@@ -262,6 +280,7 @@ struct Parts<'a> {
     shutter: Option<[Layout; 2]>,
     cursor: Option<&'a CursorDraw>,
     clicks: &'a [ClickDraw],
+    ink: Option<&'a InkDraw>,
     origin: [f32; 2],
 }
 
@@ -276,6 +295,7 @@ pub struct Compositor {
     wallpaper: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     video: wgpu::RenderPipeline,
+    ink: wgpu::RenderPipeline,
     clicks: wgpu::RenderPipeline,
     sprite: wgpu::RenderPipeline,
     blur: wgpu::RenderPipeline,
@@ -284,6 +304,7 @@ pub struct Compositor {
     image_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     uniforms: Uniforms,
+    ink_uniforms: Uniforms,
     /// What the magnifying glass shows, and the halved video.
     magnified: Option<Kept>,
     halved: Option<Kept>,
@@ -369,6 +390,10 @@ impl Compositor {
             "br-render clicks",
             concat!(include_str!("common.wgsl"), include_str!("clicks.wgsl")),
         );
+        let ink_module = module(
+            "br-render ink",
+            concat!(include_str!("common.wgsl"), include_str!("ink.wgsl")),
+        );
         let lens_module = module(
             "br-render lens",
             concat!(include_str!("common.wgsl"), include_str!("lens.wgsl")),
@@ -448,6 +473,7 @@ impl Compositor {
                 &with_image,
                 over,
             ),
+            ink: pipeline("br-render ink", &ink_module, "vs_ink", "fs_ink", &uniforms_only, over),
             clicks: pipeline(
                 "br-render clicks",
                 &clicks_module,
@@ -484,11 +510,8 @@ impl Compositor {
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
                 ..Default::default()
             }),
-            uniforms: Uniforms {
-                layout: uniform_layout,
-                buffers: Vec::new(),
-                used: 0,
-            },
+            ink_uniforms: Uniforms::new(INK_SIZE, uniform_layout.clone()),
+            uniforms: Uniforms::new(UNIFORM_SIZE, uniform_layout),
             magnified: None,
             halved: None,
             assets: PathBuf::new(),
@@ -540,6 +563,7 @@ impl Compositor {
         scene: &Scene<'_>,
     ) -> Result<(), RenderError> {
         self.uniforms.used = 0;
+        self.ink_uniforms.used = 0;
         let mut encoder = gpu.device().create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("br-render frame"),
         });
@@ -562,6 +586,7 @@ impl Compositor {
                     shutter: lens.shutter,
                     cursor: lens.cursor.as_ref(),
                     clicks: &lens.clicks,
+                    ink: lens.ink.as_ref(),
                     origin: [0.0; 2],
                 },
             );
@@ -593,6 +618,7 @@ impl Compositor {
                 shutter: scene.shutter,
                 cursor: scene.cursor.as_ref(),
                 clicks: scene.clicks,
+                ink: scene.extras.ink.as_ref(),
                 origin,
             },
         );
@@ -672,6 +698,11 @@ impl Compositor {
                 .halved
                 .as_ref()
                 .map(|kept| self.image_group(gpu.device(), &kept.view)),
+            ink: parts.ink.map(|ink| {
+                let points = ink.points.len().min(MAX_POINTS);
+                let group = self.ink_uniforms.write(gpu, &ink_bytes(ink, canvas, origin));
+                (group, u32::try_from(points).unwrap_or(0))
+            }),
             clicks: (!parts.clicks.is_empty())
                 .then(|| self.uniforms.write(gpu, &clicks_bytes(parts.clicks, canvas, origin))),
             cursor: parts.cursor.map(|c| self.sprite_groups(gpu, c, canvas, origin)),
@@ -692,6 +723,9 @@ impl Compositor {
             for blur in &layers.blurs {
                 layer(pass, &self.blur, [blur, blurred], 3);
             }
+        }
+        if let Some((ink, points)) = &layers.ink {
+            layer(pass, &self.ink, [ink], points.saturating_sub(1) * 6);
         }
         if let Some(clicks) = &layers.clicks {
             layer(pass, &self.clicks, [clicks], 3);
@@ -1047,6 +1081,15 @@ fn frame_bytes(
     let crop = &layout.crop;
     values.extend([crop.x, crop.y, crop.width, crop.height].map(|v| v as f32));
     values.extend(blur.map_or([0.0; 4], |b| b.area).map(|v| v as f32));
+    floats(&values)
+}
+
+/// The `Ink` uniform of `ink.wgsl`, as far as it is used.
+fn ink_bytes(ink: &InkDraw, canvas: [f32; 2], origin: [f32; 2]) -> Vec<u8> {
+    let c = ink.color;
+    let mut values = vec![canvas[0], canvas[1], origin[0], origin[1]];
+    values.extend([c.r, c.g, c.b, c.a].map(|v| f32::from(v) / 255.0));
+    values.extend(ink.points.iter().take(MAX_POINTS).flat_map(|p| [p[0], p[1], p[2], 0.0]));
     floats(&values)
 }
 

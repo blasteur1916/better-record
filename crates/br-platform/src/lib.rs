@@ -19,6 +19,8 @@ pub mod win32 {
     pub use crate::win::windows::window_geometry;
 }
 
+pub mod ink;
+
 #[cfg(unix)]
 mod unix;
 

@@ -9,9 +9,13 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use br_codec::EncoderInfo;
+use br_platform::DisplayInfo;
+
+use crate::EngineError;
 
 #[cfg(target_os = "linux")]
 pub use self::linux::CaptureInfo;
@@ -39,7 +43,11 @@ pub(crate) struct Prepared {
     /// The least time between two frames.
     pub(crate) interval: Duration,
     pub(crate) fps: u32,
+    pub(crate) open: OpenDisplay,
 }
+
+/// Opens the capture of another display, for the same encoder.
+pub(crate) type OpenDisplay = Arc<dyn Fn(&DisplayInfo) -> Result<Capture, EngineError> + Send + Sync>;
 
 /// The pixels per second that an encoder on the processor may take, for each logical
 /// processor. A recent core encodes 200 to 250 million of them; an old one a

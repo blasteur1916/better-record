@@ -30,6 +30,7 @@ br-platform = { workspace = true }
 br-project = { workspace = true }
 br-render = { workspace = true }
 br-share = { workspace = true }
+br-privacy = { workspace = true }
 br-speech = { workspace = true }
 keyring = { workspace = true }
 open = { workspace = true }

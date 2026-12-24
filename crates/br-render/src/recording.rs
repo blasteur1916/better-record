@@ -10,12 +10,14 @@ use crate::camera::{Camera, watched};
 use crate::compositor::{BlurDraw, ClickDraw, CursorDraw, Extras, LabelDraw, LensDraw, MAX_CLICKS, WebcamDraw};
 use crate::cursor::CursorTrack;
 use crate::cursors::{CursorSet, cursor_at};
+use crate::ink::{Ink, InkDraw};
 use crate::keys::shortcut_keys;
 use crate::label::Typesetter;
 use crate::layout::Layout;
 use crate::lens::{Glass, Lenses};
 use crate::mapping::CaptureMapping;
 use crate::reframe::Reframe;
+use crate::switch::slide;
 use crate::typing::TypingTrack;
 use crate::webcam::{Mix, place, split};
 
@@ -68,6 +70,7 @@ pub struct Recording {
     cursors: CursorSet,
     /// The shortcuts used, by the names of their keys.
     shortcuts: Vec<(i64, Vec<String>)>,
+    ink: Ink,
     typesetter: Typesetter,
     /// The size of the webcam's pictures, if there is one.
     webcam: Option<PhysicalSize>,
@@ -86,6 +89,7 @@ impl Recording {
             segment,
             track: CursorTrack::new(events),
             typing: TypingTrack::new(events),
+            ink: Ink::new(events, &mapping),
             mapping,
             cursors,
             shortcuts: events
@@ -129,14 +133,16 @@ impl Recording {
             let view = self.camera.view(t);
             let seen = still.with_view(&view);
             let share = mix_at(t).split;
-            if share > 0.0 {
+            let seen = if share > 0.0 {
                 seen.towards(&still.in_area(beside, &view, part.is_some(), frame), share)
             } else {
                 seen
-            }
+            };
+            slide(&self.mapping, t).map_or(seen, |by| seen.slid(by))
         };
         let layout = layout_at(time);
-        let shutter = around(time, frame.motion_blur)
+        let shutter = self
+            .shutter(time, frame.motion_blur)
             .map(|times| times.map(layout_at))
             .filter(|[open, close]| open != close);
 
@@ -147,10 +153,12 @@ impl Recording {
                 magnify(&layout_at(t), &glass)
             };
             let (layout, at) = through(time);
-            let shutter = around(time, frame.motion_blur)
+            let shutter = self
+                .shutter(time, frame.motion_blur)
                 .map(|times| times.map(|t| through(t).0))
                 .filter(|[open, close]| open != close);
             LensDraw {
+                ink: self.ink(time, &layout, edit),
                 x: at.0,
                 y: at.1,
                 radius: glass.size / 2.0 * f64::from(canvas.width.min(canvas.height)) * glass.open,
@@ -199,11 +207,20 @@ impl Recording {
             clicks,
             extras: Extras {
                 blurs,
+                ink: self.ink(time, &layout, edit),
                 lens,
                 webcam,
                 labels,
             },
         }
+    }
+
+    /// What was drawn with the mouse, on the canvas laid out by `layout`.
+    fn ink(&self, time: MediaTime, layout: &Layout, edit: &Edit) -> Option<InkDraw> {
+        let style = &edit.drawings;
+        style
+            .show
+            .then(|| self.ink.at(time, layout, &self.mapping, style.color))?
     }
 
     /// Computes the movements again if what they depend on changed.
@@ -218,10 +235,22 @@ impl Recording {
             });
         }
         self.camera = Camera::new(&edit.zooms, segment, track, typing, mapping, &self.reframe, edit.camera);
-        self.lenses = Lenses::new(&edit.zooms, segment, |t| watched(track, typing, mapping, t));
+        self.lenses = Lenses::new(
+            &edit.zooms,
+            segment,
+            |t| watched(track, typing, mapping, t),
+            |t| mapping.shot(t).1,
+        );
         self.style = edit.camera;
         self.part = part;
         self.zooms.clone_from(&edit.zooms);
+    }
+
+    /// When the shutter opens and closes for the frame at `time`: a frame
+    /// never shows two displays.
+    fn shutter(&self, time: MediaTime, blur: f64) -> Option<[MediaTime; 2]> {
+        let (first, end) = self.mapping.shot(time);
+        around(time, blur).map(|times| times.map(|t| MediaTime::from_nanos(t.as_nanos().clamp(first, end - 1))))
     }
 
     /// The cursor at `time` on the canvas laid out by `layout_at`.
@@ -244,7 +273,7 @@ impl Recording {
             let v = self.mapping.to_video(t, p.x, p.y);
             Some(layout_at(t).video_to_canvas(v.x, v.y))
         };
-        if let Some([open, close]) = around(time, style.motion_blur)
+        if let Some([open, close]) = self.shutter(time, style.motion_blur)
             && let (Some(a), Some(b)) = (place(open), place(close))
         {
             cursor.motion = [b.0 - a.0, b.1 - a.1];
@@ -349,11 +378,14 @@ impl Recording {
             return Vec::new();
         };
         let since = MediaTime::from_nanos(time.as_nanos() - RING - longest);
+        // Those on the previous display left with it.
+        let shot = self.mapping.shot(time).0;
         let mut draws: Vec<ClickDraw> = self
             .track
             .presses(since, time)
             .iter()
             .rev()
+            .filter(|press| press.time.as_nanos() >= shot)
             .filter_map(|press| {
                 let place = self.mapping.to_video(press.time, press.x, press.y);
                 place.inside.then(|| {
@@ -480,6 +512,41 @@ mod tests {
         };
         let set = CursorSet::load(&index, std::path::Path::new("."));
         Recording::new(SegmentId::from_index(0), &events, mapping, set)
+    }
+
+    #[test]
+    fn a_drawing_follows_the_mouse_and_goes_after_a_while() {
+        const PEN: Modifiers = Modifiers(Modifiers::LEFT_CTRL | Modifiers::LEFT_ALT);
+        let mut r = recording();
+        let events: Vec<_> = (0..125)
+            .map(|i| InputEvent {
+                modifiers: if (50..100).contains(&i) {
+                    PEN
+                } else {
+                    Modifiers::default()
+                },
+                ..event(i * 8, InputKind::Move, i as f32 * 4.0)
+            })
+            .collect();
+        r.ink = Ink::new(&events, &r.mapping);
+        let mut edit = Edit::default();
+        let mut ink = |t, edit: &Edit| r.picture(ms(t), VIDEO, edit).extras.ink;
+        assert_eq!(ink(700, &edit), None, "not shown unless asked for");
+        edit.drawings.show = true;
+        assert_eq!(ink(390, &edit), None);
+        let ends = |t: i64, edit: &Edit, ink: &mut dyn FnMut(i64, &Edit) -> Option<crate::ink::InkDraw>| {
+            let points = ink(t, edit).unwrap().points;
+            assert_eq!(points[0][2], 0.0);
+            (points[1][0], points[points.len() - 1][0])
+        };
+        // From where the keys went down, to where the mouse is.
+        let (start, middle) = ends(600, &edit, &mut ink);
+        let (_, end) = ends(900, &edit, &mut ink);
+        assert!(start < middle && middle < end, "{start} {middle} {end}");
+        // It goes from its start.
+        let (left, _) = ends(800 + 1600 + 300, &edit, &mut ink);
+        assert!(left > start + 20.0, "{start} {left}");
+        assert_eq!(ink(800 + 1600 + 460, &edit), None);
     }
 
     #[test]
