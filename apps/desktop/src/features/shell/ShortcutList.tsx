@@ -18,11 +18,13 @@ const library = [
   [t("Search recordings"), "Ctrl+F"],
 ] as const;
 
+const drawing = [t("Draw while recording"), t("Ctrl + Alt + mouse")] as const;
+
 /** The keys of the app: those of the editor, or all of them. */
-export function ShortcutList({ all = false }: { all?: boolean }) {
+export function ShortcutList({ all = false, canDraw = false }: { all?: boolean; canDraw?: boolean }) {
   return (
     <dl className="flex flex-col divide-y divide-fg/[0.07]">
-      {[...(all ? library : []), ...editor].map(([what, keys]) => (
+      {[...(all ? library : []), ...(canDraw ? [drawing] : []), ...editor].map(([what, keys]) => (
         <div key={what} className="flex items-center justify-between gap-4 py-2.5 text-xs">
           <dt className="text-fg-muted">{what}</dt>
           <dd>

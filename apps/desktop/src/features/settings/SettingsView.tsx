@@ -19,6 +19,8 @@ type Props = {
   /** The recordings are now elsewhere. */
   onFolderChanged: () => void;
   updating: Updating;
+  /** Wayland tells neither where the mouse is nor which keys are held. */
+  tellsMouse: boolean;
   onTour: () => void;
 };
 
@@ -37,7 +39,7 @@ const resolutions = [
   { value: "uhd", label: "4K" },
 ] as const;
 
-export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged, updating, onTour }: Props) {
+export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged, updating, tellsMouse, onTour }: Props) {
   const [version, setVersion] = useState("");
   const [smooth, setSmooth] = useState(false);
   const [codec, setCodec] = useState<boolean | null>(null);
@@ -136,6 +138,24 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
           <Row icon="keyboard" title={t("Recording shortcut")} detail={t("Starts and stops a recording from any app")}>
             <ShortcutField onError={failed} />
           </Row>
+          {tellsMouse && (
+            <>
+              <Row
+                icon="draw"
+                title={t("Draw while recording")}
+                detail={t("Hold Ctrl and Alt and move the mouse to draw on the recording. It fades away by itself.")}
+              >
+                <Switch label={t("Draw while recording")} name="drawing" settings={settings} />
+              </Row>
+              <Row
+                icon="follow"
+                title={t("Follow the mouse")}
+                detail={t("Records the display where the mouse is, and goes with it from one to another.")}
+              >
+                <Switch label={t("Follow the mouse")} name="followPointer" settings={settings} />
+              </Row>
+            </>
+          )}
           <Row icon="record" title={t("Frame rate")} detail={t("Images recorded per second")}>
             <Choice label={t("Frame rate")} name="recordingRate" options={rates} settings={settings} />
           </Row>
@@ -219,7 +239,7 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
         )}
         <Group title={t("Keyboard")}>
           <div className="py-2">
-            <ShortcutList all />
+            <ShortcutList all canDraw={tellsMouse} />
           </div>
         </Group>
         <Group title={t("About")}>
@@ -286,7 +306,7 @@ function UpdateButton({ updating: { state, check, install } }: { updating: Updat
   );
 }
 
-type On = "updates" | "animations" | "minimize" | "automaticZooms" | "openEditor";
+type On = "updates" | "animations" | "minimize" | "drawing" | "followPointer" | "automaticZooms" | "openEditor";
 
 function Switch({ label, name, settings }: { label: string; name: On; settings: Settings }) {
   return (
@@ -342,9 +362,7 @@ function Row({ icon, title, detail, children }: { icon: IconName; title: string;
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-base font-semibold text-fg">{title}</span>
-        <span className="truncate text-xs text-fg-subtle" title={detail}>
-          {detail}
-        </span>
+        <span className="text-xs wrap-anywhere text-fg-subtle">{detail}</span>
       </span>
       {children}
     </div>

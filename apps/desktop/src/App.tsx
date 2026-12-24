@@ -218,6 +218,7 @@ export function App() {
         onRevealFolder={revealFolder}
         onFolderChanged={refresh}
         updating={updating}
+        tellsMouse={sources.sources?.asked === false}
         onTour={() => {
           set("toured", false);
           setView("library");

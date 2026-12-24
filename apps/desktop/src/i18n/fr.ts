@@ -250,6 +250,8 @@ const fr = {
   "Movement of pages and buttons": "Mouvement des pages et des boutons",
   "Countdown": "Compte à rebours",
   "Draw": "Dessiner",
+  "Draw while recording": "Dessiner pendant l'enregistrement",
+  "Ctrl + Alt + mouse": "Ctrl + Alt + souris",
   "Drawings": "Dessins",
   "Hold Ctrl and Alt and move the mouse to draw on the recording. It fades away by itself.": "Garde Ctrl et Alt enfoncés et bouge la souris pour dessiner sur l'enregistrement. Ça s'efface tout seul.",
   "What you drew by holding Ctrl and Alt while recording.": "Ce que tu as dessiné en gardant Ctrl et Alt enfoncés pendant l'enregistrement.",

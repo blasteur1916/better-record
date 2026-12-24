@@ -252,6 +252,8 @@ const it: Dictionary = {
   "Movement of pages and buttons": "Movimento di pagine e pulsanti",
   "Countdown": "Conto alla rovescia",
   "Draw": "Disegna",
+  "Draw while recording": "Disegnare durante la registrazione",
+  "Ctrl + Alt + mouse": "Ctrl + Alt + mouse",
   "Drawings": "Disegni",
   "Hold Ctrl and Alt and move the mouse to draw on the recording. It fades away by itself.": "Tieni premuti Ctrl e Alt e muovi il mouse per disegnare sulla registrazione. Svanisce da solo.",
   "What you drew by holding Ctrl and Alt while recording.": "Quello che hai disegnato tenendo premuti Ctrl e Alt durante la registrazione.",
