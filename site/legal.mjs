@@ -2,7 +2,7 @@
 
 /** Microsoft Clarity's project. Empty: the pages say and load nothing of it. */
 export const clarity = process.env.SITE_CLARITY ?? "zxqbrgd3re";
-const date = { en: "23 December 2026", fr: "23 décembre 2026" };
+const date = { en: "24 December 2026", fr: "24 décembre 2026" };
 const issues = "https://github.com/blasteur1916/better-record/issues";
 const limited = "https://developers.google.com/terms/api-services-user-data-policy";
 
@@ -35,6 +35,7 @@ export const pages = [
           [
             "To look for a new version, on GitHub. You can turn this off in the settings.",
             "To download the speech model from Hugging Face, the first time you make subtitles. The subtitles are then made on your computer: your voice is not sent.",
+            "On Linux, to download the model that reads text from Hugging Face, the first time you look for private information. The search is then made on your computer: your recording is not sent.",
             "On Linux, to download its video codec from Cisco, once. You can turn it off in the settings, but the app then cannot record or export. OpenH264 Video Codec provided by Cisco Systems, Inc.",
             "To send a video to your own Google Drive or Dropbox account, only when you ask for it.",
           ],
@@ -101,6 +102,7 @@ export const pages = [
           [
             "Pour chercher une nouvelle version, sur GitHub. Tu peux le désactiver dans les paramètres.",
             "Pour télécharger le modèle de reconnaissance vocale chez Hugging Face, la première fois que tu fais des sous-titres. Ils sont ensuite créés sur ton ordinateur : ta voix n'est pas envoyée.",
+            "Sur Linux, pour télécharger chez Hugging Face le modèle qui lit le texte, la première fois que tu cherches des infos privées. La recherche se fait ensuite sur ton ordinateur : ton enregistrement n'est pas envoyé.",
             "Sur Linux, pour télécharger son codec vidéo chez Cisco, une seule fois. Tu peux le désactiver dans les paramètres, mais l'app ne peut alors plus filmer ni exporter. OpenH264 Video Codec provided by Cisco Systems, Inc.",
             "Pour envoyer une vidéo sur ton propre compte Google Drive ou Dropbox, seulement quand tu le demandes.",
           ],

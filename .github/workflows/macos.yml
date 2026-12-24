@@ -107,7 +107,10 @@ jobs:
           cliclick c:266,823; sleep 1; shot drawing-on
           cliclick c:1065,823; sleep 1.5; shot countdown
           printf 'Name: Jane Doe\nE-mail: jane.doe@example.com\nPhone: 06 12 34 56 78\nCard: 4242 4242 4242 4242\nPassword: hunter2-blue\n' > "$RUNNER_TEMP/customer.txt"
-          sleep 5; open -a TextEdit "$RUNNER_TEMP/customer.txt"; sleep 2; cliclick c:500,400; sleep 2; shot recording
+          sleep 5; open -a TextEdit "$RUNNER_TEMP/customer.txt"; sleep 4
+          # A click beside it, on the wallpaper, would hide every window.
+          osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of window 1 to {300, 150}'
+          sleep 1; cliclick c:500,400; sleep 3; shot recording
           # A line with Ctrl and Alt held, seen on the screen.
           cliclick m:850,250 kd:ctrl,alt
           for i in $(seq 0 20); do cliclick "m:$((850 + i * 20)),$((250 + i * 12))"; done

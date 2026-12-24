@@ -90,6 +90,8 @@ system.
 | 3-2-1 countdown | Yes | Yes | Yes |
 | Pause and stop bar | Yes | Yes, in the desktop's panel with a single screen | Yes, Tried on a virtual Mac |
 | Start and stop with a shortcut, from any app | Yes | _On X11; tried with a stand-in on Wayland_ | Yes |
+| Follows the mouse from one screen to another | Yes | Yes, on X11 | _Made, needs two screens to try_ |
+| Draw on the recording with Ctrl + Alt | Yes | Yes, on X11, seen in the video only | Yes |
 | Recording kept after a crash | Yes | Yes | Yes |
 
 **Edit**
@@ -107,6 +109,7 @@ system.
 | 16:9, 1:1 and 9:16 formats | Yes | Yes | Yes |
 | Cuts, speed, undo and redo | Yes | Yes | Yes |
 | Blurred areas | Yes | Yes | Yes |
+| Private information found for you, to blur it | Yes | Yes, after a 13 MB download | Yes |
 | Shortcuts shown in the video | Yes | Yes, on X11 | Yes, with a permission |
 | Webcam that places itself | Yes | Yes | Yes |
 | Noise removal and clearer voice | Yes | Yes | Yes |
@@ -127,7 +130,7 @@ system.
 |---|---|---|---|
 | Six languages | Yes | Yes | Yes |
 | Installer | .exe | .deb, .rpm and AppImage | .dmg, Intel and Apple Silicon |
-| Automatic updates | _From the second version on_ | _From the second version on_ | _From the second version on_ |
+| Automatic updates | Yes | _Not tried yet_ | _Not tried yet_ |
 
 <!-- /features -->
 
@@ -135,7 +138,7 @@ system.
 
 ### Good to know
 
-The Linux version has only run on virtual desktops (X11, and GNOME under
+The Linux version has mostly run on virtual desktops (X11, and GNOME under
 Wayland) so far, and the macOS one on GitHub's Macs, never on a real desk.
 
 Under Wayland, your desktop asks what to record each time, and does not tell
@@ -143,6 +146,9 @@ apps about clicks. To get the clicks, and the automatic zooms on them, let your
 user read the mouse: `sudo usermod -aG input $USER`, then log in again. This
 lets every program you run read your mouse and keyboard, so it is your choice.
 Better Record never opens the keyboard.
+
+Some Wayland desktops do not tell where the mouse is: clicks then have no
+effect. Hyprland is asked for it, unless two screens have the same size.
 
 The shortcut that starts and stops a recording is handed to your desktop, which
 may ask you to accept it. GNOME (48 and later), KDE and Hyprland can do it.

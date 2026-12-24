@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { groups } from "./features.mjs";
 
 const path = new URL("../README.md", import.meta.url);
-const lower = (text) => (/^(On|With|By|In)\b/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
+const lower = (text) => (/^(On|With|By|In|After)\b/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 const cell = ([state, why]) =>
   ({ yes: why ?? "Yes", but: `Yes, ${lower(why ?? "")}`, trying: `_${why}_`, no: `**No**, ${lower(why ?? "")}` })[state];
 const table = groups

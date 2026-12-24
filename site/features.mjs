@@ -30,6 +30,8 @@ export const groups = [
       ["3-2-1 countdown", "Décompte 3-2-1", yes, yes, yes],
       ["Pause and stop bar", "Barre avec pause et stop", yes, but("In the desktop's panel with a single screen", "Dans la barre du bureau avec un seul écran"), but("Tried on a virtual Mac", "Essayée sur un Mac virtuel")],
       ["Start and stop with a shortcut, from any app", "Raccourci pour lancer et arrêter, depuis toute app", yes, trying("On X11; tried with a stand-in on Wayland", "Sur X11 ; essayé avec un faux bureau sous Wayland"), yes],
+      ["Follows the mouse from one screen to another", "Suit la souris d'un écran à l'autre", yes, x11, trying("Made, needs two screens to try", "Fait, à essayer avec deux écrans")],
+      ["Draw on the recording with Ctrl + Alt", "Dessiner sur l'enregistrement avec Ctrl + Alt", yes, but("On X11, seen in the video only", "Sous X11, visible dans la vidéo seulement"), yes],
       ["Recording kept after a crash", "Enregistrement gardé après un plantage", yes, yes, yes],
     ],
   },
@@ -47,6 +49,7 @@ export const groups = [
       ["16:9, 1:1 and 9:16 formats", "Formats 16:9, 1:1 et 9:16", yes, yes, yes],
       ["Cuts, speed, undo and redo", "Coupes, vitesse, annuler et rétablir", yes, yes, yes],
       ["Blurred areas", "Zones floutées", yes, yes, yes],
+      ["Private information found for you, to blur it", "Infos privées trouvées pour toi, à flouter", yes, but("After a 13 MB download", "Après un téléchargement de 13 Mo"), yes],
       ["Shortcuts shown in the video", "Raccourcis affichés dans la vidéo", yes, x11, permission],
       ["Webcam that places itself", "Webcam qui se place seule", yes, yes, yes],
       ["Noise removal and clearer voice", "Bruit de fond enlevé et voix plus claire", yes, yes, yes],
@@ -67,7 +70,7 @@ export const groups = [
     rows: [
       ["Six languages", "Six langues", yes, yes, yes],
       ["Installer", "Installateur", ["yes", ".exe", ".exe"], ["yes", ".deb, .rpm and AppImage", ".deb, .rpm et AppImage"], ["yes", ".dmg, Intel and Apple Silicon", ".dmg, Intel et Apple Silicon"]],
-      ["Automatic updates", "Mises à jour automatiques", ...Array(3).fill(trying("From the second version on", "À partir de la deuxième version"))],
+      ["Automatic updates", "Mises à jour automatiques", yes, untried, untried],
     ],
   },
 ];
