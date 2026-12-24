@@ -31,7 +31,8 @@ const defaults: Values = {
   recordingRate: "fps60",
   minimize: true,
   followPointer: false,
-  drawing: false,
+  // Costs nothing until the keys are held.
+  drawing: true,
   updates: true,
   automaticZooms: true,
   openEditor: true,
