@@ -133,7 +133,13 @@ jobs:
           key 'key code 36'; sleep 60; shot exported
           # Closes the notice, if any, then looks for private information.
           cliclick c:1321,110; sleep 1; cliclick c:32,348; sleep 1; shot blur
-          cliclick c:222,276; sleep 40; shot private
+          cliclick c:222,276
+          # Slow without a real graphics card.
+          for i in $(seq 48); do
+            sleep 5
+            grep -rqs "private texts in" "$HOME/Library/Logs" && break
+          done
+          sleep 2; shot private
           cp "$HOME/Movies/"*.mp4 "$HOME/Movies/"*/*.mp4 shots/ 2> /dev/null || true
           find "$HOME/Movies" -name "*.mp4" -size +0 -exec ls -l {} +
           ps -o rss=,time=,comm= -p "$(pgrep -x better-record)"
