@@ -34,6 +34,9 @@ windows = { workspace = true, features = [
     "Win32_System_Variant",
 ] }
 
+[dev-dependencies]
+tempfile = { workspace = true }
+
 [target.'cfg(windows)'.dev-dependencies]
 tracing-subscriber = { workspace = true }
 windows = { workspace = true, features = ["Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Threading"] }
@@ -66,6 +69,3 @@ oxideav-aac = { workspace = true }
 
 [lints]
 workspace = true
-
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-tempfile = { workspace = true }

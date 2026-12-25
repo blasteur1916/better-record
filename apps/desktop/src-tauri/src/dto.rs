@@ -607,6 +607,14 @@ pub struct SaveFailed {
     pub error: AppError,
 }
 
+/// The forms of the project page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Feedback {
+    Bug,
+    Idea,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ExportResolution {

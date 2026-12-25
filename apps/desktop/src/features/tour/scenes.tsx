@@ -8,12 +8,12 @@ import { appear, cn, Icon, Logo, spring, type IconName } from "../../ui";
 
 const forever = { duration: 6, repeat: Infinity, ease: "easeInOut" } as const;
 
-function Wallpaper() {
+export function Wallpaper() {
   return <img src={dusk} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />;
 }
 
 /** A window with some content, in percent of the scene. */
-function MockWindow({ className, children }: { className?: string; children?: ReactNode }) {
+export function MockWindow({ className, children }: { className?: string; children?: ReactNode }) {
   return (
     <div className={cn("absolute overflow-hidden rounded-lg bg-fg shadow-card", className)}>
       <div className="flex h-[9%] items-center gap-1 px-2">

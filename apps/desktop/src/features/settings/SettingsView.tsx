@@ -9,7 +9,7 @@ import { serviceNames } from "../editor/useShare";
 import { ShortcutField } from "./ShortcutField";
 import { useAccounts } from "./useAccounts";
 import { useTypingAllowed } from "./useTypingAllowed";
-import type { UpdateState, Updating } from "./useUpdate";
+import { installing, type UpdateState, type Updating } from "./useUpdate";
 import type { Settings } from "./useSettings";
 
 type Props = {
@@ -22,6 +22,7 @@ type Props = {
   /** Wayland tells neither where the mouse is nor which keys are held. */
   tellsMouse: boolean;
   onTour: () => void;
+  onNews: () => void;
 };
 
 const countdowns = [
@@ -52,7 +53,7 @@ const pauses = [
   { value: "2000", label: "2 s" },
 ] as const;
 
-export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged, updating, tellsMouse, onTour }: Props) {
+export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged, updating, tellsMouse, onTour, onNews }: Props) {
   const [version, setVersion] = useState("");
   const [smooth, setSmooth] = useState(false);
   const [codec, setCodec] = useState<boolean | null>(null);
@@ -297,11 +298,24 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
               {t("Watch again")}
             </Button>
           </Row>
-          <Row icon="report" title={t("Something does not work?")} detail={t("Opens a form in your browser. Nothing is sent without you.")}>
+          <Row icon="sparkle" title={t("What's new")} detail={t("What the last version brought")}>
+            <Button size="sm" onClick={onNews}>
+              {t("Show")}
+            </Button>
+          </Row>
+          <Row icon="report" title={t("An idea or a bug?")} detail={t("Opens a form in your browser. Nothing is sent without you.")}>
             <Button
               size="sm"
               onClick={() => {
-                call(commands.reportBug()).catch(failed);
+                call(commands.sendFeedback("idea")).catch(failed);
+              }}
+            >
+              {t("Suggest an idea")}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                call(commands.sendFeedback("bug")).catch(failed);
               }}
             >
               {t("Report a bug")}
@@ -323,7 +337,7 @@ function UpdateButton({ updating: { state, check, install } }: { updating: Updat
   if (state.kind === "installing") {
     return (
       <Button size="sm" disabled>
-        {t("Downloading {percent}%", { percent: state.percent })}
+        {installing(state.percent)}
       </Button>
     );
   }

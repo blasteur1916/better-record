@@ -16,7 +16,7 @@ use crate::captions::{CaptionJob, Captioner};
 use crate::countdown::Countdown;
 use crate::dto::{
     Appearance, BlurBlock, CaptionSettings, ClipBlock, ControlLabels, ExportFormat, ExportFrameRate, ExportOptions,
-    ExportResolution, Filmstrip, GifSize, Library, MicrophoneSource, NewVersion, PlayerState, ProjectInfo,
+    ExportResolution, Feedback, Filmstrip, GifSize, Library, MicrophoneSource, NewVersion, PlayerState, ProjectInfo,
     RecordingFinished, RecordingOptions, RecordingStarted, SceneAssets, ShareService, SharingAccount, SoundSettings,
     SoundSources, SourceRef, Sources, ViewportLayout, VoiceModel, WebcamBlock, WebcamSettings, WebcamSource, ZoomBlock,
 };
@@ -299,15 +299,19 @@ pub fn open_google_drive(path: String) -> Result<(), AppError> {
 /// Opens the form for a bug on the project's page, with the version and the
 /// system filled in. Nothing is sent before the user does it there.
 #[tauri::command]
-pub fn report_bug(app: AppHandle) -> Result<(), AppError> {
+pub fn send_feedback(app: AppHandle, kind: Feedback) -> Result<(), AppError> {
     let system = match std::env::consts::OS {
         "windows" => "Windows",
         "macos" => "macOS",
         _ => "Linux",
     };
     let version = &app.package_info().version;
+    let form = match kind {
+        Feedback::Bug => format!("bug.yml&system={system}&version={version}"),
+        Feedback::Idea => "idea.yml".into(),
+    };
     open::that_detached(format!(
-        "https://github.com/blasteur1916/better-record/issues/new?template=bug.yml&system={system}&version={version}"
+        "https://github.com/blasteur1916/better-record/issues/new?template={form}"
     ))
     .map_err(|e| AppError::new(br_core::ErrorCode::Os, format!("cannot open the browser: {e}")))
 }

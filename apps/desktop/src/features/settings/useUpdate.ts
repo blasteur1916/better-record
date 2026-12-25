@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { t } from "../../i18n";
 import { call, commands, describe, events, useEvent } from "../../ipc";
 
 export type UpdateState =
@@ -13,11 +14,14 @@ export type UpdateState =
 
 export type Updating = { state: UpdateState; check: () => void; install: () => void };
 
+/** What the button says while a new version is put in place. */
+export const installing = (percent: number) => (percent < 100 ? t("Downloading {percent}%", { percent }) : t("Installing"));
+
 /** The app starts without waiting for the network. */
 const AFTER_MS = 4000;
 
-/** Looks for a new version when the app starts, if `automatic`, and when asked. */
-export function useUpdate(automatic: boolean): Updating {
+/** Looks for a new version when the app starts, if `automatic`, and when asked. `onFailed`: a new version could not be installed. */
+export function useUpdate(automatic: boolean, onFailed: (message: string) => void): Updating {
   const [state, setState] = useState<UpdateState>({ kind: "unknown" });
 
   const look = useCallback((quietly: boolean) => {
@@ -49,9 +53,11 @@ export function useUpdate(automatic: boolean): Updating {
     setState((s) => (s.kind === "available" ? { kind: "installing", version: s.version, percent: 0 } : s));
     // The app closes at the end.
     call(commands.installUpdate()).catch((e: unknown) => {
-      setState({ kind: "failed", message: describe(e) });
+      const message = describe(e);
+      setState({ kind: "failed", message });
+      onFailed(message);
     });
-  }, []);
+  }, [onFailed]);
 
   return { state, check, install };
 }

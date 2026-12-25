@@ -31,7 +31,7 @@ export function Transport({ player, events, enabled, zoom, onZoom, onUndo, onRed
   const next = nextEvent(events, state.timeMs);
   const label = state.playing ? t("Pause (Space)") : t("Play (Space)");
   return (
-    <div className="grid h-transport shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 px-8">
+    <div className="grid h-transport shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 min-[1100px]:gap-4 min-[1100px]:px-8">
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-1">
           <IconButton icon="undo" label={withKeys(t("Undo (Ctrl+Z)"))} disabled={!enabled || !onUndo} onClick={() => onUndo?.()} />
@@ -63,7 +63,7 @@ export function Transport({ player, events, enabled, zoom, onZoom, onUndo, onRed
         <span className="text-xs font-medium text-fg-subtle tabular">{formatTime(state.durationMs)}</span>
         <div className="flex items-center gap-2.5 text-fg-subtle">
           <Icon name="zoomOut" size={18} />
-          <div className="flex w-24 items-center">
+          <div className="flex w-14 items-center min-[1100px]:w-24">
             <SliderTrack thin label={t("Timeline zoom")} value={zoom} min={1} max={MAX_ZOOM} step={0.25} valueText={`${zoom.toString()}x`} onChange={onZoom} />
           </div>
         </div>

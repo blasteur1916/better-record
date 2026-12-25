@@ -86,6 +86,9 @@ struct Shared {
     end: Mutex<Option<EndReason>>,
     /// The size asked for: frames of another one are of a window being resized.
     size: Mutex<PhysicalSize>,
+    /// The last size that a frame had, and the one that the system refused.
+    works: Mutex<PhysicalSize>,
+    refused: Mutex<Option<PhysicalSize>>,
     interval: CMTime,
     delivered: AtomicU64,
     dropped: AtomicU64,
@@ -211,7 +214,7 @@ fn rounded(size: (f64, f64)) -> PhysicalSize {
 }
 
 impl Shared {
-    fn receive(&self, stream: &SCStream, sample: &CMSampleBuffer) {
+    fn receive(self: &Arc<Self>, stream: &SCStream, sample: &CMSampleBuffer) {
         let Some(info) = info(sample) else { return };
         // SAFETY: a constant of the system.
         let status = number(&info, key(unsafe { SCStreamFrameInfoStatus }));
@@ -232,6 +235,7 @@ impl Shared {
         );
         let asked = *lock(&self.size);
         if let Some(real) = source_size(&info).map(rounded)
+            && *lock(&self.refused) != Some(real)
             && (real.width.abs_diff(asked.width) > 1 || real.height.abs_diff(asked.height) > 1)
         {
             self.resize(stream, real);
@@ -241,6 +245,7 @@ impl Shared {
             // Made before the new size was in use.
             return;
         }
+        *lock(&self.works) = content_size;
         // SAFETY: a valid sample.
         let time = unsafe { sample.presentation_time_stamp() };
         let now = SystemClock.now();
@@ -260,13 +265,20 @@ impl Shared {
         }
     }
 
-    fn resize(&self, stream: &SCStream, size: PhysicalSize) {
+    fn resize(self: &Arc<Self>, stream: &SCStream, size: PhysicalSize) {
         *lock(&self.size) = size;
         self.resizes.fetch_add(1, Ordering::Relaxed);
-        let done = RcBlock::new(|error: *mut NSError| {
+        let shared = Arc::clone(self);
+        let done = RcBlock::new(move |error: *mut NSError| {
             // SAFETY: null, or an object that is valid during the call.
             if let Some(e) = unsafe { error.as_ref() } {
                 tracing::warn!("the capture kept its size: {}", e.localizedDescription());
+                // Its frames still have the size from before: take them.
+                let mut asked = lock(&shared.size);
+                if *asked == size {
+                    *asked = *lock(&shared.works);
+                    *lock(&shared.refused) = Some(size);
+                }
             }
         });
         // SAFETY: a valid configuration and block.
@@ -343,6 +355,8 @@ impl SckCapture {
             sender: Mutex::new(Some(sender)),
             end: Mutex::new(None),
             size: Mutex::new(size),
+            works: Mutex::new(size),
+            refused: Mutex::new(None),
             interval,
             delivered: AtomicU64::new(0),
             dropped: AtomicU64::new(0),

@@ -72,7 +72,7 @@ export const groups = [
     rows: [
       ["Six languages", "Six langues", yes, yes, yes],
       ["Installer", "Installateur", ["yes", ".exe", ".exe"], ["yes", ".deb, .rpm and AppImage", ".deb, .rpm et AppImage"], ["yes", ".dmg, Intel and Apple Silicon", ".dmg, Intel et Apple Silicon"]],
-      ["Automatic updates", "Mises à jour automatiques", yes, untried, untried],
+      ["Automatic updates", "Mises à jour automatiques", yes, but("Asks for the password, except as an AppImage", "Demande le mot de passe, sauf en AppImage"), untried],
     ],
   },
 ];

@@ -134,7 +134,7 @@ system.
 |---|---|---|---|
 | Six languages | Yes | Yes | Yes |
 | Installer | .exe | .deb, .rpm and AppImage | .dmg, Intel and Apple Silicon |
-| Automatic updates | Yes | _Not tried yet_ | _Not tried yet_ |
+| Automatic updates | Yes | Yes, Asks for the password, except as an AppImage | _Not tried yet_ |
 
 <!-- /features -->
 

@@ -9,15 +9,17 @@ import { useProject } from "./features/editor/useProject";
 import { LibraryView } from "./features/library/LibraryView";
 import { useLibrary } from "./features/library/useLibrary";
 import { currentChoice } from "./features/recording/lastChoice";
+import { NewsView } from "./features/news/NewsView";
+import { useNews } from "./features/news/useNews";
 import { NewRecordingView } from "./features/recording/NewRecordingView";
 import { useRecorder } from "./features/recording/useRecorder";
 import { SettingsView } from "./features/settings/SettingsView";
-import { useUpdate } from "./features/settings/useUpdate";
+import { installing, useUpdate } from "./features/settings/useUpdate";
 import { useSettings } from "./features/settings/useSettings";
 import { Titlebar } from "./features/shell/Titlebar";
 import { TopNav, type Page } from "./features/shell/TopNav";
 import { useSources } from "./features/sources/useSources";
-import { call, commands, describe, events, useEvent, type RecordingFinished } from "./ipc";
+import { call, commands, describe, events, useEvent, type Feedback, type RecordingFinished } from "./ipc";
 import { commandHeld } from "./lib/keys";
 import { awaitStyle } from "./lib/style";
 import { t, translated } from "./i18n";
@@ -36,9 +38,10 @@ function titleOf(path: string | null): string {
 export function App() {
   const [view, setView] = useState<View>("library");
   const settings = useSettings();
-  const updating = useUpdate(settings.updates);
   const [later, setLater] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const updating = useUpdate(settings.updates, setNotice);
+  const news = useNews(settings.toured);
   const library = useLibrary();
   const sources = useSources();
   const project = useProject();
@@ -195,6 +198,14 @@ export function App() {
 
   // At the first start, in place of the library.
   const touring = view === "library" && !settings.toured;
+  // After an update, once.
+  const telling = view === "library" && !touring && news.entries.length > 0;
+  const tellsMouse = sources.sources?.asked === false;
+  const feedback = (kind: Feedback) => {
+    call(commands.sendFeedback(kind)).catch((e: unknown) => {
+      setNotice(describe(e));
+    });
+  };
 
   const pages: Record<Page, ReactNode> = {
     library: touring ? (
@@ -203,6 +214,17 @@ export function App() {
         onRecord={() => {
           endTour();
           setView("record");
+        }}
+      />
+    ) : telling ? (
+      <NewsView
+        news={news}
+        tellsMouse={tellsMouse}
+        onIdea={() => {
+          feedback("idea");
+        }}
+        onBug={() => {
+          feedback("bug");
         }}
       />
     ) : (
@@ -224,7 +246,11 @@ export function App() {
         onRevealFolder={revealFolder}
         onFolderChanged={refresh}
         updating={updating}
-        tellsMouse={sources.sources?.asked === false}
+        tellsMouse={tellsMouse}
+        onNews={() => {
+          news.again();
+          setView("library");
+        }}
         onTour={() => {
           set("toured", false);
           setView("library");
@@ -251,26 +277,27 @@ export function App() {
             </Callout>
           </div>
         )}
-        {view === "library" && !touring && !later && (updating.state.kind === "available" || updating.state.kind === "installing") && (
+        {view === "library" && !touring && !telling && !later && (updating.state.kind === "available" || updating.state.kind === "installing") && (
           <div className="relative z-10 shrink-0 px-10 pb-2">
             <Callout
               tone="neutral"
+              icon="sparkle"
+              action={
+                <Button size="sm" variant="primary" disabled={updating.state.kind === "installing"} onClick={updating.install}>
+                  {updating.state.kind === "installing" ? installing(updating.state.percent) : t("Update")}
+                </Button>
+              }
               onDismiss={() => {
                 setLater(true);
               }}
             >
-              <span className="flex items-center gap-4">
-                {t("Version {version} is available.", { version: updating.state.version })}
-                <Button size="sm" variant="primary" disabled={updating.state.kind === "installing"} onClick={updating.install}>
-                  {updating.state.kind === "installing" ? t("Downloading {percent}%", { percent: updating.state.percent }) : t("Update")}
-                </Button>
-              </span>
+              {t("Version {version} is available.", { version: updating.state.version })}
             </Callout>
           </div>
         )}
         <AnimatePresence mode="wait" initial={false}>
           <motion.main
-            key={touring ? "tour" : view}
+            key={touring ? "tour" : telling ? "news" : view}
             initial={{ opacity: 0, y: 10, scale: 0.995 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, transition: { duration: 0.14 } }}

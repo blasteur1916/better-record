@@ -197,7 +197,7 @@ impl<D: Decoder> Mp4VideoReader<D> {
     }
 
     /// Decoder surfaces held by the reader: the returned frame, and frames
-    /// decoded but not yet consumed (0 between calls).
+    /// decoded ahead of it.
     pub fn frames_held(&self) -> usize {
         usize::from(self.held.is_some()) + self.decoder.pending()
     }
@@ -235,11 +235,9 @@ impl<D: Decoder> Mp4VideoReader<D> {
             while let Some(frame) = self.decoder.receive() {
                 match self.index_of(D::time(&frame)) {
                     Some(i) if i == target => {
+                        // The decoder may give several frames at once: the ones
+                        // after this one stay there for the next requests.
                         self.held = Some((i, frame));
-                        // Whatever else the decoder already gave back is not needed.
-                        while self.decoder.receive().is_some() {
-                            self.stats.discarded += 1;
-                        }
                         return self.held_frame();
                     }
                     Some(i) if i < target => self.stats.discarded += 1,

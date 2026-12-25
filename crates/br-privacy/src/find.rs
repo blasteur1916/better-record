@@ -162,17 +162,41 @@ fn number(line: &[Word], i: usize) -> Found {
             .map(|w| w.text.as_str())
             .collect::<Vec<_>>()
             .join(" ");
+        let number: Vec<_> = line[i..to].iter().map(|w| as_digits(&w.text)).collect();
+        let number = number.join(" ");
         let kind = if is_account(&text) {
             Kind::Account
-        } else if is_card(&text) {
+        } else if is_card(&number) {
             Kind::Card
-        } else if is_phone(&text) {
+        } else if is_phone(&number) {
             Kind::Phone
         } else {
             return None;
         };
         Some((kind, i, to))
     })
+}
+
+/// A digit is sometimes read as the letter that looks like it: "O112".
+fn as_digits(word: &str) -> String {
+    let read: String = word
+        .chars()
+        .map(|c| match c {
+            'O' | 'o' => '0',
+            'l' | 'I' | '|' => '1',
+            'S' => '5',
+            'B' => '8',
+            c => c,
+        })
+        .collect();
+    let sure = word.chars().filter(char::is_ascii_digit).count();
+    let all = read.chars().filter(char::is_ascii_digit).count();
+    // Most of it must be real digits, and no other letter be there.
+    if sure * 2 > all && !read.chars().any(char::is_alphabetic) {
+        read
+    } else {
+        word.to_owned()
+    }
 }
 
 /// The digits of `text` if it has nothing else than `signs`.
@@ -292,6 +316,8 @@ mod tests {
             ("+33 6 12 34 56 78", Kind::Phone, "+33 6 12 34 56 78"),
             ("Call (555) 123-4567 now", Kind::Phone, "(555) 123-4567"),
             ("0612345678", Kind::Phone, "0612345678"),
+            ("+1202 555 O112", Kind::Phone, "+1202 555 O112"),
+            ("Card 4111 11l1 1111 1I11", Kind::Card, "4111 11l1 1111 1I11"),
             ("Card 4242 4242 4242 4242 12/30", Kind::Card, "4242 4242 4242 4242"),
             (
                 "GB82 WEST 1234 5698 7654 32 ok",
@@ -328,6 +354,7 @@ mod tests {
             "https://example.com/some/long/path/Index2026",
             "handleRecordingFinishedAndOpenEditor",
             "192.168.1.20",
+            "Call SOS or BOB on line 1",
         ] {
             assert_eq!(found(line), [], "{line}");
         }

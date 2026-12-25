@@ -158,6 +158,10 @@ impl Sharer {
         Ok(())
     }
 
+    pub fn is_sending(&self) -> bool {
+        self.lock().as_ref().is_some_and(|r| !r.thread.is_finished())
+    }
+
     /// The end is still reported, as cancelled.
     pub fn cancel(&self) {
         if let Some(r) = self.lock().as_ref() {

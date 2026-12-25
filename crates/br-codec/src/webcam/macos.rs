@@ -257,6 +257,8 @@ impl PictureSource for Webcam {
 
     fn next_picture(&mut self) -> Result<Option<(&CVPixelBuffer, MonoTime)>, CodecError> {
         match self.pictures.recv_timeout(SILENCE) {
+            // An iPhone was turned: the video keeps its shape.
+            Ok(picture) if size(&picture.pixels) != self.size => Ok(None),
             Ok(picture) => {
                 self.current = picture;
                 Ok(Some((&self.current.pixels, self.current.time)))

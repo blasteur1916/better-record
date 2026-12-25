@@ -25,6 +25,7 @@ export type {
   ExportFormat,
   ExportFrameRate,
   ExportOptions,
+  Feedback,
   GifSize,
   ExportResolution,
   Filmstrip,

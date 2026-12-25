@@ -13,6 +13,7 @@ use crate::dto::{NewVersion, UpdateProgress};
 use crate::error::AppError;
 use crate::export::Exporter;
 use crate::recording::Recorder;
+use crate::sharing::Sharer;
 
 const PROGRESS_PERIOD: Duration = Duration::from_millis(150);
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -50,6 +51,9 @@ fn is_free(app: &AppHandle) -> Result<(), AppError> {
     if busy {
         return Err(AppError::internal("wait for the end of the recording or the export"));
     }
+    if app.state::<Sharer>().is_sending() {
+        return Err(AppError::internal("wait until the video is sent"));
+    }
     Ok(())
 }
 
@@ -70,9 +74,10 @@ pub async fn install(app: &AppHandle) -> Result<(), AppError> {
                     return;
                 }
                 told = Instant::now();
+                // All of it is told below.
                 let percent = total.map_or(0, |total| received.min(total) * 100 / total.max(1));
                 let progress = UpdateProgress {
-                    percent: u32::try_from(percent).unwrap_or(100),
+                    percent: u32::try_from(percent).unwrap_or(100).min(99),
                 };
                 if let Err(e) = progress.emit(app) {
                     tracing::warn!("could not send the progress of the update: {e}");
@@ -84,6 +89,10 @@ pub async fn install(app: &AppHandle) -> Result<(), AppError> {
         .map_err(|e| failed(&e))?;
     // A recording may have begun meanwhile.
     is_free(app)?;
+    // It may ask for a password.
+    if let Err(e) = (UpdateProgress { percent: 100 }).emit(app) {
+        tracing::warn!("could not send the progress of the update: {e}");
+    }
     tracing::info!("updating to {}", update.version);
     update.install(bytes).map_err(|e| failed(&e))?;
     crate::close_down(app);

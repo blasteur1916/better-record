@@ -56,7 +56,7 @@ export const commands = {
 	 * Opens the form for a bug on the project's page, with the version and the
 	 * system filled in. Nothing is sent before the user does it there.
 	 */
-	reportBug: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("report_bug", undefined, options)),
+	sendFeedback: (kind: Feedback, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("send_feedback", { kind }, options)),
 	/** Shows where the app writes what it does, to send with a problem. */
 	revealLogs: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("reveal_logs", undefined, options)),
 	/**
@@ -483,6 +483,9 @@ export type ExportResolution =
 "hd" | 
 /**  2160 lines. */
 "uhd";
+
+/**  The forms of the project page. */
+export type Feedback = "bug" | "idea";
 
 /**  Frames of a recording side by side in one image, evenly spaced in time. */
 export type Filmstrip = {
