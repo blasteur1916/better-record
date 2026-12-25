@@ -48,7 +48,8 @@ use crate::{
     Submitted, nv12,
 };
 
-/// NV12 surfaces between conversion and the encoder.
+/// NV12 surfaces between conversion and the encoder. An encoder that is not
+/// behind keeps up to five: a recording may get more ([`Nv12Pool`]).
 const SURFACES: usize = 6;
 /// Encoded before an encoder is chosen: fewer than [`SURFACES`].
 const TRIAL_PICTURES: i64 = 4;
@@ -148,7 +149,7 @@ impl MfH264Encoder {
         };
 
         let shared = Arc::new(Shared::default());
-        let (input_tx, input_rx) = sync_channel(SURFACES);
+        let (input_tx, input_rx) = sync_channel(pool.as_ref().map_or(SURFACES, |p| p.most()));
         let (packet_tx, packets) = channel();
         let (ready_tx, ready_rx) = sync_channel(1);
         let (done_tx, done) = sync_channel(1);
@@ -244,11 +245,14 @@ impl MfH264Encoder {
 
         let frame = match (&mut self.converter, &self.pool) {
             (Some(converter), Some(pool)) => {
-                let Some(slot) = pool.acquire() else {
+                let Some(slot) = pool.acquire_or_add() else {
                     self.shared.dropped.fetch_add(1, Ordering::Relaxed);
                     return Ok(Submitted::DroppedNoSlot);
                 };
-                if let Err(e) = converter.convert(texture, valid, pool.surface(slot)) {
+                let converted = pool
+                    .surface(slot)
+                    .and_then(|surface| converter.convert(texture, valid, surface));
+                if let Err(e) = converted {
                     pool.release(slot);
                     return Err(e);
                 }
@@ -318,7 +322,9 @@ impl MfH264Encoder {
                 std::thread::sleep(Duration::from_micros(500));
             };
             let converted = match &mut self.converter {
-                Some(converter) => converter.convert(texture, valid, pool.surface(slot)),
+                Some(converter) => pool
+                    .surface(slot)
+                    .and_then(|surface| converter.convert(texture, valid, surface)),
                 None => Ok(()),
             };
             if let Err(e) = converted {
@@ -1164,7 +1170,7 @@ impl Worker {
                     let copied = self.readback.read(
                         self.ctx.device.device(),
                         self.ctx.device.immediate_context(),
-                        pool.surface(slot),
+                        pool.surface(slot)?,
                         DXGI_FORMAT_NV12,
                         size,
                         |bytes, pitch| pack_nv12(bytes, pitch, size),
@@ -1417,7 +1423,7 @@ fn tracked_sample(pool: &Arc<Nv12Pool>, slot: usize) -> Result<IMFSample, CodecE
     let tracked: IMFTrackedSample = unsafe { MFCreateTrackedSample() }.map_err(win32("MFCreateTrackedSample"))?;
     let sample: IMFSample = tracked.cast().map_err(win32("IMFSample"))?;
     // SAFETY: wraps subresource 0 of a live NV12 texture.
-    let buffer = unsafe { MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, pool.surface(slot), 0, false) }
+    let buffer = unsafe { MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, pool.surface(slot)?, 0, false) }
         .map_err(win32("MFCreateDXGISurfaceBuffer"))?;
     let two_d: IMF2DBuffer = buffer.cast().map_err(win32("IMF2DBuffer"))?;
     // SAFETY: plain getter and setter on the new buffer.

@@ -220,6 +220,8 @@ struct Tracked<'a> {
     size: PhysicalSize,
     pixmap: Redirected<'a>,
     changes: Changes<'a>,
+    /// Its last picture found no room.
+    missed: bool,
 }
 
 impl<'a> Tracked<'a> {
@@ -229,6 +231,7 @@ impl<'a> Tracked<'a> {
             size,
             pixmap: desktop.redirect(frame)?,
             changes: Changes::of(desktop, frame)?,
+            missed: false,
         })
     }
 }
@@ -237,6 +240,14 @@ impl<'a> Tracked<'a> {
 enum Seen {
     Nothing,
     Gone,
+}
+
+/// What became of a picture.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sent {
+    Yes,
+    /// There was no room for it: it has to be read again.
+    NoRoom,
 }
 
 struct Output<'a> {
@@ -253,7 +264,7 @@ impl Output<'_> {
         grabber: &mut Grabber,
         drawable: Window,
         rect: PhysicalRect,
-    ) -> Result<(), CaptureError> {
+    ) -> Result<Sent, CaptureError> {
         let mut pixels = self.recycled.try_recv().unwrap_or_default();
         // The moment that the picture shows.
         let pts = SystemClock.now();
@@ -270,8 +281,10 @@ impl Output<'_> {
             pixels,
             recycle: self.recycle.clone(),
         };
-        self.shared.send(self.sender, frame);
-        Ok(())
+        Ok(match self.shared.send(self.sender, frame) {
+            None => Sent::Yes,
+            Some(_) => Sent::NoRoom,
+        })
     }
 }
 
@@ -306,12 +319,16 @@ fn run(
                     rect = now;
                 }
                 let drawn = changes.take()?.is_some_and(|c| c.intersection(rect).is_some());
-                if (drawn || std::mem::take(&mut first))
-                    && let Err(e) = output.grab(desktop, &mut grabber, desktop.root(), rect)
-                {
-                    // The desktop just became smaller, for example.
-                    tracing::warn!("a picture could not be read: {e}");
-                    shared.errors.fetch_add(1, Ordering::Relaxed);
+                if drawn || std::mem::take(&mut first) {
+                    match output.grab(desktop, &mut grabber, desktop.root(), rect) {
+                        Ok(sent) => first = sent == Sent::NoRoom,
+                        Err(e) => {
+                            // The desktop just became smaller, for example: the
+                            // next look at its size asks for a picture.
+                            tracing::warn!("a picture could not be read: {e}");
+                            shared.errors.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
                 }
                 ticks.wait();
             }
@@ -357,7 +374,7 @@ fn window_frame<'a>(
     let known = tracked.take().filter(|t| t.frame == place.frame);
     let (t, changed) = match known {
         Some(mut t) => {
-            let mut changed = t.changes.take()?.is_some();
+            let mut changed = t.changes.take()?.is_some() | t.missed;
             if t.size != size {
                 // A window that changes size gets a new picture.
                 t.pixmap = desktop.pixmap_of(t.frame)?;
@@ -370,7 +387,7 @@ fn window_frame<'a>(
     };
     let t = tracked.insert(t);
     if changed {
-        output.grab(desktop, grabber, t.pixmap.pixmap(), place.picture)?;
+        t.missed = output.grab(desktop, grabber, t.pixmap.pixmap(), place.picture)? == Sent::NoRoom;
     }
     Ok(None)
 }

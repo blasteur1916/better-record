@@ -2,6 +2,7 @@
 //! at a time, on its own thread. The accounts' tokens are kept by the system
 //! (Windows Credential Manager, macOS Keychain, Linux Secret Service).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -17,6 +18,9 @@ use crate::dto::{ShareFinished, ShareProgress, ShareService, SharingAccount};
 use crate::error::AppError;
 
 const PROGRESS_PERIOD: Duration = Duration::from_millis(200);
+/// Tokens the system could not keep (a Linux desktop without a Secret
+/// Service): they last until the app closes.
+static UNKEPT: Mutex<BTreeMap<&str, String>> = Mutex::new(BTreeMap::new());
 /// Under which the system keeps the tokens.
 const KEPT_AS: &str = "Better Record";
 
@@ -40,33 +44,56 @@ impl ShareService {
         Some(Client::new(service, app))
     }
 
-    fn entry(self) -> Result<keyring::Entry, AppError> {
-        let name = match self {
+    fn name(self) -> &'static str {
+        match self {
             Self::GoogleDrive => "google-drive",
             Self::Dropbox => "dropbox",
-        };
-        keyring::Entry::new(KEPT_AS, name).map_err(kept)
+        }
     }
 
-    fn token(self) -> Result<Option<String>, AppError> {
-        match self.entry()?.get_password() {
-            Ok(token) => Ok(Some(token)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(kept(e)),
+    fn entry(self) -> keyring::Result<keyring::Entry> {
+        keyring::Entry::new(KEPT_AS, self.name())
+    }
+
+    /// An unreadable store counts as no account: signing in still works.
+    fn token(self) -> Option<String> {
+        if let Some(token) = unkept().get(self.name()) {
+            return Some(token.clone());
+        }
+        match self.entry().and_then(|e| e.get_password()) {
+            Ok(token) => Some(token),
+            Err(keyring::Error::NoEntry) => None,
+            Err(e) => {
+                tracing::warn!("the system's password store: {e}");
+                None
+            }
+        }
+    }
+
+    fn keep(self, token: &str) {
+        match self.entry().and_then(|e| e.set_password(token)) {
+            Ok(()) => {
+                unkept().remove(self.name());
+            }
+            Err(e) => {
+                tracing::warn!("the account is kept until the app closes only: {e}");
+                unkept().insert(self.name(), token.to_owned());
+            }
         }
     }
 
     fn forget(self) -> Result<(), AppError> {
-        match self.entry()?.delete_credential() {
+        let was_unkept = unkept().remove(self.name()).is_some();
+        match self.entry().and_then(|e| e.delete_credential()) {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(kept(e)),
+            Err(_) if was_unkept => Ok(()),
+            Err(e) => Err(AppError::internal(format!("the system's password store: {e}"))),
         }
     }
 }
 
-#[expect(clippy::needless_pass_by_value, reason = "for map_err")]
-fn kept(e: keyring::Error) -> AppError {
-    AppError::internal(format!("the system's password store: {e}"))
+fn unkept() -> std::sync::MutexGuard<'static, BTreeMap<&'static str, String>> {
+    UNKEPT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The services this app can send to, and whether an account is connected.
@@ -76,17 +103,14 @@ pub fn accounts() -> Vec<SharingAccount> {
         .filter(|s| s.client().is_some())
         .map(|service| SharingAccount {
             service,
-            connected: service
-                .token()
-                .inspect_err(|e| tracing::warn!("{e}"))
-                .is_ok_and(|t| t.is_some()),
+            connected: service.token().is_some(),
         })
         .collect()
 }
 
 /// Forgets the account, and has the service forget the app.
 pub fn disconnect(service: ShareService) -> Result<(), AppError> {
-    let token = service.token()?;
+    let token = service.token();
     service.forget()?;
     if let (Some(token), Some(client)) = (token, service.client())
         && let Err(e) = client.sign_out(&token)
@@ -188,10 +212,10 @@ fn share(
     signing_in: &AtomicBool,
 ) -> Result<Option<String>, AppError> {
     let name = video.file_name().unwrap_or_default().to_string_lossy();
-    if let Some(token) = service.token()? {
+    if let Some(token) = service.token() {
         match client.send(&token, video, &name, control) {
-            // Taken back at the service: asked again.
-            Err(ShareError::SignedOut) => service.forget()?,
+            // Taken back at the service: asked again, and replaced.
+            Err(ShareError::SignedOut) => {}
             sent => return Ok(sent?),
         }
     }
@@ -200,7 +224,6 @@ fn share(
         return Ok(None);
     };
     signing_in.store(false, Ordering::Relaxed);
-    let entry = service.entry()?;
-    entry.set_password(&token).map_err(kept)?;
+    service.keep(&token);
     Ok(client.send(&token, video, &name, control)?)
 }

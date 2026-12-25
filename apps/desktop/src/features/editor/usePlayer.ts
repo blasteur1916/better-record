@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { translated } from "../../i18n";
 import { commands, events, useEvent, type PlayerState } from "../../ipc";
 
 export type Player = {
@@ -35,7 +36,7 @@ export function usePlayer(): Player {
     setFault(null);
   });
   useEvent(events.previewFault, (f) => {
-    setFault(f.error.message);
+    setFault(translated(f.error.message));
   });
 
   const toggle = useCallback(() => {

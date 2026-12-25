@@ -803,7 +803,9 @@ fn describe_target(target: &CaptureTarget) -> Result<(CaptureSource, Option<br_p
     match target {
         CaptureTarget::Display(id) => {
             let d = displays.into_iter().find(|d| &d.id == id).ok_or_else(|| {
-                EngineError::Capture(br_capture::CaptureError::TargetNotFound(format!("display {id}")))
+                EngineError::Capture(br_capture::CaptureError::TargetNotFound(
+                    "the display is not plugged in any more".into(),
+                ))
             })?;
             Ok((
                 CaptureSource::Display {
@@ -816,9 +818,12 @@ fn describe_target(target: &CaptureTarget) -> Result<(CaptureSource, Option<br_p
         CaptureTarget::Window(id) => {
             let w = br_platform::list_windows()?
                 .into_iter()
-                .find(|w| w.id == *id)
+                // The systems have no picture of a minimized window to give.
+                .find(|w| w.id == *id && !w.is_minimized)
                 .ok_or_else(|| {
-                    EngineError::Capture(br_capture::CaptureError::TargetNotFound(format!("window {id}")))
+                    EngineError::Capture(br_capture::CaptureError::TargetNotFound(
+                        "the window is closed or minimized: open it, then record again".into(),
+                    ))
                 })?;
             let display = w
                 .display

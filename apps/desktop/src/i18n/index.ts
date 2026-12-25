@@ -64,5 +64,22 @@ export function t(text: Text, values: Readonly<Record<string, string | number>> 
   return (dictionary[text] ?? text).replace(/\{(\w+)\}/g, (whole, name: string) => String(values[name] ?? whole));
 }
 
-/** A text that comes from elsewhere (the engine, a name): as it is if it is not known. */
-export const translated = (text: string): string => dictionary[text] ?? text;
+/**
+ * A text that comes from elsewhere (the engine, a name): as it is if it is not
+ * known. Errors say what was being done before the reason ("not supported: the
+ * webcam is not plugged in"), or a detail after it: the known part is enough.
+ */
+export function translated(text: string): string {
+  const whole = dictionary[text];
+  if (whole !== undefined) return whole;
+  const cuts = [...text.matchAll(/: /g)].map((m) => m.index);
+  for (const cut of cuts) {
+    const reason = dictionary[text.slice(cut + 2)];
+    if (reason !== undefined) return reason;
+  }
+  for (const cut of cuts.reverse()) {
+    const start = dictionary[text.slice(0, cut)];
+    if (start !== undefined) return `${start} (${text.slice(cut + 2)})`;
+  }
+  return text;
+}

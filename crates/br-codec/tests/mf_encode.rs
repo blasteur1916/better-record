@@ -328,6 +328,25 @@ fn odd_window_size_is_cropped_to_even() {
     assert_eq!((sps.width, sps.height), (640, 480));
 }
 
+/// The graphics card was busy with something else for a sixth of a second.
+#[test]
+fn a_late_encoder_loses_no_picture() {
+    let device = device();
+    let size = PhysicalSize::new(1920, 1080);
+    let source = texture(&device, size, DXGI_FORMAT_B8G8R8A8_UNORM, false);
+    upload(&device, &source, size, &frame_pixels(size, 0));
+    let mut encoder = MfH264Encoder::new(Arc::clone(&device), &EncoderConfig::new(size, 60), ORIGIN).unwrap();
+    for n in 0..10 {
+        let at = ORIGIN.checked_add(Duration::from_millis(16 * n)).unwrap();
+        assert_eq!(encoder.encode(&source, size, at).unwrap(), Submitted::Queued, "{n}");
+    }
+    let (packets, stats) = encoder.finish().unwrap();
+    assert_eq!(
+        (packets.len(), stats.dropped_no_slot, stats.surfaces_leaked),
+        (10, 0, 0)
+    );
+}
+
 #[test]
 fn finishing_without_frames_is_clean() {
     let device = device();

@@ -166,9 +166,11 @@ pub fn run() {
         .build(tauri::generate_context!());
 
     match app {
-        Ok(app) => app.run(|_, event| {
-            // Everything was stopped and saved when the window closed.
+        Ok(app) => app.run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                // Already done when the window was closed, but a Mac's Quit
+                // (Cmd+Q, the Dock) closes no window first.
+                close_down(app);
                 tracing::info!("closed");
                 #[cfg(windows)]
                 br_platform::terminate(0);

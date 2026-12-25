@@ -2,7 +2,7 @@
 
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::{AnyThread, msg_send};
-use objc2_core_foundation::{CFData, CFRetained, CGRect};
+use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo,
 };
@@ -29,31 +29,40 @@ impl Engine {
         autoreleasepool(|_| {
             let image = picture(rgba, width as usize, height as usize)
                 .ok_or_else(|| PrivacyError::Os("the picture could not be made".into()))?;
-            let request = VNRecognizeTextRequest::new();
-            request.setRecognitionLevel(VNRequestTextRecognitionLevel::Accurate);
-            // It would change addresses and passwords into words.
-            request.setUsesLanguageCorrection(false);
-            // SAFETY: a picture, and no options.
-            let handler = unsafe {
-                VNImageRequestHandler::initWithCGImage_options(
-                    VNImageRequestHandler::alloc(),
-                    &image,
-                    &NSDictionary::new(),
-                )
-            };
-            let asked: Retained<VNRequest> = Retained::into_super(Retained::into_super(request.clone()));
-            handler
-                .performRequests_error(&NSArray::from_retained_slice(&[asked]))
-                .map_err(|e| PrivacyError::Os(e.localizedDescription().to_string()))?;
-            let found = request.results().map(|r| r.to_vec()).unwrap_or_default();
-            Ok(found
-                .iter()
-                .filter_map(|line| line.topCandidates(1).firstObject())
-                .map(|text| words(&text))
-                .filter(|line| !line.is_empty())
-                .collect())
+            super::tiles::read(width, height, |part| read_part(&image, part))
         })
     }
+}
+
+/// The lines of a part of the picture, with their place in the whole.
+fn read_part(image: &CGImage, part: Area) -> Result<Vec<Line>, PrivacyError> {
+    let request = VNRecognizeTextRequest::new();
+    request.setRecognitionLevel(VNRequestTextRecognitionLevel::Accurate);
+    // It would change addresses and passwords into words.
+    request.setUsesLanguageCorrection(false);
+    let Area([left, top, right, bottom]) = part;
+    let region = CGRect::new(
+        CGPoint::new(left, 1.0 - bottom),
+        CGSize::new(right - left, bottom - top),
+    );
+    // SAFETY: a rectangle inside the picture, for a property of the class
+    // `VNImageBasedRequest`, which this one extends.
+    let () = unsafe { msg_send![&request, setRegionOfInterest: region] };
+    // SAFETY: a picture, and no options.
+    let handler = unsafe {
+        VNImageRequestHandler::initWithCGImage_options(VNImageRequestHandler::alloc(), image, &NSDictionary::new())
+    };
+    let asked: Retained<VNRequest> = Retained::into_super(Retained::into_super(request.clone()));
+    handler
+        .performRequests_error(&NSArray::from_retained_slice(&[asked]))
+        .map_err(|e| PrivacyError::Os(e.localizedDescription().to_string()))?;
+    let found = request.results().map(|r| r.to_vec()).unwrap_or_default();
+    Ok(found
+        .iter()
+        .filter_map(|line| line.topCandidates(1).firstObject())
+        .map(|text| words(&text, part))
+        .filter(|line| !line.is_empty())
+        .collect())
 }
 
 fn picture(rgba: &[u8], width: usize, height: usize) -> Option<CFRetained<CGImage>> {
@@ -78,7 +87,8 @@ fn picture(rgba: &[u8], width: usize, height: usize) -> Option<CFRetained<CGImag
     }
 }
 
-fn words(text: &VNRecognizedText) -> Line {
+/// Vision gives places inside the part that it reads.
+fn words(text: &VNRecognizedText, part: Area) -> Line {
     super::split(&text.string().to_string())
         .into_iter()
         .filter_map(|(word, start, length)| {
@@ -87,7 +97,7 @@ fn words(text: &VNRecognizedText) -> Line {
             let place: Result<Retained<VNRectangleObservation>, Retained<NSError>> =
                 unsafe { msg_send![text, boundingBoxForRange: NSRange::new(start, length), error: _] };
             // SAFETY: a plain accessor.
-            let area = area(unsafe { place.ok()?.boundingBox() });
+            let area = whole(area(unsafe { place.ok()?.boundingBox() }), part);
             Some(Word { text: word, area })
         })
         .collect()
@@ -99,10 +109,16 @@ fn area(r: CGRect) -> Area {
     Area([r.origin.x, top, r.origin.x + r.size.width, top + r.size.height].map(|v| v.clamp(0.0, 1.0)))
 }
 
+/// From a place in `part` to the place in the picture.
+fn whole(area: Area, part: Area) -> Area {
+    let Area([left, top, right, bottom]) = part;
+    let Area([a, b, c, d]) = area;
+    let (width, height) = (right - left, bottom - top);
+    Area([left + a * width, top + b * height, left + c * width, top + d * height])
+}
+
 #[cfg(test)]
 mod tests {
-    use objc2_core_foundation::{CGPoint, CGSize};
-
     use super::*;
 
     #[test]
@@ -110,6 +126,8 @@ mod tests {
         let Area([left, top, right, bottom]) = area(CGRect::new(CGPoint::new(0.1, 0.7), CGSize::new(0.2, 0.1)));
         let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
         assert!(near(left, 0.1) && near(top, 0.2) && near(right, 0.3) && near(bottom, 0.3));
+        let Area([left, top, right, bottom]) = whole(Area([0.0, 0.5, 0.5, 1.0]), Area([0.4, 0.0, 1.0, 0.6]));
+        assert!(near(left, 0.4) && near(top, 0.3) && near(right, 0.7) && near(bottom, 0.6));
     }
 
     #[test]

@@ -312,7 +312,8 @@ pub(crate) struct Encoded {
 pub(crate) struct Nvenc {
     functions: Functions,
     session: Session,
-    /// The pool's surfaces as the encoder knows them, in the same order.
+    /// The pool's surfaces as the encoder knows them, in the same order: those
+    /// that were used.
     registered: Vec<*mut c_void>,
     output: *mut c_void,
     size: PhysicalSize,
@@ -423,19 +424,24 @@ impl Nvenc {
         let status = unsafe { (self.functions.create_bitstream)(self.session, params.as_mut_ptr()) };
         self.check("NvEncCreateBitstreamBuffer", status)?;
         self.output = params.pointer(bitstream::BUFFER);
+        Ok(())
+    }
 
-        for slot in 0..self.pool.len() {
+    /// The surface `slot` as the encoder knows it.
+    fn registered(&mut self, slot: usize) -> Result<*mut c_void, CodecError> {
+        while self.registered.len() <= slot {
             let mut params = Block::<{ register::WORDS }>::new(register::VERSION);
             params.set(register::WIDTH, self.size.width);
             params.set(register::HEIGHT, self.size.height);
-            params.set_pointer(register::RESOURCE, self.pool.surface(slot).as_raw());
+            let surface = self.pool.surface(self.registered.len())?.as_raw();
+            params.set_pointer(register::RESOURCE, surface);
             params.set(register::FORMAT, FORMAT_NV12);
             // SAFETY: a live texture of the session's device, kept by the pool.
             let status = unsafe { (self.functions.register)(self.session, params.as_mut_ptr()) };
             self.check("NvEncRegisterResource", status)?;
             self.registered.push(params.pointer(register::REGISTERED));
         }
-        Ok(())
+        Ok(self.registered[slot])
     }
 
     /// Encodes the surface `slot` and waits for the result: without B-frames
@@ -447,10 +453,7 @@ impl Nvenc {
         duration: i64,
         keyframe: bool,
     ) -> Result<Encoded, CodecError> {
-        let registered = *self
-            .registered
-            .get(slot)
-            .ok_or(CodecError::Unsupported("unknown NV12 surface"))?;
+        let registered = self.registered(slot)?;
         let mut mapping = Block::<{ map::WORDS }>::new(map::VERSION);
         mapping.set_pointer(map::REGISTERED, registered);
         // SAFETY: an initialized session and a surface registered with it.

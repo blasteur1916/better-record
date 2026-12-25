@@ -75,17 +75,25 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
-    /// Never waits: without room for it, the frame is dropped and counted.
-    pub(crate) fn send(&self, sender: &SyncSender<Frame>, frame: Frame) {
+    /// Never waits: without room for it, the frame is given back and counted.
+    /// It may be the last thing that the screen shows for a while: another one
+    /// has to follow.
+    pub(crate) fn send(&self, sender: &SyncSender<Frame>, frame: Frame) -> Option<Frame> {
         let size = frame.content_size;
         if std::mem::replace(&mut *lock(&self.last_size), size) != size {
             self.resizes.fetch_add(1, Ordering::Relaxed);
         }
         match sender.try_send(frame) {
-            Ok(()) => self.delivered.fetch_add(1, Ordering::Relaxed),
-            Err(TrySendError::Full(_)) => self.dropped.fetch_add(1, Ordering::Relaxed),
-            Err(TrySendError::Disconnected(_)) => 0,
-        };
+            Ok(()) => {
+                self.delivered.fetch_add(1, Ordering::Relaxed);
+                None
+            }
+            Err(TrySendError::Full(frame)) => {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
+                Some(frame)
+            }
+            Err(TrySendError::Disconnected(_)) => None,
+        }
     }
 
     pub(crate) fn stats(&self) -> CaptureStats {

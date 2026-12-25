@@ -160,7 +160,8 @@ fn receive(task: Task, ready: Option<SyncSender<Result<PhysicalSize, CaptureErro
                     next = (next + task.interval).max(now);
                     if let Some(mut frame) = state.latest.take() {
                         frame.timing.pts = frame.timing.pts.max(begun_at);
-                        task.shared.send(&task.sender, frame);
+                        // Without room, it waits for the next turn.
+                        state.latest = task.shared.send(&task.sender, frame);
                     }
                 } else {
                     wait = wait.min(next - now);

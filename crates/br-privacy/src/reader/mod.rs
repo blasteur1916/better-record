@@ -13,6 +13,9 @@ mod system;
 #[path = "windows.rs"]
 mod system;
 
+#[cfg(any(target_os = "macos", test))]
+mod tiles;
+
 #[derive(Debug)]
 pub struct Reader(system::Engine);
 

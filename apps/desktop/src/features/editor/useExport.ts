@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 
 import { call, commands, describe, events, useEvent, type ExportFinished, type ExportOptions } from "../../ipc";
-import { t } from "../../i18n";
+import { t, translated } from "../../i18n";
 
 export type ExportState =
   | { kind: "idle" }
@@ -25,7 +25,7 @@ export function useExport(onFinished: (f: ExportFinished) => void): Exporting {
     setState((s) => ({ kind: "running", percent: p.percent, remainingMs: p.remainingMs, paused: p.paused, cancelling: s.kind === "running" && s.cancelling }));
   });
   useEvent(events.exportFinished, (f) => {
-    setState(f.error ? { kind: "failed", message: f.error.message } : f.cancelled ? { kind: "idle" } : { kind: "done", path: f.path });
+    setState(f.error ? { kind: "failed", message: translated(f.error.message) } : f.cancelled ? { kind: "idle" } : { kind: "done", path: f.path });
     onFinished(f);
   });
 

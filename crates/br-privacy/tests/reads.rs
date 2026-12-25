@@ -5,8 +5,8 @@
 use br_privacy::{Kind, PrivacyError, Reader, find};
 
 /// Its RGBA pixels, width and height.
-fn picture() -> (Vec<u8>, u32, u32) {
-    let png = png::Decoder::new(std::io::Cursor::new(include_bytes!("customer.png")));
+fn picture(png: &[u8]) -> (Vec<u8>, u32, u32) {
+    let png = png::Decoder::new(std::io::Cursor::new(png));
     let mut png = png.read_info().unwrap();
     let mut rgb = vec![0; png.output_buffer_size().unwrap()];
     let info = png.next_frame(&mut rgb).unwrap();
@@ -22,7 +22,7 @@ fn everything_private_is_found_where_it_is() {
         Err(PrivacyError::NoLanguage) => return,
         reader => reader.unwrap(),
     };
-    let (rgba, width, height) = picture();
+    let (rgba, width, height) = picture(include_bytes!("customer.png"));
     let lines = reader.read(&rgba, width, height).unwrap();
     let mut found: Vec<_> = lines.iter().flat_map(|l| find(l)).collect();
     found.sort_by(|a, b| a.area.0[1].total_cmp(&b.area.0[1]));
@@ -58,5 +58,29 @@ fn everything_private_is_found_where_it_is() {
             ((top + bottom) / 2.0 - y).abs() < 12.0 && bottom - top < 60.0,
             "{hit:?}"
         );
+    }
+}
+
+/// Letters of 11 pixels in a picture of a whole display.
+#[test]
+fn small_letters_of_a_display_are_read() {
+    let reader = match Reader::new() {
+        Err(PrivacyError::NoLanguage) => return,
+        reader => reader.unwrap(),
+    };
+    let (rgba, width, height) = picture(include_bytes!("screen.png"));
+    let lines = reader.read(&rgba, width, height).unwrap();
+    let mut found: Vec<_> = lines.iter().flat_map(|l| find(l)).collect();
+    found.sort_by(|a, b| a.area.0[1].total_cmp(&b.area.0[1]));
+    let kinds: Vec<_> = found.iter().map(|h| h.kind).collect();
+    assert_eq!(
+        kinds,
+        [Kind::Email, Kind::Phone, Kind::Card, Kind::Password],
+        "{lines:?}"
+    );
+    for (hit, y) in found.iter().zip([197.0, 210.0, 223.0, 236.0]) {
+        let [left, top, right, bottom] = hit.area.0.map(|v| v * 1000.0);
+        assert!((150.0..260.0).contains(&left) && right < 270.0, "{hit:?}");
+        assert!(((top + bottom) / 2.0 * 1.08 - y).abs() < 6.0, "{hit:?}");
     }
 }
