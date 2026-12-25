@@ -9,14 +9,15 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use br_core::ErrorCode;
-use br_engine::export::{ExportControl, ExportSettings, ExportSource, export};
+use br_engine::EngineError;
+use br_engine::export::{ExportControl, ExportSettings, ExportSource, export, export_gif};
 use br_project::schema::Edit;
 use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Manager, UserAttentionType};
 use tauri_specta::Event;
 
 use crate::countdown::Countdown;
-use crate::dto::{ExportFinished, ExportProgress};
+use crate::dto::{ExportFinished, ExportFormat, ExportProgress};
 use crate::error::AppError;
 use crate::recording::Recorder;
 
@@ -29,6 +30,7 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct ExportJob {
     pub source: Arc<ExportSource>,
     pub edit: Arc<Edit>,
+    pub format: ExportFormat,
     pub settings: ExportSettings,
     pub destination: PathBuf,
 }
@@ -102,12 +104,29 @@ pub fn busy() -> AppError {
     AppError::new(ErrorCode::Internal, "an export is already running")
 }
 
+/// Makes the file, and says what is in it. `None` when cancelled.
+fn write(job: &ExportJob, control: &ExportControl) -> Result<Option<String>, EngineError> {
+    let ExportJob {
+        source,
+        edit,
+        settings,
+        destination,
+        ..
+    } = job;
+    Ok(match job.format {
+        ExportFormat::Mp4 => export(source, edit, *settings, destination, control)?.map(|s| format!("{s:?}")),
+        ExportFormat::Gif => {
+            export_gif(source, edit, *settings, destination, control)?.map(|bytes| format!("GIF of {bytes} bytes"))
+        }
+    })
+}
+
 fn run(app: &AppHandle, job: &ExportJob, control: &ExportControl) {
     let start = Instant::now();
     let _awake = br_platform::KeepAwake::new("Better Record is exporting a video", false)
         .inspect_err(|e| tracing::warn!("the computer may go to sleep: {e}"));
     let outcome = std::thread::scope(|scope| {
-        let work = scope.spawn(|| export(&job.source, &job.edit, job.settings, &job.destination, control));
+        let work = scope.spawn(|| write(job, control));
         let mut waited = Duration::ZERO;
         let mut shown = None;
         while !work.is_finished() {
@@ -132,7 +151,7 @@ fn run(app: &AppHandle, job: &ExportJob, control: &ExportControl) {
         Ok(Ok(Some(summary))) => {
             let exporter = app.state::<Exporter>();
             *exporter.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(job.destination.clone());
-            tracing::info!("exported {path} in {:.1?}: {summary:?}", start.elapsed());
+            tracing::info!("exported {path} in {:.1?}: {summary}", start.elapsed());
             (false, None)
         }
         Ok(Ok(None)) => (true, None),

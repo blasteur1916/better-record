@@ -18,6 +18,7 @@ import { ExportPanel } from "./ExportPanel";
 import { EventsPanel } from "./EventsPanel";
 import { Preview } from "./Preview";
 import { ScenePanel } from "./ScenePanel";
+import type { SilenceOptions } from "./SilenceSection";
 import { SoundPanel } from "./SoundPanel";
 import { Timeline } from "./Timeline";
 import { Transport } from "./Transport";
@@ -57,6 +58,8 @@ type Props = {
   sharing: Sharing;
   /** What the export panel starts with. */
   exportOptions: ExportOptions;
+  /** What the removal of silences starts with. */
+  silences: SilenceOptions;
   notices: { error: string | null; onDismiss: () => void }[];
   onAppearance: (appearance: Appearance) => void;
   onZooms: (zooms: ZoomBlock[]) => void;
@@ -86,6 +89,7 @@ export function EditorView({
   exporting,
   sharing,
   exportOptions,
+  silences,
   notices,
   onAppearance,
   onZooms,
@@ -408,6 +412,8 @@ export function EditorView({
                 onChange={onClips}
                 onSplit={split}
                 onRemove={removeClipById}
+                silences={silences}
+                silent={!project.hasSystemSound && !project.hasMicrophone}
               />
             ) : tool === "sound" ? (
               <SoundPanel

@@ -13,6 +13,7 @@
 #[cfg_attr(windows, path = "export/d3d11.rs")]
 #[cfg_attr(not(windows), path = "export/memory.rs")]
 mod encoding;
+mod gif;
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -29,7 +30,8 @@ use br_codec::aac::{AAC_PRIMING, AacEncoder};
 use br_codec::mf::{AAC_PRIMING, AacEncoder};
 use br_codec::{EncodedPacket, EncoderInfo};
 use br_core::{MediaTime, PhysicalSize};
-use br_gpu::{AdapterRequest, GpuError, wgpu};
+use br_gpu::memory::Readback;
+use br_gpu::{AdapterRequest, GpuContext, GpuError, wgpu};
 use br_mux::{AudioTrackConfig, ProgressiveStats, ProgressiveWriter, VideoTrackConfig};
 use br_project::input_log::InputEvent;
 use br_project::schema::{Aspect, CaptureGeometry, Edit};
@@ -41,6 +43,7 @@ use br_render::recording::Recording;
 use br_render::{Compositor, Scene};
 
 use self::encoding::Encoding;
+use self::gif::Animation;
 use crate::EngineError;
 use crate::playback::{OUTPUT_FORMAT, VideoPlayback};
 
@@ -50,6 +53,9 @@ const FRAME_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 const TIMESCALE: u32 = 60_000;
 /// The widest and tallest picture that the H.264 encoders take.
 const MAX_SIDE: u32 = if cfg!(target_os = "linux") { 3840 } else { 4096 };
+
+/// Pictures of a GIF drawn ahead of the one that is encoded.
+const GIF_SLOTS: usize = 2;
 
 /// What a recording is made of.
 #[derive(Debug, Clone)]
@@ -177,53 +183,11 @@ pub fn export(
     if fps == 0 || !TIMESCALE.is_multiple_of(fps) || size.width % 2 != 0 || size.height % 2 != 0 || size.is_empty() {
         return Err(EngineError::Internal(format!("invalid export settings: {settings:?}")));
     }
-    let mut playback = VideoPlayback::open(&source.video, AdapterRequest::Any)?;
-    let gpu = playback
-        .gpu()
-        .cloned()
-        .ok_or_else(|| EngineError::Internal("the playback has no GPU device".into()))?;
-    let video_size = playback
-        .size()
-        .ok_or_else(|| EngineError::Internal("the video has no size".into()))?;
-    let timeline = Timeline::new(&edit.clips, source.segment, source.duration);
-    let total = frame_count(timeline.duration(), fps);
+    let mut drawing = Drawing::new(source, edit, size)?;
+    let total = frame_count(drawing.timeline.duration(), fps);
     control.total.store(total, Ordering::Relaxed);
 
-    let mut webcam = source
-        .webcam
-        .as_ref()
-        .map(|path| VideoPlayback::open(path, AdapterRequest::Any))
-        .transpose()?;
-    let mut recording = Recording::new(
-        source.segment,
-        &source.events,
-        CaptureMapping::new(source.initial_geometry, &source.geometry, video_size),
-        CursorSet::load(&source.cursors, &source.root),
-    )
-    .with_webcam(webcam.as_ref().and_then(VideoPlayback::size));
-    let mut compositor = Compositor::new(gpu.device(), FRAME_FORMAT.add_srgb_suffix())?;
-    compositor.set_assets(source.root.clone());
-    let target = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("br-engine: export frame"),
-        size: wgpu::Extent3d {
-            width: size.width,
-            height: size.height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FRAME_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[FRAME_FORMAT.add_srgb_suffix()],
-        texture_binding_view_dimension: None,
-    });
-    let target_view = target.create_view(&wgpu::TextureViewDescriptor {
-        format: Some(FRAME_FORMAT.add_srgb_suffix()),
-        ..Default::default()
-    });
-
-    let mut encoding = Encoding::new(&gpu, size, fps)?;
+    let mut encoding = Encoding::new(&drawing.gpu, size, fps)?;
     let info = encoding.info().clone();
 
     let mut part = PartFile {
@@ -233,7 +197,7 @@ pub fn export(
     let mut sound = if source.sounds.is_empty() {
         None
     } else {
-        Some(Sound::new(&source.sounds, edit, &timeline)?)
+        Some(Sound::new(&source.sounds, edit, &drawing.timeline)?)
     };
     let mut output = Output {
         audio: sound.as_ref().map(|s| s.track.clone()),
@@ -248,35 +212,8 @@ pub fn export(
             return Ok(None);
         }
         let time = frame_time(n, fps);
-        let source_time = timeline.to_source(time);
-        let video = playback
-            .frame_at(source_time)?
-            .create_view(&wgpu::TextureViewDescriptor {
-                format: Some(OUTPUT_FORMAT.add_srgb_suffix()),
-                ..Default::default()
-            });
-        if !playback.gpu().is_some_and(|g| Arc::ptr_eq(g, &gpu)) {
-            // Everything else here lives on the lost device.
-            return Err(GpuError::DeviceLost("the graphics card was reset during the export".into()).into());
-        }
-        let mut picture = recording.picture(source_time, size, edit);
-        if let (Some(draw), Some(playback)) = (&mut picture.extras.webcam, &mut webcam) {
-            draw.view = playback.linear_view_at(source_time, &gpu)?;
-        }
-        compositor.render(
-            &gpu,
-            &target_view,
-            &Scene {
-                layout: picture.layout,
-                shutter: picture.shutter,
-                background: &edit.canvas.background,
-                video: &video,
-                cursor: picture.cursor,
-                clicks: &picture.clicks,
-                extras: picture.extras,
-            },
-        )?;
-        if !encoding.send(&target, time, &|| control.is_cancelled())? {
+        drawing.draw(time)?;
+        if !encoding.send(&drawing.target, time, &|| control.is_cancelled())? {
             return Ok(None);
         }
         for packet in encoding.packets() {
@@ -332,6 +269,181 @@ pub fn export(
         mux,
         encoder: info,
     }))
+}
+
+/// Draws the pictures of the edited video, one after the other.
+struct Drawing<'a> {
+    edit: &'a Edit,
+    size: PhysicalSize,
+    timeline: Timeline,
+    playback: VideoPlayback,
+    webcam: Option<VideoPlayback>,
+    recording: Recording,
+    compositor: Compositor,
+    gpu: Arc<GpuContext>,
+    target: wgpu::Texture,
+    target_view: wgpu::TextureView,
+}
+
+impl<'a> Drawing<'a> {
+    fn new(source: &ExportSource, edit: &'a Edit, size: PhysicalSize) -> Result<Self, EngineError> {
+        let playback = VideoPlayback::open(&source.video, AdapterRequest::Any)?;
+        let gpu = playback
+            .gpu()
+            .cloned()
+            .ok_or_else(|| EngineError::Internal("the playback has no GPU device".into()))?;
+        let video_size = playback
+            .size()
+            .ok_or_else(|| EngineError::Internal("the video has no size".into()))?;
+        let timeline = Timeline::new(&edit.clips, source.segment, source.duration);
+
+        let webcam = source
+            .webcam
+            .as_ref()
+            .map(|path| VideoPlayback::open(path, AdapterRequest::Any))
+            .transpose()?;
+        let recording = Recording::new(
+            source.segment,
+            &source.events,
+            CaptureMapping::new(source.initial_geometry, &source.geometry, video_size),
+            CursorSet::load(&source.cursors, &source.root),
+        )
+        .with_webcam(webcam.as_ref().and_then(VideoPlayback::size));
+        let mut compositor = Compositor::new(gpu.device(), FRAME_FORMAT.add_srgb_suffix())?;
+        compositor.set_assets(source.root.clone());
+        let target = gpu.device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("br-engine: export frame"),
+            size: wgpu::Extent3d {
+                width: size.width,
+                height: size.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FRAME_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[FRAME_FORMAT.add_srgb_suffix()],
+            texture_binding_view_dimension: None,
+        });
+        let target_view = target.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(FRAME_FORMAT.add_srgb_suffix()),
+            ..Default::default()
+        });
+        Ok(Self {
+            edit,
+            size,
+            timeline,
+            playback,
+            webcam,
+            recording,
+            compositor,
+            gpu,
+            target,
+            target_view,
+        })
+    }
+
+    /// Draws into `target` what the edited video shows at `time`.
+    fn draw(&mut self, time: MediaTime) -> Result<(), EngineError> {
+        let source_time = self.timeline.to_source(time);
+        let video = self
+            .playback
+            .frame_at(source_time)?
+            .create_view(&wgpu::TextureViewDescriptor {
+                format: Some(OUTPUT_FORMAT.add_srgb_suffix()),
+                ..Default::default()
+            });
+        if !self.playback.gpu().is_some_and(|g| Arc::ptr_eq(g, &self.gpu)) {
+            // Everything else here lives on the lost device.
+            return Err(GpuError::DeviceLost("the graphics card was reset during the export".into()).into());
+        }
+        let mut picture = self.recording.picture(source_time, self.size, self.edit);
+        if let (Some(draw), Some(playback)) = (&mut picture.extras.webcam, &mut self.webcam) {
+            draw.view = playback.linear_view_at(source_time, &self.gpu)?;
+        }
+        self.compositor.render(
+            &self.gpu,
+            &self.target_view,
+            &Scene {
+                layout: picture.layout,
+                shutter: picture.shutter,
+                background: &self.edit.canvas.background,
+                video: &video,
+                cursor: picture.cursor,
+                clicks: &picture.clicks,
+                extras: picture.extras,
+            },
+        )?;
+        Ok(())
+    }
+}
+
+/// Exports to an animated GIF, like [`export`] but without sound. `None`
+/// when cancelled; the size of the file otherwise.
+pub fn export_gif(
+    source: &ExportSource,
+    edit: &Edit,
+    settings: ExportSettings,
+    destination: &Path,
+    control: &ExportControl,
+) -> Result<Option<u64>, EngineError> {
+    let ExportSettings { size, fps } = settings;
+    if !(1..=50).contains(&fps) || size.is_empty() || size.width > MAX_SIDE || size.height > MAX_SIDE {
+        return Err(EngineError::Internal(format!("invalid GIF settings: {settings:?}")));
+    }
+    let mut drawing = Drawing::new(source, edit, size)?;
+    let total = frame_count(drawing.timeline.duration(), fps);
+    control.total.store(total, Ordering::Relaxed);
+    let mut readback = Readback::new(Arc::clone(&drawing.gpu), size.width, size.height, GIF_SLOTS)?;
+
+    let mut part = PartFile {
+        path: part_path(destination),
+        kept: false,
+    };
+    let failed = |e: ::gif::EncodingError| match e {
+        ::gif::EncodingError::Io(e) => EngineError::io(&part_path(destination), e),
+        e => EngineError::Internal(format!("the GIF: {e}")),
+    };
+    let file = File::create(&part.path).map_err(|e| EngineError::io(&part.path, e))?;
+    let mut animation = Animation::new(BufWriter::with_capacity(1 << 20, file), size, fps).map_err(failed)?;
+    let mut encoded = 0;
+    for n in 0..total {
+        control.wait_while_paused();
+        if control.is_cancelled() {
+            return Ok(None);
+        }
+        // The first one waits for the GPU, the others are drawn meanwhile.
+        if n - encoded == GIF_SLOTS as u32 {
+            readback
+                .finish_oldest(|pixels, stride| animation.add(pixels, stride))?
+                .map_err(failed)?;
+            encoded += 1;
+        }
+        drawing.draw(frame_time(n, fps))?;
+        readback.start(&drawing.target)?;
+        control.frames.store(n + 1, Ordering::Relaxed);
+    }
+    while encoded < total {
+        readback
+            .finish_oldest(|pixels, stride| animation.add(pixels, stride))?
+            .map_err(failed)?;
+        encoded += 1;
+    }
+    let file = animation
+        .finish()
+        .map_err(failed)?
+        .into_inner()
+        .map_err(|e| EngineError::io(&part.path, e.into_error()))?;
+    file.sync_all().map_err(|e| EngineError::io(&part.path, e))?;
+    let bytes = file.metadata().map_err(|e| EngineError::io(&part.path, e))?.len();
+    drop(file);
+    if control.is_cancelled() {
+        return Ok(None);
+    }
+    std::fs::rename(&part.path, destination).map_err(|e| EngineError::io(destination, e))?;
+    part.kept = true;
+    Ok(Some(bytes))
 }
 
 /// Frames that cover `duration`, at least one.

@@ -16,6 +16,7 @@ pub mod player;
 pub mod program;
 pub mod recorder;
 pub mod resample;
+pub mod silence;
 mod stretch;
 mod voice;
 pub mod wav;

@@ -50,6 +50,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::set_appearance,
             commands::set_zooms,
             commands::set_clips,
+            commands::without_silences,
             commands::set_blurs,
             commands::set_sound,
             commands::set_webcam,

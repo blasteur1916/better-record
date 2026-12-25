@@ -28,6 +28,7 @@ pub mod project;
 pub mod recording;
 pub mod sharing;
 pub mod shortcut;
+mod silences;
 pub mod sources;
 pub mod thumbnail;
 #[cfg(target_os = "linux")]

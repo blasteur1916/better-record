@@ -103,6 +103,12 @@ export const commands = {
 	 * are kept, in order, and their speeds.
 	 */
 	setClips: (clips: ClipBlock[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_clips", { clips }, options)),
+	/**
+	 * `clips` without the silences of `shortest_ms` or more. With `keep_actions`,
+	 * what is done on the screen meanwhile stays. Nothing is changed: they are
+	 * the same clips when there is nothing to remove.
+	 */
+	withoutSilences: (clips: ClipBlock[], shortestMs: number, keepActions: boolean, options?: InvokeOptions) => typedError<ClipBlock[], AppError>(__TAURI_INVOKE("without_silences", { clips, shortestMs, keepActions }, options)),
 	/** Replaces the blurred areas of the open project. */
 	setBlurs: (blurs: BlurBlock[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("set_blurs", { blurs }, options)),
 	/** Changes how the sounds of the open project are mixed. */
@@ -436,11 +442,19 @@ export type ExportFinished_Serialize = {
 	error: AppError | null,
 };
 
+export type ExportFormat = 
+/**  H.264 video and AAC sound: takes `resolution` and `frame_rate`. */
+"mp4" | 
+/**  An animation without sound: takes `gif_size`. */
+"gif";
+
 export type ExportFrameRate = "fps30" | "fps60";
 
 export type ExportOptions = {
+	format: ExportFormat,
 	resolution: ExportResolution,
 	frameRate: ExportFrameRate,
+	gifSize: GifSize,
 };
 
 /**  Sent several times a second during an export. */
@@ -476,6 +490,13 @@ export type Filmstrip = {
 	url: string,
 	frames: number,
 };
+
+/**  The short side of a GIF. */
+export type GifSize = 
+/**  480 pixels. */
+"small" | 
+/**  720 pixels. */
+"large";
 
 export type Library = {
 	/**  The folder new recordings go to. */

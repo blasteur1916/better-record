@@ -15,10 +15,10 @@ use crate::appearance::Saver;
 use crate::captions::{CaptionJob, Captioner};
 use crate::countdown::Countdown;
 use crate::dto::{
-    Appearance, BlurBlock, CaptionSettings, ClipBlock, ControlLabels, ExportFrameRate, ExportOptions, ExportResolution,
-    Filmstrip, Library, MicrophoneSource, NewVersion, PlayerState, ProjectInfo, RecordingFinished, RecordingOptions,
-    RecordingStarted, SceneAssets, ShareService, SharingAccount, SoundSettings, SoundSources, SourceRef, Sources,
-    ViewportLayout, VoiceModel, WebcamBlock, WebcamSettings, WebcamSource, ZoomBlock,
+    Appearance, BlurBlock, CaptionSettings, ClipBlock, ControlLabels, ExportFormat, ExportFrameRate, ExportOptions,
+    ExportResolution, Filmstrip, GifSize, Library, MicrophoneSource, NewVersion, PlayerState, ProjectInfo,
+    RecordingFinished, RecordingOptions, RecordingStarted, SceneAssets, ShareService, SharingAccount, SoundSettings,
+    SoundSources, SourceRef, Sources, ViewportLayout, VoiceModel, WebcamBlock, WebcamSettings, WebcamSource, ZoomBlock,
 };
 use crate::error::AppError;
 use crate::export::{ExportJob, Exporter};
@@ -500,6 +500,33 @@ pub fn suggest_webcam(app: AppHandle) -> Result<Vec<WebcamBlock>, AppError> {
     ))
 }
 
+/// `clips` without the silences of `shortest_ms` or more. With `keep_actions`,
+/// what is done on the screen meanwhile stays. Nothing is changed: they are
+/// the same clips when there is nothing to remove.
+#[tauri::command]
+pub async fn without_silences(
+    app: AppHandle,
+    clips: Vec<ClipBlock>,
+    shortest_ms: u32,
+    keep_actions: bool,
+) -> Result<Vec<ClipBlock>, AppError> {
+    blocking(move || {
+        let (source, _, _) = app.state::<Viewport>().shared().export_source()?;
+        let shortest = br_core::MediaTime::from_nanos(i64::from(shortest_ms) * 1_000_000);
+        let mut gaps = Vec::new();
+        // The computer's sound only counts when there is no voice.
+        for track in source.sounds.microphone.iter().chain(&source.sounds.system) {
+            gaps = br_audio::silence::silences(track, shortest)?;
+            if !gaps.is_empty() {
+                break;
+            }
+        }
+        let actions: &[_] = if keep_actions { &source.events } else { &[] };
+        Ok(crate::silences::remove(&clips, &gaps, actions, shortest))
+    })
+    .await
+}
+
 /// Makes zooms from the clicks again, keeping the user's own.
 #[tauri::command]
 pub fn suggest_zooms(app: AppHandle) -> Result<Vec<ZoomBlock>, AppError> {
@@ -524,6 +551,9 @@ pub async fn project_filmstrip(app: AppHandle) -> Result<Filmstrip, AppError> {
     .await
 }
 
+/// Pictures per second of a GIF. Its times are in hundredths of a second.
+const GIF_FPS: u32 = 20;
+
 /// Asks where to save, then exports the open project as it is now. `false`
 /// when the dialog was cancelled. Progress and the end come as events.
 #[tauri::command]
@@ -537,12 +567,16 @@ pub async fn start_export(app: AppHandle, title: String, options: ExportOptions)
         // The preview and the export would compete for the GPU.
         shared.pause();
         let (source, edit, video) = shared.export_source()?;
+        let (name, ending) = match options.format {
+            ExportFormat::Mp4 => ("MP4", "mp4"),
+            ExportFormat::Gif => ("GIF", "gif"),
+        };
         let mut dialog = app
             .dialog()
             .file()
             .set_title(title)
-            .set_file_name(format!("{}.mp4", crate::library::title_of(&source.root)))
-            .add_filter("MP4", &["mp4"]);
+            .set_file_name(format!("{}.{ending}", crate::library::title_of(&source.root)))
+            .add_filter(name, &[ending]);
         // Some Linux systems do not say where the videos are.
         let videos = app.path().video_dir().or_else(|_| crate::library::recordings_dir(&app));
         if let Ok(dir) = videos {
@@ -552,11 +586,12 @@ pub async fn start_export(app: AppHandle, title: String, options: ExportOptions)
             return Ok(false);
         };
         let mut destination = chosen.into_path().map_err(|e| AppError::internal(e.to_string()))?;
-        if !destination.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")) {
+        if !destination.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending)) {
             // Appended, not replaced: the name may contain dots. The dialog
             // did not ask about replacing this name.
             let mut name = destination.into_os_string();
-            name.push(".mp4");
+            name.push(".");
+            name.push(ending);
             destination = name.into();
             if destination.exists() {
                 return Err(AppError::new(
@@ -565,22 +600,35 @@ pub async fn start_export(app: AppHandle, title: String, options: ExportOptions)
                 ));
             }
         }
-        let lines = match options.resolution {
-            ExportResolution::Hd => 1080,
-            ExportResolution::Uhd => 2160,
+        let (lines, fps) = match options.format {
+            ExportFormat::Mp4 => (
+                match options.resolution {
+                    ExportResolution::Hd => 1080,
+                    ExportResolution::Uhd => 2160,
+                },
+                match options.frame_rate {
+                    ExportFrameRate::Fps30 => 30,
+                    ExportFrameRate::Fps60 => 60,
+                },
+            ),
+            ExportFormat::Gif => (
+                match options.gif_size {
+                    GifSize::Small => 480,
+                    GifSize::Large => 720,
+                },
+                GIF_FPS,
+            ),
         };
         let settings = br_engine::export::ExportSettings {
             size: br_engine::export::output_size(edit.canvas.shown_aspect(), video, lines),
-            fps: match options.frame_rate {
-                ExportFrameRate::Fps30 => 30,
-                ExportFrameRate::Fps60 => 60,
-            },
+            fps,
         };
         exporter.start(
             &app,
             ExportJob {
                 source,
                 edit,
+                format: options.format,
                 settings,
                 destination,
             },

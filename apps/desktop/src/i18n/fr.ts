@@ -37,7 +37,7 @@ const fr = {
   "The zooms are already there": "Les zooms sont déjà là",
   "The video follows your clicks and what you type. In the editor, change the zooms, the background, the cursor, the cuts and the sound.": "La vidéo suit tes clics et ce que tu écris. Dans l'éditeur, change les zooms, le fond, le curseur, les coupes et le son.",
   "Export and share": "Exporte et partage",
-  "Save an MP4, wide or vertical, or get a link with your own Google Drive or Dropbox.": "Garde un MP4, horizontal ou vertical, ou crée un lien avec ton propre Google Drive ou Dropbox.",
+  "Save an MP4 or a GIF, wide or vertical, or get a link with your own Google Drive or Dropbox.": "Garde un MP4 ou un GIF, horizontal ou vertical, ou crée un lien avec ton propre Google Drive ou Dropbox.",
   "Blur": "Flou",
   "Done": "Terminé",
   "Area": "Zone",
@@ -441,6 +441,19 @@ const fr = {
   "no connection to the service": "pas de connexion au service",
   "the browser could not be opened": "le navigateur n'a pas pu être ouvert",
   "the update failed": "la mise à jour a échoué",
+  "Silences": "Silences",
+  "Cuts the pauses where nobody speaks, from this length on.": "Coupe les pauses où personne ne parle, à partir de cette durée.",
+  "Shortest pause removed": "Plus courte pause enlevée",
+  "Keep the clicks and typing": "Garder les clics et la saisie",
+  "Remove the silences": "Enlever les silences",
+  "{time} removed. Undo to bring it back.": "{time} en moins. Annule pour revenir en arrière.",
+  "No silence to remove.": "Aucun silence à enlever.",
+  "In the editor, open Cut and press Remove the silences": "Dans l'éditeur, ouvre Couper puis appuie sur Enlever les silences",
+  "A pause stays when something is done on the screen": "Une pause reste si quelque chose se passe à l'écran",
+  "Format": "Format",
+  "GIF size": "Taille du GIF",
+  "A GIF plays anywhere, without sound. Best under 15 seconds.": "Un GIF se lit partout, sans le son. Idéal sous 15 secondes.",
+  "Export GIF": "Exporter en GIF",
 } as const;
 
 /** Every text of the interface, in English. */

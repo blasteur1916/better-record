@@ -626,8 +626,29 @@ pub enum ExportFrameRate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportOptions {
+    pub format: ExportFormat,
     pub resolution: ExportResolution,
     pub frame_rate: ExportFrameRate,
+    pub gif_size: GifSize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportFormat {
+    /// H.264 video and AAC sound: takes `resolution` and `frame_rate`.
+    Mp4,
+    /// An animation without sound: takes `gif_size`.
+    Gif,
+}
+
+/// The short side of a GIF.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GifSize {
+    /// 480 pixels.
+    Small,
+    /// 720 pixels.
+    Large,
 }
 
 /// Sent several times a second during an export.

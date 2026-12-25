@@ -51,6 +51,7 @@ These videos are one recording, exported by the app without any manual editing.
 - A smoothed cursor in several styles and sizes, with click effects
 - Backgrounds, rounded corners, shadows, motion blur
 - Horizontal, square or vertical video that follows the cursor
+- The silences cut out in one click, keeping what is done on the screen
 - Cuts, speed, blurred areas, shortcuts shown on screen
 - Noise removal, clearer voice, music lowered while you speak
 - Subtitles in about thirty languages, made on your computer, word by word
@@ -60,6 +61,7 @@ These videos are one recording, exported by the app without any manual editing.
 **Exports**
 
 - MP4 in 1080p or 4K, at 30 or 60 images per second
+- Animated GIF in 480p or 720p, for a README, a chat or an issue
 - To your own Google Drive or Dropbox, with a link to share. There is no Better
   Record server and no Better Record account
 
@@ -107,9 +109,10 @@ system.
 | Backgrounds, rounded corners and shadows | Yes | Yes | Yes |
 | Screen only: no background, no webcam | Yes | Yes | Yes |
 | 16:9, 1:1 and 9:16 formats | Yes | Yes | Yes |
+| Silences cut out in one click | Yes | Yes | Yes |
 | Cuts, speed, undo and redo | Yes | Yes | Yes |
 | Blurred areas | Yes | Yes | Yes |
-| Private information found for you, to blur it | Yes | Yes, after a 13 MB download | Yes, Misses small text for now |
+| Private information found for you, to blur it | Yes | Yes, after a 13 MB download | Yes |
 | Shortcuts shown in the video | Yes | Yes, on X11 | Yes, with a permission |
 | Webcam that places itself | Yes | Yes | Yes |
 | Noise removal and clearer voice | Yes | Yes | Yes |
@@ -121,6 +124,7 @@ system.
 | | Windows | Linux | macOS |
 |---|---|---|---|
 | MP4 in 1080p or 4K, 30 or 60 images per second | Yes | Yes | Yes |
+| Animated GIF in 480p or 720p | Yes | Yes | Yes |
 | Link from your own Dropbox | Yes | _Not tried yet_ | _Not tried yet_ |
 | Link from your own Google Drive | _Not tried yet_ | _Not tried yet_ | _Not tried yet_ |
 

@@ -19,6 +19,14 @@ type Props = {
   onReveal: (path: string) => void;
 };
 
+const formats = [
+  { value: "mp4", label: "MP4" },
+  { value: "gif", label: "GIF" },
+] as const;
+const gifSizes = [
+  { value: "small", label: "480p" },
+  { value: "large", label: "720p" },
+] as const;
 const resolutions = [
   { value: "hd", label: "1080p" },
   { value: "uhd", label: "4K" },
@@ -28,7 +36,7 @@ const rates = [
   { value: "fps60", label: t("60 fps") },
 ] as const;
 
-/** Turns the recording into an MP4 file. */
+/** Turns the recording into an MP4 or GIF file. */
 export function ExportPanel({ exporting, sharing, initial, enabled, silent, onReveal }: Props) {
   const [options, setOptions] = useState<ExportOptions>(initial);
   const [accounts, setAccounts] = useState<readonly SharingAccount[]>([]);
@@ -36,35 +44,66 @@ export function ExportPanel({ exporting, sharing, initial, enabled, silent, onRe
     call(commands.sharingAccounts()).then(setAccounts).catch(() => undefined);
   }, []);
   const { state, start, cancel } = exporting;
+  const gif = options.format === "gif";
   const running = state.kind === "running";
   const busy = running || state.kind === "choosing";
   return (
     <Panel title={t("Export")} className="h-full">
       <div className="flex flex-col gap-6">
-        <section aria-label={t("Resolution")} className="flex flex-col gap-3">
-          <h3 className="text-xs font-medium text-fg">{t("Resolution")}</h3>
+        <section aria-label={t("Format")} className="flex flex-col gap-3">
+          <h3 className="text-xs font-medium text-fg">{t("Format")}</h3>
           <SegmentedControl
-            label={t("Resolution")}
-            options={resolutions}
-            value={options.resolution}
+            label={t("Format")}
+            options={formats}
+            value={options.format}
             disabled={busy}
-            onChange={(resolution) => {
-              setOptions({ ...options, resolution });
+            onChange={(format) => {
+              setOptions({ ...options, format });
             }}
           />
+          {gif && <p className="text-xs text-fg-subtle">{t("A GIF plays anywhere, without sound. Best under 15 seconds.")}</p>}
         </section>
-        <section aria-label={t("Frame rate")} className="flex flex-col gap-3">
-          <h3 className="text-xs font-medium text-fg">{t("Frame rate")}</h3>
-          <SegmentedControl
-            label={t("Frame rate")}
-            options={rates}
-            value={options.frameRate}
-            disabled={busy}
-            onChange={(frameRate) => {
-              setOptions({ ...options, frameRate });
-            }}
-          />
-        </section>
+        {gif ? (
+          <section aria-label={t("GIF size")} className="flex flex-col gap-3">
+            <h3 className="text-xs font-medium text-fg">{t("GIF size")}</h3>
+            <SegmentedControl
+              label={t("GIF size")}
+              options={gifSizes}
+              value={options.gifSize}
+              disabled={busy}
+              onChange={(gifSize) => {
+                setOptions({ ...options, gifSize });
+              }}
+            />
+          </section>
+        ) : (
+          <>
+            <section aria-label={t("Resolution")} className="flex flex-col gap-3">
+              <h3 className="text-xs font-medium text-fg">{t("Resolution")}</h3>
+              <SegmentedControl
+                label={t("Resolution")}
+                options={resolutions}
+                value={options.resolution}
+                disabled={busy}
+                onChange={(resolution) => {
+                  setOptions({ ...options, resolution });
+                }}
+              />
+            </section>
+            <section aria-label={t("Frame rate")} className="flex flex-col gap-3">
+              <h3 className="text-xs font-medium text-fg">{t("Frame rate")}</h3>
+              <SegmentedControl
+                label={t("Frame rate")}
+                options={rates}
+                value={options.frameRate}
+                disabled={busy}
+                onChange={(frameRate) => {
+                  setOptions({ ...options, frameRate });
+                }}
+              />
+            </section>
+          </>
+        )}
         {running ? (
           <div className="flex flex-col gap-3">
             <div className="flex justify-between text-xs font-medium text-fg tabular">
@@ -91,9 +130,9 @@ export function ExportPanel({ exporting, sharing, initial, enabled, silent, onRe
                 start(options);
               }}
             >
-              {t("Export MP4")}
+              {gif ? t("Export GIF") : t("Export MP4")}
             </Button>
-            {silent && <p className="text-xs text-fg-subtle">{t("This recording has no sound.")}</p>}
+            {silent && !gif && <p className="text-xs text-fg-subtle">{t("This recording has no sound.")}</p>}
           </div>
         )}
         {state.kind === "done" && (

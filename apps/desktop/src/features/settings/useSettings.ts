@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 
-import type { ExportFrameRate, ExportResolution } from "../../ipc";
+import type { ExportFormat, ExportFrameRate, ExportResolution, GifSize } from "../../ipc";
+import type { SilencePause } from "../editor/SilenceSection";
 
 export type Values = {
   animations: boolean;
@@ -19,6 +20,12 @@ export type Values = {
   automaticZooms: boolean;
   /** Open the editor when a recording ends. */
   openEditor: boolean;
+  /** The shortest pause that "Remove the silences" cuts, in milliseconds. */
+  silencePause: SilencePause;
+  /** It keeps the pauses where something is clicked or typed. */
+  silenceKeepsActions: boolean;
+  exportFormat: ExportFormat;
+  gifSize: GifSize;
   exportResolution: ExportResolution;
   exportRate: ExportFrameRate;
   /** The tutorial was seen, or skipped. */
@@ -36,6 +43,10 @@ const defaults: Values = {
   updates: true,
   automaticZooms: true,
   openEditor: true,
+  silencePause: "1000",
+  silenceKeepsActions: true,
+  exportFormat: "mp4",
+  gifSize: "small",
   exportResolution: "hd",
   exportRate: "fps60",
   toured: false,
@@ -52,6 +63,10 @@ const allowed: { readonly [K in keyof Values]: readonly Values[K][] } = {
   updates: [true, false],
   automaticZooms: [true, false],
   openEditor: [true, false],
+  silencePause: ["500", "1000", "2000"],
+  silenceKeepsActions: [true, false],
+  exportFormat: ["mp4", "gif"],
+  gifSize: ["small", "large"],
   exportResolution: ["hd", "uhd"],
   exportRate: ["fps30", "fps60"],
   toured: [true, false],
@@ -76,6 +91,10 @@ export function readSettings(get: (key: string) => string | null): Values {
     updates: read("updates", get("updates")),
     automaticZooms: read("automaticZooms", get("automaticZooms")),
     openEditor: read("openEditor", get("openEditor")),
+    silencePause: read("silencePause", get("silencePause")),
+    silenceKeepsActions: read("silenceKeepsActions", get("silenceKeepsActions")),
+    exportFormat: read("exportFormat", get("exportFormat")),
+    gifSize: read("gifSize", get("gifSize")),
     exportResolution: read("exportResolution", get("exportResolution")),
     exportRate: read("exportRate", get("exportRate")),
     toured: read("toured", get("toured")),

@@ -712,6 +712,78 @@ fn an_export_holds_every_frame_and_replaces_only_when_complete() {
     }
 }
 
+#[test]
+fn a_gif_shows_the_same_pictures_for_as_long() {
+    use br_engine::export::{ExportControl, ExportSettings, export_gif};
+
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (tmp, path) = video();
+    let _on_adapter = GpuContext::acquire(adapter()).unwrap();
+    let source = source(tmp.path(), &path);
+    let edit = plain_edit();
+    let settings = ExportSettings { size: SIZE, fps: 20 };
+    let destination = tmp.path().join("out.gif");
+
+    std::fs::write(&destination, b"before").unwrap();
+    let cancelled = ExportControl::default();
+    cancelled.cancel();
+    assert!(
+        export_gif(&source, &edit, settings, &destination, &cancelled)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(std::fs::read(&destination).unwrap(), b"before");
+
+    let control = ExportControl::default();
+    let bytes = export_gif(&source, &edit, settings, &destination, &control)
+        .unwrap()
+        .unwrap();
+    assert_eq!(control.progress(), (30, 30));
+    assert_eq!(std::fs::metadata(&destination).unwrap().len(), bytes);
+    assert!(
+        !std::fs::read_dir(tmp.path())
+            .unwrap()
+            .any(|f| f.unwrap().file_name().to_string_lossy().ends_with(".part"))
+    );
+    if let Some(keep) = std::env::var_os("BR_TEST_KEEP_EXPORT") {
+        std::fs::copy(&destination, keep).unwrap();
+    }
+
+    // Put together as a browser does.
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = options.read_info(std::fs::File::open(&destination).unwrap()).unwrap();
+    assert_eq!(
+        (u32::from(decoder.width()), u32::from(decoder.height())),
+        (SIZE.width, SIZE.height)
+    );
+    let mut canvas = vec![0; (SIZE.width * SIZE.height * 4) as usize];
+    let mut at = 0;
+    while let Some(frame) = decoder.read_next_frame().unwrap() {
+        let row = usize::from(frame.width) * 4;
+        for (y, line) in frame.buffer.chunks_exact(row).enumerate() {
+            let to = ((usize::from(frame.top) + y) * SIZE.width as usize + usize::from(frame.left)) * 4;
+            for (from, to) in line.chunks_exact(4).zip(canvas[to..to + row].chunks_exact_mut(4)) {
+                if from[3] != 0 {
+                    to.copy_from_slice(from);
+                }
+            }
+        }
+        let time = MediaTime::from_nanos(at * 10_000_000);
+        let expected = (0..FRAMES).rfind(|i| frame_time(*i) <= time).unwrap_or(0);
+        assert_eq!(index_of(&canvas), expected, "at {time:?}");
+        for (i, colour) in PATCHES {
+            let got = pixel(&canvas, i * PATCH_WIDTH + PATCH_WIDTH / 2, PATCH_BOTTOM / 2);
+            for (g, c) in got.iter().zip(colour) {
+                assert!(g.abs_diff(c) <= 8, "patch {i}: {got:?}, expected {colour:?}");
+            }
+        }
+        at += i64::from(frame.delay);
+    }
+    // One second and a half, in hundredths.
+    assert_eq!(at, 150);
+}
+
 /// The memory of a webcam's picture, and how to fill it.
 #[cfg(windows)]
 struct Film(Arc<D3D11Device>, ID3D11Texture2D);

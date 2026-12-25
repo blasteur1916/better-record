@@ -38,6 +38,19 @@ const resolutions = [
   { value: "hd", label: "1080p" },
   { value: "uhd", label: "4K" },
 ] as const;
+const formats = [
+  { value: "mp4", label: "MP4" },
+  { value: "gif", label: "GIF" },
+] as const;
+const gifSizes = [
+  { value: "small", label: "480p" },
+  { value: "large", label: "720p" },
+] as const;
+const pauses = [
+  { value: "500", label: "0.5 s" },
+  { value: "1000", label: "1 s" },
+  { value: "2000", label: "2 s" },
+] as const;
 
 export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged, updating, tellsMouse, onTour }: Props) {
   const [version, setVersion] = useState("");
@@ -211,7 +224,29 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
             <Switch label={t("Open the editor at the end")} name="openEditor" settings={settings} />
           </Row>
         </Group>
+        <Group title={t("Silences")}>
+          <Row
+            icon="sound"
+            title={t("Shortest pause removed")}
+            detail={t("In the editor, open Cut and press Remove the silences")}
+          >
+            <Choice label={t("Shortest pause removed")} name="silencePause" options={pauses} settings={settings} />
+          </Row>
+          <Row
+            icon="cut"
+            title={t("Keep the clicks and typing")}
+            detail={t("A pause stays when something is done on the screen")}
+          >
+            <Switch label={t("Keep the clicks and typing")} name="silenceKeepsActions" settings={settings} />
+          </Row>
+        </Group>
         <Group title={t("Export")}>
+          <Row icon="export" title={t("Format")} detail={t("A GIF plays anywhere, without sound. Best under 15 seconds.")}>
+            <Choice label={t("Format")} name="exportFormat" options={formats} settings={settings} />
+          </Row>
+          <Row icon="export" title={t("GIF size")} detail={t("Chosen when the export opens")}>
+            <Choice label={t("GIF size")} name="gifSize" options={gifSizes} settings={settings} />
+          </Row>
           <Row icon="export" title={t("Resolution")} detail={t("Chosen when the export opens")}>
             <Choice label={t("Resolution")} name="exportResolution" options={resolutions} settings={settings} />
           </Row>
@@ -306,7 +341,7 @@ function UpdateButton({ updating: { state, check, install } }: { updating: Updat
   );
 }
 
-type On = "updates" | "animations" | "minimize" | "drawing" | "followPointer" | "automaticZooms" | "openEditor";
+type On = "updates" | "animations" | "minimize" | "drawing" | "followPointer" | "automaticZooms" | "openEditor" | "silenceKeepsActions";
 
 function Switch({ label, name, settings }: { label: string; name: On; settings: Settings }) {
   return (
@@ -320,7 +355,7 @@ function Switch({ label, name, settings }: { label: string; name: On; settings: 
   );
 }
 
-type Named = "countdown" | "recordingRate" | "exportResolution" | "exportRate";
+type Named = "countdown" | "recordingRate" | "exportResolution" | "exportRate" | "exportFormat" | "gifSize" | "silencePause";
 
 function Choice<K extends Named>(props: {
   label: string;

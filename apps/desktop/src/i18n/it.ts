@@ -39,7 +39,7 @@ const it: Dictionary = {
   "The zooms are already there": "Gli zoom ci sono già",
   "The video follows your clicks and what you type. In the editor, change the zooms, the background, the cursor, the cuts and the sound.": "Il video segue i tuoi clic e ciò che scrivi. Nell'editor cambi gli zoom, lo sfondo, il cursore, i tagli e l'audio.",
   "Export and share": "Esporta e condividi",
-  "Save an MP4, wide or vertical, or get a link with your own Google Drive or Dropbox.": "Salva un MP4, orizzontale o verticale, o crea un link con il tuo Google Drive o Dropbox.",
+  "Save an MP4 or a GIF, wide or vertical, or get a link with your own Google Drive or Dropbox.": "Salva un MP4 o una GIF, orizzontale o verticale, o crea un link con il tuo Google Drive o Dropbox.",
   "Blur": "Sfocatura",
   "Done": "Fatto",
   "Area": "Area",
@@ -443,6 +443,19 @@ const it: Dictionary = {
   "no connection to the service": "nessuna connessione al servizio",
   "the browser could not be opened": "impossibile aprire il browser",
   "the update failed": "l'aggiornamento non è riuscito",
+  "Silences": "Silenzi",
+  "Cuts the pauses where nobody speaks, from this length on.": "Taglia le pause in cui nessuno parla, da questa durata in su.",
+  "Shortest pause removed": "Pausa più breve rimossa",
+  "Keep the clicks and typing": "Mantieni i clic e la digitazione",
+  "Remove the silences": "Rimuovi i silenzi",
+  "{time} removed. Undo to bring it back.": "{time} in meno. Annulla per ripristinare.",
+  "No silence to remove.": "Nessun silenzio da rimuovere.",
+  "In the editor, open Cut and press Remove the silences": "Nell'editor, apri Taglia e premi Rimuovi i silenzi",
+  "A pause stays when something is done on the screen": "Una pausa resta se si fa qualcosa sullo schermo",
+  "Format": "Formato",
+  "GIF size": "Dimensione della GIF",
+  "A GIF plays anywhere, without sound. Best under 15 seconds.": "Una GIF si vede ovunque, senza audio. Ideale sotto i 15 secondi.",
+  "Export GIF": "Esporta GIF",
 };
 
 export default it;

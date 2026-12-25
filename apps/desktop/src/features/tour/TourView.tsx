@@ -49,7 +49,7 @@ export function TourView({ onDone, onRecord }: Props) {
     },
     {
       title: t("Export and share"),
-      text: t("Save an MP4, wide or vertical, or get a link with your own Google Drive or Dropbox."),
+      text: t("Save an MP4 or a GIF, wide or vertical, or get a link with your own Google Drive or Dropbox."),
       scene: <ShareScene />,
     },
   ];

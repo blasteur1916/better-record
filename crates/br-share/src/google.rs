@@ -35,14 +35,16 @@ pub(crate) fn send(
     let mut upload = Upload::new(file, control)?;
     let size = upload.size.to_string();
     let access = client.access(token)?;
-    let about = json!({ "name": name, "mimeType": "video/mp4" }).to_string();
+    let is_gif = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+    let kind = if is_gif { "image/gif" } else { "video/mp4" };
+    let about = json!({ "name": name, "mimeType": kind }).to_string();
     let begun = client.http.send(
         "POST",
         &format!("{}/files?uploadType=resumable&fields=id,webViewLink", client.at.upload),
         &[
             ("Authorization", &format!("Bearer {access}")),
             ("Content-Type", "application/json; charset=UTF-8"),
-            ("X-Upload-Content-Type", "video/mp4"),
+            ("X-Upload-Content-Type", kind),
             ("X-Upload-Content-Length", &size),
         ],
         SendBody::from_reader(&mut about.as_bytes()),

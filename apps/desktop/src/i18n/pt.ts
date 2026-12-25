@@ -39,7 +39,7 @@ const pt: Dictionary = {
   "The zooms are already there": "Os zooms já estão lá",
   "The video follows your clicks and what you type. In the editor, change the zooms, the background, the cursor, the cuts and the sound.": "O vídeo segue seus cliques e o que você digita. No editor, altere os zooms, o fundo, o cursor, os cortes e o som.",
   "Export and share": "Exporte e compartilhe",
-  "Save an MP4, wide or vertical, or get a link with your own Google Drive or Dropbox.": "Salve um MP4, horizontal ou vertical, ou crie um link com seu próprio Google Drive ou Dropbox.",
+  "Save an MP4 or a GIF, wide or vertical, or get a link with your own Google Drive or Dropbox.": "Salve um MP4 ou um GIF, horizontal ou vertical, ou crie um link com seu próprio Google Drive ou Dropbox.",
   "Blur": "Desfoque",
   "Done": "Concluído",
   "Area": "Área",
@@ -443,6 +443,19 @@ const pt: Dictionary = {
   "no connection to the service": "sem ligação ao serviço",
   "the browser could not be opened": "não foi possível abrir o navegador",
   "the update failed": "a atualização falhou",
+  "Silences": "Silêncios",
+  "Cuts the pauses where nobody speaks, from this length on.": "Corta as pausas em que ninguém fala, a partir desta duração.",
+  "Shortest pause removed": "Pausa mais curta removida",
+  "Keep the clicks and typing": "Manter os cliques e a digitação",
+  "Remove the silences": "Remover os silêncios",
+  "{time} removed. Undo to bring it back.": "{time} a menos. Desfaça para recuperar.",
+  "No silence to remove.": "Nenhum silêncio para remover.",
+  "In the editor, open Cut and press Remove the silences": "No editor, abra Cortar e prima Remover os silêncios",
+  "A pause stays when something is done on the screen": "Uma pausa fica se algo for feito no ecrã",
+  "Format": "Formato",
+  "GIF size": "Tamanho do GIF",
+  "A GIF plays anywhere, without sound. Best under 15 seconds.": "Um GIF funciona em todo o lado, sem som. Ideal com menos de 15 segundos.",
+  "Export GIF": "Exportar GIF",
 };
 
 export default pt;

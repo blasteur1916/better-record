@@ -65,7 +65,7 @@ const en = {
   tall: {
     title: "One recording, every format",
     text: "Turn a wide screen into a vertical video without cropping it by hand. The frame follows your cursor, so what matters stays in view.",
-    points: ["16:9, 1:1 and 9:16", "1080p or 4K, up to 60 images per second", "Share with a link from your own Google Drive or Dropbox"],
+    points: ["16:9, 1:1 and 9:16", "MP4 in 1080p or 4K, or an animated GIF", "Share with a link from your own Google Drive or Dropbox"],
     video: "The same recording as a vertical video.",
   },
   editor: {
@@ -206,7 +206,7 @@ const fr = {
   tall: {
     title: "Un enregistrement, tous les formats",
     text: "Transforme un écran large en vidéo verticale sans recadrer à la main. Le cadre suit ton curseur, donc l'important reste visible.",
-    points: ["16:9, 1:1 et 9:16", "1080p ou 4K, jusqu'à 60 images par seconde", "Un lien à partager depuis ton propre Google Drive ou Dropbox"],
+    points: ["16:9, 1:1 et 9:16", "MP4 en 1080p ou 4K, ou GIF animé", "Un lien à partager depuis ton propre Google Drive ou Dropbox"],
     video: "Le même enregistrement en vidéo verticale.",
   },
   editor: {

@@ -39,7 +39,7 @@ const de: Dictionary = {
   "The zooms are already there": "Die Zooms sind schon da",
   "The video follows your clicks and what you type. In the editor, change the zooms, the background, the cursor, the cuts and the sound.": "Das Video folgt deinen Klicks und dem, was du tippst. Im Editor änderst du Zooms, Hintergrund, Mauszeiger, Schnitte und Ton.",
   "Export and share": "Exportieren und teilen",
-  "Save an MP4, wide or vertical, or get a link with your own Google Drive or Dropbox.": "Speichere ein MP4, quer oder hochkant, oder erstelle einen Link mit deinem eigenen Google Drive oder Dropbox.",
+  "Save an MP4 or a GIF, wide or vertical, or get a link with your own Google Drive or Dropbox.": "Speichere ein MP4 oder GIF, quer oder hochkant, oder erstelle einen Link mit deinem eigenen Google Drive oder Dropbox.",
   "Blur": "Unschärfe",
   "Done": "Fertig",
   "Area": "Bereich",
@@ -443,6 +443,19 @@ const de: Dictionary = {
   "no connection to the service": "keine Verbindung zum Dienst",
   "the browser could not be opened": "der Browser konnte nicht geöffnet werden",
   "the update failed": "das Update ist fehlgeschlagen",
+  "Silences": "Pausen",
+  "Cuts the pauses where nobody speaks, from this length on.": "Schneidet Pausen heraus, in denen niemand spricht, ab dieser Länge.",
+  "Shortest pause removed": "Kürzeste entfernte Pause",
+  "Keep the clicks and typing": "Klicks und Tippen behalten",
+  "Remove the silences": "Pausen entfernen",
+  "{time} removed. Undo to bring it back.": "{time} entfernt. Rückgängig machen stellt es wieder her.",
+  "No silence to remove.": "Keine Pause zu entfernen.",
+  "In the editor, open Cut and press Remove the silences": "Im Editor „Schneiden“ öffnen und „Pausen entfernen“ drücken",
+  "A pause stays when something is done on the screen": "Eine Pause bleibt, wenn auf dem Bildschirm etwas getan wird",
+  "Format": "Format",
+  "GIF size": "GIF-Größe",
+  "A GIF plays anywhere, without sound. Best under 15 seconds.": "Ein GIF läuft überall, ohne Ton. Am besten unter 15 Sekunden.",
+  "Export GIF": "GIF exportieren",
 };
 
 export default de;

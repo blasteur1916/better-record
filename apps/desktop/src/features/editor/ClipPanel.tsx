@@ -3,6 +3,7 @@ import { editedDuration, formatSpeed, placeClips, SPEEDS } from "../../lib/clips
 import { formatDuration, formatTime } from "../../lib/time";
 import { Button, cn, Icon, Panel, SegmentedControl } from "../../ui";
 import { t } from "../../i18n";
+import { SilenceSection, type SilenceOptions } from "./SilenceSection";
 
 type Props = {
   clips: readonly ClipBlock[];
@@ -14,12 +15,15 @@ type Props = {
   onSplit: (() => void) | null;
   /** `null` for the only clip. */
   onRemove: ((id: string) => void) | null;
+  silences: SilenceOptions;
+  /** Nothing was recorded but the picture. */
+  silent: boolean;
 };
 
 const speeds = SPEEDS.map((s) => ({ value: s.toString(), label: formatSpeed(s) }));
 
 /** The parts of the recording that are kept, and the speed of each. */
-export function ClipPanel({ clips, recordingMs, selected, onSelect, onChange, onSplit, onRemove }: Props) {
+export function ClipPanel({ clips, recordingMs, selected, onSelect, onChange, onSplit, onRemove, silences, silent }: Props) {
   // With a single clip there is nothing to choose.
   const clip = clips.find((c) => c.id === selected) ?? (clips.length === 1 ? clips[0] : undefined);
   const whole = clips.length === 1 && clips[0]?.startMs === 0 && clips[0].endMs === recordingMs && clips[0].speed === 100;
@@ -52,6 +56,7 @@ export function ClipPanel({ clips, recordingMs, selected, onSelect, onChange, on
       ) : (
         <p className="mt-6 text-xs text-fg-subtle">{t("Select a clip to change its speed.")}</p>
       )}
+      <SilenceSection clips={clips} initial={silences} silent={silent} onChange={onChange} />
       {clips.length > 1 && (
         <ol className="-mx-2 mt-5 flex flex-col gap-0.5">
           {placeClips(clips).map(({ clip: c, start, length }) => (

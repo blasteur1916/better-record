@@ -39,7 +39,7 @@ const es: Dictionary = {
   "The zooms are already there": "Los zooms ya están ahí",
   "The video follows your clicks and what you type. In the editor, change the zooms, the background, the cursor, the cuts and the sound.": "El vídeo sigue tus clics y lo que escribes. En el editor, cambia los zooms, el fondo, el cursor, los cortes y el sonido.",
   "Export and share": "Exporta y comparte",
-  "Save an MP4, wide or vertical, or get a link with your own Google Drive or Dropbox.": "Guarda un MP4, horizontal o vertical, o crea un enlace con tu propio Google Drive o Dropbox.",
+  "Save an MP4 or a GIF, wide or vertical, or get a link with your own Google Drive or Dropbox.": "Guarda un MP4 o un GIF, horizontal o vertical, o crea un enlace con tu propio Google Drive o Dropbox.",
   "Blur": "Desenfoque",
   "Done": "Hecho",
   "Area": "Área",
@@ -443,6 +443,19 @@ const es: Dictionary = {
   "no connection to the service": "sin conexión con el servicio",
   "the browser could not be opened": "no se pudo abrir el navegador",
   "the update failed": "la actualización ha fallado",
+  "Silences": "Silencios",
+  "Cuts the pauses where nobody speaks, from this length on.": "Corta las pausas en las que nadie habla, a partir de esta duración.",
+  "Shortest pause removed": "Pausa más corta eliminada",
+  "Keep the clicks and typing": "Conservar los clics y la escritura",
+  "Remove the silences": "Eliminar los silencios",
+  "{time} removed. Undo to bring it back.": "{time} menos. Deshaz para recuperarlo.",
+  "No silence to remove.": "No hay silencios que eliminar.",
+  "In the editor, open Cut and press Remove the silences": "En el editor, abre Cortar y pulsa Eliminar los silencios",
+  "A pause stays when something is done on the screen": "Una pausa se queda si se hace algo en la pantalla",
+  "Format": "Formato",
+  "GIF size": "Tamaño del GIF",
+  "A GIF plays anywhere, without sound. Best under 15 seconds.": "Un GIF se ve en todas partes, sin sonido. Ideal con menos de 15 segundos.",
+  "Export GIF": "Exportar GIF",
 };
 
 export default es;

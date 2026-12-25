@@ -155,7 +155,13 @@ export function App() {
           player={player}
           exporting={exporting}
           sharing={sharing}
-          exportOptions={{ resolution: settings.exportResolution, frameRate: settings.exportRate }}
+          exportOptions={{
+            format: settings.exportFormat,
+            resolution: settings.exportResolution,
+            frameRate: settings.exportRate,
+            gifSize: settings.gifSize,
+          }}
+          silences={{ pause: settings.silencePause, keepActions: settings.silenceKeepsActions }}
           notices={[
             { error: project.error, onDismiss: project.clearError },
             { error: player.fault, onDismiss: () => undefined },
