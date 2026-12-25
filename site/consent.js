@@ -18,7 +18,17 @@ try {
   // Storage is blocked: ask on each page, and measure nothing until then.
 }
 if (answer === "yes") measure();
-else if (answer !== "no") box.hidden = false;
+else if (answer !== "no") {
+  // On a phone the question would hide the first screen: wait for a scroll.
+  if (matchMedia("(max-width:560px)").matches && scrollY < 200) {
+    const ask = () => {
+      if (scrollY < 200) return;
+      removeEventListener("scroll", ask);
+      box.hidden = false;
+    };
+    addEventListener("scroll", ask, { passive: true });
+  } else box.hidden = false;
+}
 for (const button of box.querySelectorAll("button"))
   button.addEventListener("click", () => {
     const next = button.value;

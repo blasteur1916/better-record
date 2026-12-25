@@ -137,7 +137,7 @@ const en = {
     text: "Install it, press record, and see what comes out.",
     soon: "The first public version is on its way.",
   },
-  get: { any: "Download", windows: "Download for Windows", linux: "Download for Linux", mac: "Download for Mac", soon: "Coming soon", code: "View the code" },
+  get: { any: "Download", windows: "Download for Windows", linux: "Download for Linux", mac: "Download for Mac", soon: "Coming soon", phone: "Send it to my computer", copied: "Link copied", computer: "The app runs on Windows, Mac and Linux computers.", code: "View the code" },
   footer: { line: "Free, open-source screen recorder.", code: "Source code", issues: "Report a problem" },
 };
 
@@ -278,7 +278,7 @@ const fr = {
     text: "Installe l'app, lance un enregistrement, et regarde le résultat.",
     soon: "La première version publique arrive.",
   },
-  get: { any: "Télécharger", windows: "Télécharger pour Windows", linux: "Télécharger pour Linux", mac: "Télécharger pour Mac", soon: "Bientôt disponible", code: "Voir le code" },
+  get: { any: "Télécharger", windows: "Télécharger pour Windows", linux: "Télécharger pour Linux", mac: "Télécharger pour Mac", soon: "Bientôt disponible", phone: "L'envoyer sur mon ordinateur", copied: "Lien copié", computer: "L'app s'utilise sur un ordinateur Windows, Mac ou Linux.", code: "Voir le code" },
   footer: { line: "Enregistreur d'écran gratuit et open source.", code: "Code source", issues: "Signaler un problème" },
 };
 

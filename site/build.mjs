@@ -40,7 +40,7 @@ function asset(path) {
   files[path] = `assets/${name}`;
 }
 ["fonts/dm-sans.woff2", "media/share.jpg", "media/icon.png", "media/editor.webp"].forEach(asset);
-for (const name of ["hero", "raw", "lens", "tall", "looks"]) asset(`media/${name}.mp4`);
+for (const name of ["hero", "raw", "lens", "tall", "looks", "hero-small", "lens-small", "looks-small"]) asset(`media/${name}.mp4`);
 for (const name of ["hero", "lens", "tall", "looks"]) asset(`media/${name}.webp`);
 
 const css = read("style.css").replace(/\/\*.*?\*\//gs, "").replace(/\s*\n\s*/g, "");
@@ -58,6 +58,12 @@ const videoData = (x, name, title, description) => ({
   uploadDate: "2026-12-23T00:00:00Z",
   inLanguage: x.lang,
 });
+
+/** A video's file, and a lighter one for phones when there is one. */
+const sources = (name, up) => {
+  const one = (file, media = "") => `<source src="${up}${files[`media/${file}.mp4`]}" type="video/mp4"${media}>`;
+  return (files[`media/${name}-small.mp4`] ? one(`${name}-small`, ' media="(max-width:560px)"') : "") + one(name);
+};
 
 const hold = (x) =>
   `<button class="hold" type="button" data-play="${t(x.play)}" data-pause="${t(x.pause)}" aria-label="${t(x.pause)}"><span class="a">${icon("pause", 20)}</span><span class="b">${icon("play", 20)}</span></button>`;
@@ -224,7 +230,7 @@ function guide(x, item) {
   const shown = item.video && x[item.video];
   const tall = item.video === "tall";
   const film = shown
-    ? `<div class="film ${tall ? "upright" : "wide"}"><video src="${up}${files[`media/${item.video}.mp4`]}" poster="${up}${files[`media/${item.video}.webp`]}" width="${tall ? 540 : 1120}" height="${tall ? 960 : 630}" aria-label="${t(shown.video)}" muted loop playsinline controls preload="none"></video>${hold(x)}</div>`
+    ? `<div class="film ${tall ? "upright" : "wide"}"><video poster="${up}${files[`media/${item.video}.webp`]}" width="${tall ? 540 : 1120}" height="${tall ? 960 : 630}" aria-label="${t(shown.video)}" muted loop playsinline controls preload="none">${sources(item.video, up)}</video>${hold(x)}</div>`
     : "";
   const others = guides.filter((other) => other !== item);
   const from = guides.indexOf(item) % others.length;
@@ -255,11 +261,11 @@ function page(x) {
   const url = `${site}/${x.path}`;
 
   const video = (name, label, w, h, extra = "", poster = true) =>
-    `<video${extra} src="${at(`media/${name}.mp4`)}"${poster ? ` poster="${at(`media/${name}.webp`)}"` : ""} width="${w}" height="${h}" aria-label="${t(label)}" muted loop playsinline controls preload="none"></video>`;
+    `<video${extra}${poster ? ` poster="${at(`media/${name}.webp`)}"` : ""} width="${w}" height="${h}" aria-label="${t(label)}" muted loop playsinline controls preload="none">${sources(name, up)}</video>`;
   const points = (list) => `<ul class="points">${list.map((p) => `<li>${t(p)}</li>`).join("")}</ul>`;
   const words = (s) => `<div class="words show"><h2>${t(s.title)}</h2><p class="lead">${t(s.text)}</p>${points(s.points)}</div>`;
   const get = published
-    ? `<a class="button" href="${repository}/releases/latest">${icon("arrowDown", 20)}<span data-windows="${t(x.get.windows)}" data-linux="${t(x.get.linux)}" data-mac="${t(x.get.mac)}">${t(x.get.any)}</span></a>`
+    ? `<a class="button" href="${repository}/releases/latest" data-link="${url}" data-phone="${t(x.get.phone)}" data-copied="${t(x.get.copied)}">${icon("arrowDown", 20)}<span data-windows="${t(x.get.windows)}" data-linux="${t(x.get.linux)}" data-mac="${t(x.get.mac)}">${t(x.get.any)}</span></a>`
     : `<span class="button still">${t(x.get.soon)}</span>`;
 
   const app = {
@@ -294,7 +300,7 @@ function page(x) {
 <h1>${t(x.hero.title).split(" ").map((w, i) => `<span style="--i:${i}">${w}</span>`).join(" ")}</h1>
 <p class="lead">${t(x.hero.text)}</p>
 <div class="actions">${get}<a class="button${published ? " quiet" : ""}" href="#features">${t(x.hero.see)}</a></div>
-<p class="note">${t(x.hero.note)}</p>
+<p class="note">${t(x.hero.note)}<span class="on-phone"> ${t(x.get.computer)}</span></p>
 <div class="stage">
 <div class="film wide compare">${video("hero", x.hero.video, 1600, 900)}${video("raw", x.hero.raw, 1600, 900, ' class="raw"', false)}${hold(x)}</div>
 <div class="switch" role="group" aria-label="${t(x.hero.compare)}"><button type="button" aria-pressed="false">${t(x.hero.raw)}</button><button type="button" aria-pressed="true">${t(x.hero.done)}</button></div>

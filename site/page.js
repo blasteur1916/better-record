@@ -62,15 +62,43 @@ sides.forEach((button, index) =>
 }
 
 // Name the visitor's system on the download buttons.
-const system = /android|iphone|ipad/i.test(navigator.userAgent)
+const phone =
+  /android|iphone|ipad/i.test(navigator.userAgent) ||
+  // An iPad says it is a Mac, but has a touch screen.
+  (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const system = phone
   ? ""
   : /windows/i.test(navigator.userAgent)
     ? "windows"
-    : /macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints < 2
-      ? "mac" // An iPad says it is a Mac, but has a touch screen.
+    : /macintosh/i.test(navigator.userAgent)
+      ? "mac"
       : /linux/i.test(navigator.userAgent)
         ? "linux"
         : "";
 const mine = document.querySelector(`[data-system="${system || "none"}"] .yours`);
 if (mine) mine.hidden = false;
 if (system) for (const label of document.querySelectorAll("[data-windows]")) label.textContent = label.dataset[system];
+
+// The app cannot be installed on a phone: offer to send the link instead.
+if (phone) {
+  document.documentElement.classList.add("phone");
+  for (const button of document.querySelectorAll("[data-phone]")) {
+    const label = button.querySelector("[data-windows]");
+    label.textContent = button.dataset.phone;
+    button.addEventListener("click", async (event) => {
+      event.preventDefault();
+      const url = button.dataset.link;
+      try {
+        if (navigator.share) await navigator.share({ title: "Better Record", url });
+        else {
+          await navigator.clipboard.writeText(url);
+          label.textContent = button.dataset.copied;
+          setTimeout(() => (label.textContent = button.dataset.phone), 2500);
+        }
+      } catch (error) {
+        // Closing the share sheet is not a failure.
+        if (error.name !== "AbortError") location.href = button.href;
+      }
+    });
+  }
+}

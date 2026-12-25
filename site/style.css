@@ -34,6 +34,7 @@ p{text-wrap:pretty}
 .button.quiet{background:var(--raised)}
 .button.quiet:hover{background:#2e2e33}
 .button.still{background:var(--raised);color:var(--muted)}
+.on-phone{display:none}.phone .on-phone{display:inline}
 .actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
 
 .hero{padding-top:clamp(132px,17vh,190px);text-align:center}
@@ -190,12 +191,39 @@ footer a:hover{color:var(--fg)}
   .hero .button{width:100%}
   .switch{display:grid}
   .switch button{padding:14px 8px}
+  .nav{top:10px}
+  .nav nav{width:calc(100% - 20px);background:rgb(24 24 27/.97);backdrop-filter:none}
+  .nav a{min-height:44px;display:flex;align-items:center}
+  section{padding-top:92px}
+  .hero{padding-top:112px}
+  .film,.easel{border-radius:20px}
+  .grid{gap:30px;margin-top:36px}
+  .grid li{display:grid;grid-template-columns:34px 1fr;column-gap:18px}
+  .grid svg{grid-row:span 2;margin:0}
+  .systems{gap:12px;margin-top:36px}
+  .system{padding:22px}
+  .system .top{margin-bottom:16px}
+  .system .state{margin:12px 0 16px}
+  .system .about{padding-top:14px}
+  .guides{gap:10px;margin-top:32px}
+  .guides a{display:grid;grid-template-columns:30px 1fr;column-gap:16px;padding:20px;border-radius:20px}
+  .guides svg{grid-row:span 2;margin:0}
+  .guides p{-webkit-line-clamp:2}
+  details p{padding-right:0}
+  footer{padding:20px 0 32px}
+  footer .wrap{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+  footer .wrap>span:first-child{grid-column:1/-1;padding:12px 0}
+  footer a,#consent-again{min-height:44px;display:flex;align-items:center;text-align:left}
+  #consent{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));width:auto;padding:14px;border-radius:20px;font-size:.88rem;line-height:1.4}
+  #consent div{margin-top:10px}
+  #consent button{min-height:44px}
 }
 @media(prefers-reduced-motion:no-preference){
   @view-transition{navigation:auto}
   :root{interpolate-size:allow-keywords}
   @keyframes rise{from{opacity:0;transform:translateY(26px)}}
   @keyframes word{from{opacity:0;filter:blur(14px);transform:translateY(.45em) scale(.96)}}
+  @media(max-width:560px){@keyframes word{from{opacity:0;transform:translateY(.45em)}}}
   @keyframes drop{from{opacity:0;transform:translateY(-90px)}}
   .nav nav{animation:drop 1s var(--ease) both}
   .hero h1 span{display:inline-block;animation:word 1s var(--ease) both;animation-delay:calc(var(--i)*70ms)}
