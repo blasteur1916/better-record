@@ -195,6 +195,7 @@ pub(crate) fn repair_segments(bundle: &Bundle, project: &mut Project) -> Result<
     project.edit.zooms.retain(|z| !removed.contains(&z.segment));
     project.edit.blurs.retain(|b| !removed.contains(&b.segment));
     project.edit.webcam.layouts.retain(|l| !removed.contains(&l.segment));
+    project.edit.sound_levels.retain(|l| !removed.contains(&l.segment));
     if project.edit.clips.is_empty() {
         project.edit.clips = project
             .segments

@@ -1,12 +1,22 @@
 import { t } from "../../i18n";
 import type { Step } from "../tour/Pages";
-import { DrawScene, FixedScene, GifScene, SilenceScene } from "./scenes";
+import { DrawScene, FixedScene, GifScene, SilenceScene, SoundScene } from "./scenes";
 
 /** `mouse`: only where the system tells where the mouse is. */
 export type NewsPage = Step & { mouse?: boolean };
 
 /** What each version brought: add an entry with every release. */
 export const news: readonly { version: string; pages: readonly NewsPage[] }[] = [
+  {
+    version: "0.1.4",
+    pages: [
+      {
+        title: t("The sound in the timeline"),
+        text: t("See the microphone and the computer. Drag on a sound to choose a part, then mute it, lower it or raise it."),
+        scene: <SoundScene />,
+      },
+    ],
+  },
   {
     version: "0.1.3",
     pages: [

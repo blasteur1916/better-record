@@ -52,6 +52,7 @@ fn what_is_played_is_recorded_in_time() {
             microphone: None,
         },
         style: AudioStyle::default(),
+        levels: br_audio::mix::Levels::default(),
         timeline: Timeline::new(&[], SegmentId::from_index(0), MediaTime::from_nanos(5_000_000_000)),
     };
     // The video is at 0 when the recording starts.

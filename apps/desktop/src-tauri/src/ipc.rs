@@ -67,6 +67,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::suggest_zooms,
             commands::scene_assets,
             commands::project_filmstrip,
+            commands::project_waves,
             commands::start_export,
             commands::cancel_export,
             commands::check_update,

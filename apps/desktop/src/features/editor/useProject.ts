@@ -42,6 +42,7 @@ function kindOf(change: Partial<Edit>, before: Edit): string {
   return [
     ...(change.appearance ? settings(change.appearance, before.appearance) : []),
     ...(change.sound ? settings(change.sound, before.sound) : []),
+    ...(change.sound ? [`parts ${change.sound.levels.length.toString()}`] : []),
     ...(change.webcam ? settings(change.webcam, before.webcam) : []),
     ...(change.captions ? settings(change.captions, before.captions).map((k) => `captions ${k}`) : []),
     ...(change.zooms ? [`zooms ${change.zooms.length.toString()}`] : []),

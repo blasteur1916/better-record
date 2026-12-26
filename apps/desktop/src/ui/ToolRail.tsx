@@ -13,7 +13,7 @@ type Props<T extends string> = {
 /** A vertical column of icon tabs selecting the side panel. */
 export function ToolRail<T extends string>({ label, tools, value, onChange }: Props<T>) {
   return (
-    <div role="tablist" aria-label={label} aria-orientation="vertical" className="flex min-h-0 flex-col items-center gap-1.5 py-1">
+    <div role="tablist" aria-label={label} aria-orientation="vertical" className="flex min-h-0 flex-col items-center gap-1.5 overflow-y-auto py-1 [scrollbar-width:none]">
       {tools.map((t) => {
         const selected = t.value === value;
         return (
@@ -28,7 +28,7 @@ export function ToolRail<T extends string>({ label, tools, value, onChange }: Pr
               onChange(t.value);
             }}
             className={cn(
-              // Closer together in a low window, rather than over the timeline.
+              // Closer together in a low window; the rail scrolls in a lower one.
               "flex size-10 min-h-7 items-center justify-center rounded-lg transition-colors",
               selected ? "bg-accent-soft text-accent-text" : "text-fg-muted hover:bg-panel hover:text-fg",
             )}

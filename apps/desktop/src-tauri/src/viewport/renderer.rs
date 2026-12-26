@@ -22,6 +22,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use br_audio::mix::Levels;
 use br_audio::player::{Player, Sound};
 use br_core::{ErrorCode, MediaTime, PhysicalSize};
 use br_engine::export::ExportSource;
@@ -114,6 +115,7 @@ fn sound_of(source: &ExportSource, edit: &Edit, timeline: &Timeline) -> Sound {
     Sound {
         tracks: source.sounds.clone(),
         style: edit.audio,
+        levels: Levels::of(edit, source.segment),
         timeline: timeline.clone(),
     }
 }
@@ -297,8 +299,8 @@ impl Shared {
     }
 
     /// Changes how the sounds are mixed; returns what to save.
-    pub fn set_sound(&self, sound: SoundSettings) -> Result<(PathBuf, Edit), AppError> {
-        self.change(|_, edit| sound.apply(edit))
+    pub fn set_sound(&self, sound: &SoundSettings) -> Result<(PathBuf, Edit), AppError> {
+        self.change(|document, edit| sound.apply(edit, document.segment(), document.source.duration))
     }
 
     /// Changes where the webcam is; returns what to save.
@@ -334,7 +336,7 @@ impl Shared {
             f(document, &mut changed)?;
             let (new_clips, new_sound) = (
                 document.edit.clips != changed.clips,
-                document.edit.audio != changed.audio,
+                document.edit.audio != changed.audio || document.edit.sound_levels != changed.sound_levels,
             );
             document.edit = Arc::new(changed.clone());
             let root = document.root.clone();
@@ -658,7 +660,7 @@ impl Preview {
             appearance: Appearance::of(&project.edit),
             has_system_sound: project.sounds.system.is_some(),
             has_microphone: project.sounds.microphone.is_some(),
-            sound: SoundSettings::of(&project.edit),
+            sound: SoundSettings::of(&project.edit, project.segment),
             has_webcam: webcam.is_some(),
             webcam: WebcamSettings::of(&project.edit, project.segment),
             captions: CaptionSettings::of(&project.edit, project.segment),

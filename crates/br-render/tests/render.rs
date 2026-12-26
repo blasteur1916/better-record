@@ -1057,7 +1057,12 @@ fn a_drawn_line_goes_from_point_to_point() {
         [250.0, 50.0, 8.0],
         [250.0, 150.0, 8.0],
     ]);
-    let ink = |x, y| pixel(&rgba, size, x, y)[..3] == [0xFF, 0x3B, 0x5C];
+    // Graphics cards round the last level differently.
+    let is_ink = |rgba: &[u8], x, y| {
+        let px = pixel(rgba, size, x, y);
+        (px.iter().zip([0xFF_u8, 0x3B, 0x5C])).all(|(a, b)| a.abs_diff(b) <= 1)
+    };
+    let ink = |x, y| is_ink(&rgba, x, y);
     for (x, y) in [(50, 50), (100, 50), (149, 52), (250, 100), (252, 149)] {
         assert!(ink(x, y), "{x}, {y}");
     }
@@ -1067,7 +1072,7 @@ fn a_drawn_line_goes_from_point_to_point() {
     // As many as can be, and more.
     let many: Vec<_> = (0..1200u16).map(|i| [f32::from(i) / 4.0, 100.0, 8.0]).collect();
     let rgba = draw(many);
-    assert_eq!(pixel(&rgba, size, 240, 100)[..3], [0xFF, 0x3B, 0x5C]);
+    assert!(is_ink(&rgba, 240, 100), "{:?}", pixel(&rgba, size, 240, 100));
 }
 
 #[test]

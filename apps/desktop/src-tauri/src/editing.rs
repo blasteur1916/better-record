@@ -2,13 +2,14 @@
 
 use br_core::{ErrorCode, MediaTime};
 use br_project::schema::{
-    AudioStyle, Blur, CaptionLine, Captions, Clip, Corner, Edit, WebcamLayout, WebcamSpan, WebcamStyle,
+    AudioStyle, Blur, CaptionLine, Captions, Clip, Corner, Edit, SoundLevel, SoundTrack, WebcamLayout, WebcamSpan,
+    WebcamStyle,
 };
 use br_project::{ItemId, SegmentId, Timeline};
 
 use crate::dto::{
-    BlurBlock, CaptionBlock, CaptionSettings, ClipBlock, SoundSettings, WebcamBlock, WebcamCorner, WebcamPlace,
-    WebcamSettings, ms,
+    BlurBlock, CaptionBlock, CaptionSettings, ClipBlock, SoundBlock, SoundSettings, SoundSource, WebcamBlock,
+    WebcamCorner, WebcamPlace, WebcamSettings, ms,
 };
 use crate::error::AppError;
 
@@ -16,6 +17,7 @@ use crate::error::AppError;
 const SPEEDS: std::ops::RangeInclusive<u32> = 25..=1600;
 const VOLUMES: std::ops::RangeInclusive<u32> = 0..=200;
 const MAX_CLIPS: usize = 2000;
+const MAX_LEVELS: usize = 2000;
 /// All of them may be drawn in the same frame.
 pub const MAX_BLURS: usize = 300;
 
@@ -358,22 +360,83 @@ impl CaptionSettings {
 }
 
 impl SoundSettings {
-    pub fn of(edit: &Edit) -> Self {
+    pub fn of(edit: &Edit, segment: SegmentId) -> Self {
         let a = &edit.audio;
+        let mut levels: Vec<&SoundLevel> = edit.sound_levels.iter().filter(|l| l.segment == segment).collect();
+        levels.sort_by_key(|l| l.start);
         Self {
             system_volume: percent(a.system_volume, &VOLUMES),
             microphone_volume: percent(a.microphone_volume, &VOLUMES),
             noise_reduction: a.noise_reduction,
             ducking: percent(a.ducking, &(0..=100)),
             enhance_voice: a.enhance_voice,
+            levels: levels
+                .into_iter()
+                .map(|l| SoundBlock {
+                    id: l.id.to_string(),
+                    track: match l.track {
+                        SoundTrack::System => SoundSource::System,
+                        SoundTrack::Microphone => SoundSource::Microphone,
+                    },
+                    start_ms: ms(l.start),
+                    end_ms: ms(l.end),
+                    volume: percent(l.volume, &VOLUMES),
+                })
+                .collect(),
         }
     }
 
     /// `edit` is unchanged on error.
-    pub fn apply(&self, edit: &mut Edit) -> Result<(), AppError> {
+    pub fn apply(&self, edit: &mut Edit, segment: SegmentId, duration: MediaTime) -> Result<(), AppError> {
         if !VOLUMES.contains(&self.system_volume) || !VOLUMES.contains(&self.microphone_volume) || self.ducking > 100 {
             return Err(invalid("a sound setting is out of range"));
         }
+        if self.levels.len() > MAX_LEVELS {
+            return Err(invalid("too many parts of the sound"));
+        }
+        let mut levels: Vec<SoundLevel> = Vec::with_capacity(self.levels.len());
+        for b in &self.levels {
+            let id: ItemId =
+                b.id.parse()
+                    .map_err(|_| invalid("a part of the sound has an invalid id"))?;
+            if levels.iter().any(|l| l.id == id) {
+                return Err(invalid("two parts of the sound have the same id"));
+            }
+            if !VOLUMES.contains(&b.volume) {
+                return Err(invalid("a sound setting is out of range"));
+            }
+            let time = |value: u32| MediaTime::from_nanos(i64::from(value) * 1_000_000).min(duration);
+            let start = time(b.start_ms);
+            // Up to the end, including what is below a millisecond.
+            let end = if b.end_ms >= ms(duration) {
+                duration
+            } else {
+                time(b.end_ms)
+            };
+            if start >= end {
+                return Err(invalid("a part of the sound must end after it starts"));
+            }
+            let track = match b.track {
+                SoundSource::System => SoundTrack::System,
+                SoundSource::Microphone => SoundTrack::Microphone,
+            };
+            if levels
+                .iter()
+                .any(|l| l.track == track && start < l.end && l.start < end)
+            {
+                return Err(invalid("parts of the same sound must not overlap"));
+            }
+            levels.push(SoundLevel {
+                id,
+                segment,
+                track,
+                start,
+                end,
+                volume: f64::from(b.volume) / 100.0,
+            });
+        }
+        edit.sound_levels.retain(|l| l.segment != segment);
+        edit.sound_levels.append(&mut levels);
         edit.audio = AudioStyle {
             system_volume: f64::from(self.system_volume) / 100.0,
             microphone_volume: f64::from(self.microphone_volume) / 100.0,
@@ -501,12 +564,14 @@ mod tests {
         }
         let loud = SoundSettings {
             system_volume: 201,
-            ..SoundSettings::of(&edit)
+            ..SoundSettings::of(&edit, SEGMENT)
         };
-        loud.apply(&mut edit).unwrap_err();
+        loud.apply(&mut edit, SEGMENT, DURATION).unwrap_err();
         assert_eq!(edit, before);
         let mut back = edit.clone();
-        SoundSettings::of(&edit).apply(&mut back).unwrap();
+        SoundSettings::of(&edit, SEGMENT)
+            .apply(&mut back, SEGMENT, DURATION)
+            .unwrap();
         assert_eq!(back, edit);
     }
 
@@ -551,5 +616,50 @@ mod tests {
         }
         set_blurs(&[], &mut edit, SEGMENT, DURATION).unwrap();
         assert!(edit.blurs.is_empty());
+    }
+
+    #[test]
+    fn parts_of_the_sound_are_replaced_or_refused() {
+        let mut edit = Edit::default();
+        let part = |track, start_ms, end_ms, volume| SoundBlock {
+            id: ItemId::new().to_string(),
+            track,
+            start_ms,
+            end_ms,
+            volume,
+        };
+        let set = |levels: &[SoundBlock], edit: &mut Edit| {
+            let settings = SoundSettings {
+                levels: levels.to_vec(),
+                ..SoundSettings::of(edit, SEGMENT)
+            };
+            settings.apply(edit, SEGMENT, DURATION)
+        };
+        // The two sounds are apart, and touching parts do not overlap.
+        let good = [
+            part(SoundSource::Microphone, 1000, 2000, 0),
+            part(SoundSource::System, 1500, 3000, 50),
+            part(SoundSource::Microphone, 2000, 99_000, 200),
+        ];
+        set(&good, &mut edit).unwrap();
+        assert_eq!(edit.sound_levels[2].end, DURATION);
+        let mut shown = good.to_vec();
+        shown[2].end_ms = ms(DURATION);
+        assert_eq!(SoundSettings::of(&edit, SEGMENT).levels, shown);
+        let before = edit.clone();
+        for wrong in [
+            vec![good[0].clone(), good[0].clone()],
+            vec![
+                part(SoundSource::System, 10, 20, 100),
+                part(SoundSource::System, 15, 30, 100),
+            ],
+            vec![part(SoundSource::System, 20, 20, 100)],
+            vec![part(SoundSource::System, 20, 30, 201)],
+        ] {
+            set(&wrong, &mut edit).unwrap_err();
+            assert_eq!(edit, before);
+        }
+        set(&[], &mut edit).unwrap();
+        assert!(edit.sound_levels.is_empty());
     }
 }

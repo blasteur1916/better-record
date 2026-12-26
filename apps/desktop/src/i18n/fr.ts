@@ -469,6 +469,18 @@ const fr = {
   "An idea or a bug?": "Une idée ou un bug ?",
   "Installing": "Installation",
   "wait until the video is sent": "attends que la vidéo soit envoyée",
+  "Mute": "Muet",
+  "Muted": "Muet",
+  "Volume of this part": "Volume de ce passage",
+  "Drag its ends in the timeline to make it longer or shorter.": "Tire ses bords dans la timeline pour l'allonger ou le raccourcir.",
+  "Back to the usual volume": "Remettre le volume normal",
+  "Volume of a part": "Volume d'un passage",
+  "Drag on a sound in the timeline to choose a part. Or add one at the playhead:": "Glisse sur un son dans la timeline pour choisir un passage. Ou ajoutes-en un à la tête de lecture :",
+  "Cut out": "Coupé",
+  "Sounds in the timeline": "Sons dans la timeline",
+  "In the editor, drag on a sound to choose a part, then mute it or change its volume": "Dans l'éditeur, glisse sur un son pour choisir un passage, puis coupe-le ou change son volume",
+  "The sound in the timeline": "Le son dans la timeline",
+  "See the microphone and the computer. Drag on a sound to choose a part, then mute it, lower it or raise it.": "Vois le micro et l'ordinateur. Glisse sur un son pour choisir un passage, puis coupe-le, baisse-le ou monte-le.",
 } as const;
 
 /** Every text of the interface, in English. */

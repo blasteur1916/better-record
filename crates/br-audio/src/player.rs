@@ -17,7 +17,7 @@ use br_project::schema::AudioStyle;
 use crate::linux::output::{Output, Speakers};
 #[cfg(target_os = "macos")]
 use crate::mac::output::{Output, Speakers};
-use crate::mix::Tracks;
+use crate::mix::{Levels, Tracks};
 use crate::program::Program;
 use crate::resample::Resampler;
 #[cfg(windows)]
@@ -38,6 +38,7 @@ const RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
 pub struct Sound {
     pub tracks: Tracks,
     pub style: AudioStyle,
+    pub levels: Levels,
     pub timeline: Timeline,
 }
 
@@ -134,7 +135,7 @@ struct Playing {
 impl Playing {
     fn open(sound: Arc<Sound>) -> Result<Self, AudioError> {
         Ok(Self {
-            program: Program::open(&sound.tracks, sound.style, &sound.timeline)?,
+            program: Program::open(&sound.tracks, sound.style, sound.levels.clone(), &sound.timeline)?,
             sound,
             resampler: Resampler::new(2),
             error: 0.0,
@@ -256,6 +257,7 @@ fn update(playing: &mut Option<Playing>, sound: &Arc<Sound>) -> Result<(), Audio
         Some(p) if Arc::ptr_eq(&p.sound, sound) => {}
         Some(p) if p.sound.tracks == sound.tracks && p.sound.timeline == sound.timeline => {
             p.program.set_style(sound.style);
+            p.program.set_levels(sound.levels.clone());
             p.sound = Arc::clone(sound);
         }
         _ => {

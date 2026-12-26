@@ -471,6 +471,18 @@ const de: Dictionary = {
   "An idea or a bug?": "Eine Idee oder ein Fehler?",
   "Installing": "Wird installiert",
   "wait until the video is sent": "warte, bis das Video gesendet ist",
+  "Mute": "Stumm",
+  "Muted": "Stumm",
+  "Volume of this part": "Lautstärke dieses Abschnitts",
+  "Drag its ends in the timeline to make it longer or shorter.": "Zieh an den Enden in der Timeline, um ihn länger oder kürzer zu machen.",
+  "Back to the usual volume": "Zurück zur normalen Lautstärke",
+  "Volume of a part": "Lautstärke eines Abschnitts",
+  "Drag on a sound in the timeline to choose a part. Or add one at the playhead:": "Zieh in der Timeline über einen Ton, um einen Abschnitt zu wählen. Oder füge einen am Abspielkopf hinzu:",
+  "Cut out": "Herausgeschnitten",
+  "Sounds in the timeline": "Töne in der Timeline",
+  "In the editor, drag on a sound to choose a part, then mute it or change its volume": "Zieh im Editor über einen Ton, um einen Abschnitt zu wählen, und schalte ihn stumm oder ändere seine Lautstärke",
+  "The sound in the timeline": "Der Ton in der Timeline",
+  "See the microphone and the computer. Drag on a sound to choose a part, then mute it, lower it or raise it.": "Sieh Mikrofon und Computer. Zieh über einen Ton, um einen Abschnitt zu wählen, und mach ihn stumm, leiser oder lauter.",
 };
 
 export default de;

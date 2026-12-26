@@ -164,6 +164,7 @@ export function App() {
             frameRate: settings.exportRate,
             gifSize: settings.gifSize,
           }}
+          showSounds={settings.soundTracks}
           silences={{ pause: settings.silencePause, keepActions: settings.silenceKeepsActions }}
           notices={[
             { error: project.error, onDismiss: project.clearError },

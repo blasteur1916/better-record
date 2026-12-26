@@ -24,6 +24,8 @@ export type Values = {
   silencePause: SilencePause;
   /** It keeps the pauses where something is clicked or typed. */
   silenceKeepsActions: boolean;
+  /** The recorded sounds are drawn in the timeline. */
+  soundTracks: boolean;
   exportFormat: ExportFormat;
   gifSize: GifSize;
   exportResolution: ExportResolution;
@@ -45,6 +47,7 @@ const defaults: Values = {
   openEditor: true,
   silencePause: "1000",
   silenceKeepsActions: true,
+  soundTracks: true,
   exportFormat: "mp4",
   gifSize: "small",
   exportResolution: "hd",
@@ -65,6 +68,7 @@ const allowed: { readonly [K in keyof Values]: readonly Values[K][] } = {
   openEditor: [true, false],
   silencePause: ["500", "1000", "2000"],
   silenceKeepsActions: [true, false],
+  soundTracks: [true, false],
   exportFormat: ["mp4", "gif"],
   gifSize: ["small", "large"],
   exportResolution: ["hd", "uhd"],
@@ -93,6 +97,7 @@ export function readSettings(get: (key: string) => string | null): Values {
     openEditor: read("openEditor", get("openEditor")),
     silencePause: read("silencePause", get("silencePause")),
     silenceKeepsActions: read("silenceKeepsActions", get("silenceKeepsActions")),
+    soundTracks: read("soundTracks", get("soundTracks")),
     exportFormat: read("exportFormat", get("exportFormat")),
     gifSize: read("gifSize", get("gifSize")),
     exportResolution: read("exportResolution", get("exportResolution")),

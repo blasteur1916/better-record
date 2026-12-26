@@ -2,12 +2,13 @@
 
 use std::path::PathBuf;
 
-use br_project::schema::AudioStyle;
+use br_project::SegmentId;
+use br_project::schema::{AudioStyle, Edit, SoundTrack};
 use nnnoiseless::DenoiseState;
 
 use crate::voice::Enhancer;
 use crate::wav::WavReader;
-use crate::{AudioError, SAMPLE_RATE, signed};
+use crate::{AudioError, SAMPLE_RATE, frame_of, signed};
 
 /// Samples mixed at a time (10 ms): what the noise reduction works on.
 pub const BLOCK: usize = DenoiseState::FRAME_SIZE;
@@ -39,6 +40,95 @@ impl Tracks {
     }
 }
 
+/// How long a change of volume takes at least (samples, 5 ms), so that it
+/// does not click.
+const SLOPE: i64 = 240;
+
+/// The parts of each track with a volume of their own, in order.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Levels {
+    system: Vec<Level>,
+    microphone: Vec<Level>,
+}
+
+/// In samples of the recording.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Level {
+    start: i64,
+    end: i64,
+    gain: f32,
+}
+
+impl Levels {
+    pub fn of(edit: &Edit, segment: SegmentId) -> Self {
+        let on = |track: SoundTrack| {
+            let mut levels: Vec<Level> = edit
+                .sound_levels
+                .iter()
+                .filter(|l| l.segment == segment && l.track == track)
+                .map(|l| Level {
+                    start: frame_of(l.start),
+                    end: frame_of(l.end),
+                    #[expect(clippy::cast_possible_truncation, reason = "a gain")]
+                    gain: l.volume as f32,
+                })
+                .collect();
+            levels.sort_unstable_by_key(|l| l.start);
+            levels
+        };
+        Self {
+            system: on(SoundTrack::System),
+            microphone: on(SoundTrack::Microphone),
+        }
+    }
+}
+
+/// Follows the levels of a track.
+#[derive(Debug, Default)]
+struct Curve {
+    levels: Vec<Level>,
+    /// Gain of the last sample; none right after a jump.
+    gain: Option<f32>,
+}
+
+impl Curve {
+    /// Changes the volume of `block`, whose first sample is at `start`.
+    /// `false` when nothing of it is left.
+    fn apply(&mut self, start: i64, block: &mut [f32], channels: usize) -> bool {
+        if self.levels.is_empty() && self.gain.is_none_or(|g| g == 1.0) {
+            return true;
+        }
+        let mut next = self.levels.partition_point(|l| l.end <= start);
+        let mut heard = false;
+        for (i, frame) in block.chunks_exact_mut(channels).enumerate() {
+            let at = start + signed(i);
+            while self.levels.get(next).is_some_and(|l| l.end <= at) {
+                next += 1;
+            }
+            let wanted = match self.levels.get(next) {
+                // The slopes are outside: a silent part is silent to its ends.
+                Some(l) if l.start <= at + SLOPE => l.gain,
+                _ => 1.0,
+            };
+            let gain = self.gain.map_or(wanted, |g| {
+                let step = 1.0 / SLOPE as f32;
+                // Exactly there at the end, whatever the rounding.
+                if (wanted - g).abs() <= step {
+                    wanted
+                } else {
+                    g + step.copysign(wanted - g)
+                }
+            });
+            self.gain = Some(gain);
+            heard |= gain > 0.0;
+            for s in frame {
+                *s *= gain;
+            }
+        }
+        heard
+    }
+}
+
 /// Mixes forward from a position; see [`Mixer::seek`].
 pub struct Mixer {
     system: Option<WavReader>,
@@ -46,6 +136,8 @@ pub struct Mixer {
     denoiser: Box<DenoiseState<'static>>,
     enhancer: Enhancer,
     style: AudioStyle,
+    system_curve: Curve,
+    microphone_curve: Curve,
     /// Of the next block.
     position: i64,
     /// Blocks the voice is still considered to last.
@@ -65,7 +157,7 @@ impl std::fmt::Debug for Mixer {
 }
 
 impl Mixer {
-    pub fn open(tracks: &Tracks, style: AudioStyle) -> Result<Self, AudioError> {
+    pub fn open(tracks: &Tracks, style: AudioStyle, levels: Levels) -> Result<Self, AudioError> {
         let open = |path: &Option<PathBuf>| path.as_deref().map(WavReader::open).transpose();
         let mut mixer = Self {
             system: open(&tracks.system)?,
@@ -73,13 +165,22 @@ impl Mixer {
             denoiser: DenoiseState::new(),
             enhancer: Enhancer::new(),
             style,
+            system_curve: Curve::default(),
+            microphone_curve: Curve::default(),
             position: 0,
             voice: 0,
             gains: None,
             ducking: 1.0,
         };
+        mixer.set_levels(levels);
         mixer.seek(0)?;
         Ok(mixer)
+    }
+
+    /// Takes effect smoothly at the next block.
+    pub fn set_levels(&mut self, levels: Levels) {
+        self.system_curve.levels = levels.system;
+        self.microphone_curve.levels = levels.microphone;
     }
 
     /// Takes effect smoothly at the next block.
@@ -104,6 +205,8 @@ impl Mixer {
         self.voice = 0;
         self.ducking = 1.0;
         self.gains = None;
+        self.system_curve.gain = None;
+        self.microphone_curve.gain = None;
         let block = signed(BLOCK);
         if self.microphone.is_some() {
             self.position = position - WARM_UP * block;
@@ -131,14 +234,16 @@ impl Mixer {
                 read_mono(reader, self.position, &mut voice)?;
             }
             let power = voice.iter().map(|s| s * s).sum::<f32>() / BLOCK as f32;
-            self.voice = if power.sqrt() > VOICE && self.style.microphone_volume > 0.0 {
+            if self.style.enhance_voice {
+                self.enhancer.process(&mut voice);
+            }
+            let heard = self.microphone_curve.apply(self.position, &mut voice, 1);
+            // What was silenced does not lower the computer's sound either.
+            self.voice = if power.sqrt() > VOICE && heard && self.style.microphone_volume > 0.0 {
                 HOLD
             } else {
                 self.voice.saturating_sub(1)
             };
-            if self.style.enhance_voice {
-                self.enhancer.process(&mut voice);
-            }
         }
         #[expect(clippy::cast_possible_truncation, reason = "gains")]
         let (system_volume, microphone_volume, strength) = (
@@ -157,6 +262,7 @@ impl Mixer {
         let mut system = [0.0; 2 * BLOCK];
         if let Some(reader) = &mut self.system {
             read_stereo(reader, self.position, &mut system)?;
+            self.system_curve.apply(self.position, &mut system, 2);
         }
         let gains = (system_volume * self.ducking, microphone_volume);
         let before = self.gains.replace(gains).unwrap_or(gains);

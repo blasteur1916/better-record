@@ -51,6 +51,7 @@ These videos are one recording, exported by the app without any manual editing.
 - A smoothed cursor in several styles and sizes, with click effects
 - Backgrounds, rounded corners, shadows, motion blur
 - Horizontal, square or vertical video that follows the cursor
+- The microphone and the computer drawn in the timeline: mute, lower or raise any part
 - The silences cut out in one click, keeping what is done on the screen
 - Cuts, speed, blurred areas, shortcuts shown on screen
 - Noise removal, clearer voice, music lowered while you speak
@@ -109,6 +110,7 @@ system.
 | Backgrounds, rounded corners and shadows | Yes | Yes | Yes |
 | Screen only: no background, no webcam | Yes | Yes | Yes |
 | 16:9, 1:1 and 9:16 formats | Yes | Yes | Yes |
+| Sounds in the timeline, with a volume for each part | Yes | Yes | Yes |
 | Silences cut out in one click | Yes | Yes | Yes |
 | Cuts, speed, undo and redo | Yes | Yes | Yes |
 | Blurred areas | Yes | Yes | Yes |

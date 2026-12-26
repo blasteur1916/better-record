@@ -301,7 +301,7 @@ pub struct ClipBlock {
 }
 
 /// How the recorded sounds are mixed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SoundSettings {
     /// Percent, 0 to 200.
@@ -313,6 +313,44 @@ pub struct SoundSettings {
     pub ducking: u32,
     /// Evens out and clears up the voice.
     pub enhance_voice: bool,
+    /// In time order. Those of a track do not overlap.
+    pub levels: Vec<SoundBlock>,
+}
+
+/// A part of a sound with a volume of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundBlock {
+    /// A UUID; the page makes one for a new block.
+    pub id: String,
+    pub track: SoundSource,
+    pub start_ms: u32,
+    pub end_ms: u32,
+    /// Percent of the track's volume, 0 to 200.
+    pub volume: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SoundSource {
+    System,
+    Microphone,
+}
+
+/// The shapes of the recorded sounds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundWaves {
+    pub system: Option<SoundWave>,
+    pub microphone: Option<SoundWave>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundWave {
+    /// The loudest of each step, 0 to 255.
+    pub peaks: Vec<u8>,
+    pub step_ms: u32,
 }
 
 /// Where the webcam is. In its corner, except during `layouts`.

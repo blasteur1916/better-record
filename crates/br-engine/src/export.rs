@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use br_audio::mix::Tracks;
+use br_audio::mix::{Levels, Tracks};
 use br_audio::program::Program;
 use br_audio::{SAMPLE_RATE, wav};
 #[cfg(not(windows))]
@@ -197,7 +197,7 @@ pub fn export(
     let mut sound = if source.sounds.is_empty() {
         None
     } else {
-        Some(Sound::new(&source.sounds, edit, &drawing.timeline)?)
+        Some(Sound::new(&source.sounds, edit, source.segment, &drawing.timeline)?)
     };
     let mut output = Output {
         audio: sound.as_ref().map(|s| s.track.clone()),
@@ -474,9 +474,9 @@ struct Sound {
 type Writer = ProgressiveWriter<BufWriter<File>>;
 
 impl Sound {
-    fn new(tracks: &Tracks, edit: &Edit, timeline: &Timeline) -> Result<Self, EngineError> {
+    fn new(tracks: &Tracks, edit: &Edit, segment: SegmentId, timeline: &Timeline) -> Result<Self, EngineError> {
         const CHANNELS: u16 = 2;
-        let program = Program::open(tracks, edit.audio, timeline)?;
+        let program = Program::open(tracks, edit.audio, Levels::of(edit, segment), timeline)?;
         let encoder = AacEncoder::new(SAMPLE_RATE, CHANNELS)?;
         let track = AudioTrackConfig {
             config: encoder.config().to_vec(),

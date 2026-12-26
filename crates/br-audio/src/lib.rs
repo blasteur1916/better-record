@@ -20,6 +20,7 @@ pub mod silence;
 mod stretch;
 mod voice;
 pub mod wav;
+pub mod wave;
 #[cfg(windows)]
 pub mod win;
 

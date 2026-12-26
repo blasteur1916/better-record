@@ -7,11 +7,11 @@
 
 use std::path::Path;
 
-use br_audio::mix::Tracks;
+use br_audio::mix::{Levels, Tracks};
 use br_audio::program::Program;
 use br_audio::wav::WavWriter;
 use br_core::MediaTime;
-use br_project::schema::{AudioStyle, Clip};
+use br_project::schema::{AudioStyle, Clip, Edit, SoundLevel, SoundTrack};
 use br_project::{ItemId, SegmentId, Timeline};
 
 const RATE: usize = 48_000;
@@ -45,8 +45,33 @@ fn clip(src_in: f64, src_out: f64, speed: f64) -> Clip {
 }
 
 fn play(tracks: &Tracks, style: AudioStyle, clips: &[Clip]) -> Vec<f32> {
+    play_with(tracks, style, Levels::default(), clips)
+}
+
+/// Each part: its track, start, end (seconds) and volume.
+fn levels(parts: &[(SoundTrack, f64, f64, f64)]) -> Levels {
+    let t = |s: f64| MediaTime::from_nanos((s * 1e9) as i64);
+    let segment = SegmentId::from_index(0);
+    let edit = Edit {
+        sound_levels: parts
+            .iter()
+            .map(|&(track, start, end, volume)| SoundLevel {
+                id: ItemId::new(),
+                segment,
+                track,
+                start: t(start),
+                end: t(end),
+                volume,
+            })
+            .collect(),
+        ..Edit::default()
+    };
+    Levels::of(&edit, segment)
+}
+
+fn play_with(tracks: &Tracks, style: AudioStyle, levels: Levels, clips: &[Clip]) -> Vec<f32> {
     let timeline = Timeline::new(clips, SegmentId::from_index(0), MediaTime::from_nanos(4_000_000_000));
-    let mut p = Program::open(tracks, style, &timeline).unwrap();
+    let mut p = Program::open(tracks, style, levels, &timeline).unwrap();
     let mut out = vec![0.0; usize::try_from(p.frames()).unwrap() * 2];
     for block in out.chunks_mut(2 * 777) {
         p.read(block).unwrap();
@@ -144,6 +169,66 @@ fn the_computer_gets_quieter_while_someone_speaks() {
         ..style
     };
     assert!(play(&tracks, muted, &[]).iter().all(|s| *s == 0.0));
+}
+
+#[test]
+fn a_part_has_its_own_volume_and_follows_the_cuts() {
+    let dir = tempfile::tempdir().unwrap();
+    let tracks = Tracks {
+        system: Some(wav(dir.path(), "s.wav", 2, 4, tone(1000.0))),
+        microphone: Some(wav(dir.path(), "m.wav", 1, 4, tone(150.0))),
+    };
+    use SoundTrack::{Microphone, System};
+    let parts = levels(&[
+        (System, 1.0, 2.0, 0.5),
+        (Microphone, 2.0, 3.0, 0.0),
+        // Right after the other.
+        (System, 2.0, 2.5, 1.5),
+    ]);
+    let out = play_with(&tracks, PLAIN, parts.clone(), &[]);
+    let at = |out: &[f32], s: f64, hz: f64| level(&out[(s * RATE as f64) as usize..][..RATE / 5], hz);
+    for (s, system, voice) in [
+        (0.4, 1.0, 1.0),
+        (1.4, 0.5, 1.0),
+        (2.2, 1.5, 0.0),
+        (2.7, 1.0, 0.0),
+        (3.4, 1.0, 1.0),
+    ] {
+        let (a, b) = (at(&out, s, 1000.0) / 0.4, at(&out, s, 150.0) / 0.4);
+        // The limiter rounds what is loud a little.
+        assert!((a - system).abs() < 0.04 && (b - voice).abs() < 0.04, "{s}: {a} {b}");
+    }
+    // Half a second is cut and the rest is twice as fast: the parts stay on
+    // the same sound.
+    let out = play_with(&tracks, PLAIN, parts, &[clip(0.5, 4.0, 2.0)]);
+    assert!(at(&out, 0.4, 1000.0) < 0.25 && at(&out, 0.4, 150.0) > 0.35);
+    assert!(at(&out, 1.0, 150.0) < 0.02);
+}
+
+#[test]
+fn a_silenced_part_does_not_click_and_is_silent_to_its_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let tracks = Tracks {
+        system: Some(wav(dir.path(), "s.wav", 2, 4, |_| 0.5)),
+        microphone: Some(wav(dir.path(), "m.wav", 1, 4, tone(150.0))),
+    };
+    let ducked = AudioStyle { ducking: 1.0, ..PLAIN };
+    let muted = AudioStyle {
+        microphone_volume: 0.0,
+        ..PLAIN
+    };
+    let out = play_with(&tracks, muted, levels(&[(SoundTrack::System, 1.0, 2.0, 0.0)]), &[]);
+    assert!(out.windows(2).all(|w| (w[1] - w[0]).abs() < 0.003));
+    assert!(out[RATE..2 * RATE].iter().all(|s| *s == 0.0));
+    assert!(
+        out[..RATE - 240]
+            .iter()
+            .chain(&out[2 * RATE + 240..])
+            .all(|s| *s == 0.5)
+    );
+    // A cough that is silenced does not lower the computer either.
+    let out = play_with(&tracks, ducked, levels(&[(SoundTrack::Microphone, 0.0, 4.0, 0.0)]), &[]);
+    assert!(out.iter().all(|s| (s - 0.5).abs() < 1e-3));
 }
 
 #[test]

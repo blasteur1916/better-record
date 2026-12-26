@@ -4,7 +4,7 @@ use br_project::Timeline;
 use br_project::schema::AudioStyle;
 use br_project::timeline::Span;
 
-use crate::mix::{Mixer, Tracks};
+use crate::mix::{Levels, Mixer, Tracks};
 use crate::stretch::Stretcher;
 use crate::{AudioError, frame_of, signed};
 
@@ -36,9 +36,9 @@ pub struct Program {
 }
 
 impl Program {
-    pub fn open(tracks: &Tracks, style: AudioStyle, timeline: &Timeline) -> Result<Self, AudioError> {
+    pub fn open(tracks: &Tracks, style: AudioStyle, levels: Levels, timeline: &Timeline) -> Result<Self, AudioError> {
         Ok(Self {
-            mixer: Mixer::open(tracks, style)?,
+            mixer: Mixer::open(tracks, style, levels)?,
             spans: joined(timeline),
             playing: None,
             position: 0,
@@ -48,6 +48,10 @@ impl Program {
 
     pub fn set_style(&mut self, style: AudioStyle) {
         self.mixer.set_style(style);
+    }
+
+    pub fn set_levels(&mut self, levels: Levels) {
+        self.mixer.set_levels(levels);
     }
 
     pub fn position(&self) -> i64 {

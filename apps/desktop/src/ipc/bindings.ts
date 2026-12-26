@@ -156,6 +156,8 @@ export const commands = {
 	sceneAssets: (options?: InvokeOptions) => typedError<SceneAssets, AppError>(__TAURI_INVOKE("scene_assets", undefined, options)),
 	/** Frames of the open project for the timeline (cached after the first call). */
 	projectFilmstrip: (options?: InvokeOptions) => typedError<Filmstrip, AppError>(__TAURI_INVOKE("project_filmstrip", undefined, options)),
+	/** The shapes of the open project's sounds, for the timeline. */
+	projectWaves: (options?: InvokeOptions) => typedError<SoundWaves_Serialize, AppError>(__TAURI_INVOKE("project_waves", undefined, options)),
 	/**
 	 * Asks where to save, then exports the open project as it is now. `false`
 	 * when the dialog was cancelled. Progress and the end come as events.
@@ -778,6 +780,17 @@ export type SharingAccount = {
 	connected: boolean,
 };
 
+/**  A part of a sound with a volume of its own. */
+export type SoundBlock = {
+	/**  A UUID; the page makes one for a new block. */
+	id: string,
+	track: SoundSource,
+	startMs: number,
+	endMs: number,
+	/**  Percent of the track's volume, 0 to 200. */
+	volume: number,
+};
+
 /**  How the recorded sounds are mixed. */
 export type SoundSettings = {
 	/**  Percent, 0 to 200. */
@@ -789,13 +802,38 @@ export type SoundSettings = {
 	ducking: number,
 	/**  Evens out and clears up the voice. */
 	enhanceVoice: boolean,
+	/**  In time order. Those of a track do not overlap. */
+	levels: SoundBlock[],
 };
+
+export type SoundSource = "system" | "microphone";
 
 /**  Which sounds to record with it. */
 export type SoundSources = {
 	/**  What the computer plays. */
 	system: boolean,
 	microphone: MicrophoneRef,
+};
+
+export type SoundWave = {
+	/**  The loudest of each step, 0 to 255. */
+	peaks: number[],
+	stepMs: number,
+};
+
+/**  The shapes of the recorded sounds. */
+export type SoundWaves = SoundWaves_Serialize | SoundWaves_Deserialize;
+
+/**  The shapes of the recorded sounds. */
+export type SoundWaves_Deserialize = {
+	system?: SoundWave | null,
+	microphone?: SoundWave | null,
+};
+
+/**  The shapes of the recorded sounds. */
+export type SoundWaves_Serialize = {
+	system: SoundWave | null,
+	microphone: SoundWave | null,
 };
 
 export type SourceKind = "display" | "window";

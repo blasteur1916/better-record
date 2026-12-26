@@ -90,6 +90,36 @@ export function DrawScene() {
   );
 }
 
+const soundTracks: readonly { icon: IconName; bars: readonly number[] }[] = [
+  { icon: "microphone", bars: [20, 55, 80, 45, 70, 30, 12, 60, 90, 65, 40, 75, 50, 85, 35, 60, 25, 15] },
+  { icon: "sound", bars: [45, 50, 40, 55, 48, 60, 52, 44, 58, 50, 62, 46, 54, 42, 56, 50, 45, 52] },
+];
+
+/** The two sounds, and a part of the first that gets muted. */
+export function SoundScene() {
+  return (
+    <div className="absolute inset-0 flex flex-col justify-center gap-4 p-[8%]">
+      {soundTracks.map(({ icon, bars }, track) => (
+        <div key={icon} className="flex h-20 items-center gap-1.5 rounded-2xl bg-raised px-4 text-fg">
+          <Icon name={icon} size={30} />
+          {bars.map((height, i) => {
+            const muted = track === 0 && i >= 8 && i <= 12;
+            return (
+              <motion.span
+                key={i}
+                className={muted ? "flex-1 rounded-full bg-accent" : "flex-1 rounded-full bg-fg-subtle"}
+                initial={{ height: "6%" }}
+                animate={{ height: muted ? [`6%`, `${height.toString()}%`, `${height.toString()}%`, "6%"] : `${height.toString()}%` }}
+                transition={{ ...appear, delay: i * 0.02, ...(muted ? { duration: 1.8, times: [0, 0.2, 0.7, 1] } : {}) }}
+              />
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function FixedScene() {
   return (
     <div className="absolute inset-0 flex items-center justify-center">

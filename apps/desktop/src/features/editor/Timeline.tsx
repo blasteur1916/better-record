@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-import type { BlurBlock, ClipBlock, Filmstrip, ProjectInfo, TimelineEvent, WebcamBlock, ZoomBlock } from "../../ipc";
+import type { BlurBlock, ClipBlock, Filmstrip, ProjectInfo, SoundBlock, SoundWaves, TimelineEvent, WebcamBlock, ZoomBlock } from "../../ipc";
 import { editedDuration, formatSpeed, placeClips, trimClip, type PlacedClip } from "../../lib/clips";
 import { formatTime } from "../../lib/time";
 import { stripTiles } from "../../lib/timeline";
@@ -8,6 +8,7 @@ import { cn } from "../../ui";
 import type { Player } from "./usePlayer";
 import { Handle } from "./BlockTrack";
 import { BlurTrack } from "./BlurTrack";
+import { SoundTrack } from "./SoundTrack";
 import { WebcamTrack } from "./WebcamTrack";
 import { ZoomTrack } from "./ZoomTrack";
 import { t } from "../../i18n";
@@ -17,6 +18,9 @@ type Props = {
   /** In the edited video's time, like the player. */
   events: readonly TimelineEvent[];
   strip: Filmstrip | null;
+  /** The recorded sounds have their tracks. */
+  showSounds: boolean;
+  waves: SoundWaves | null;
   player: Player;
   enabled: boolean;
   /** Magnification of the time axis. */
@@ -27,6 +31,7 @@ type Props = {
   onClips: (clips: ClipBlock[]) => void;
   onBlurs: (blurs: BlurBlock[]) => void;
   onWebcamLayouts: (layouts: WebcamBlock[]) => void;
+  onLevels: (levels: SoundBlock[]) => void;
 };
 
 /** A press that moves less than this is a click. */
@@ -61,7 +66,7 @@ function useWidth<T extends HTMLElement>() {
  * also selects the clip), drag the ends of a clip to trim it;
  * arrow keys step by a second (Shift: 10 s).
  */
-export function Timeline({ project, events, strip, player, enabled, zoom, selected, onSelect, onZooms, onClips, onBlurs, onWebcamLayouts }: Props) {
+export function Timeline({ project, events, strip, showSounds, waves, player, enabled, zoom, selected, onSelect, onZooms, onClips, onBlurs, onWebcamLayouts, onLevels }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [area, width] = useWidth<HTMLDivElement>();
   const [dragging, setDragging] = useState(false);
@@ -69,6 +74,10 @@ export function Timeline({ project, events, strip, player, enabled, zoom, select
   // While an end is dragged, the scale stays: the rest must not run away.
   const [frozen, setFrozen] = useState<number | null>(null);
   const duration = Math.max(frozen ?? editedDuration(project.clips), 1);
+  const sounds = [
+    ...(project.hasMicrophone ? [{ track: "microphone", volume: project.sound.microphoneVolume } as const] : []),
+    ...(project.hasSystemSound ? [{ track: "system", volume: project.sound.systemVolume } as const] : []),
+  ];
   const press = useRef<{ x: number; clip: string | null } | null>(null);
 
   // Zooming keeps the playhead in the middle; playing and jumping keep it in view.
@@ -125,7 +134,7 @@ export function Timeline({ project, events, strip, player, enabled, zoom, select
 
   return (
     <section aria-label={t("Timeline")} className="min-h-timeline shrink-0">
-      <div ref={scroller} className="min-h-timeline overflow-x-auto overflow-y-hidden px-7">
+      <div ref={scroller} className="max-h-[36vh] min-h-timeline overflow-auto px-7">
         <div
           ref={area}
           onPointerDown={onPointerDown}
@@ -161,6 +170,25 @@ export function Timeline({ project, events, strip, player, enabled, zoom, select
               onTrimming={(trimming) => { setFrozen(trimming ? duration : null); }}
             />
           </div>
+          {showSounds &&
+            sounds.map(({ track, volume }) => (
+              <SoundTrack
+                key={track}
+                track={track}
+                wave={waves?.[track] ?? null}
+                volume={volume}
+                levels={project.sound.levels}
+                clips={project.clips}
+                recordingMs={project.durationMs}
+                duration={duration}
+                width={width}
+                enabled={enabled}
+                selected={selected}
+                onSelect={(id) => { onSelect(id === "" ? null : id); }}
+                onChange={onLevels}
+                onSeek={seek}
+              />
+            ))}
           <ZoomTrack
             zooms={project.zooms}
             clips={project.clips}

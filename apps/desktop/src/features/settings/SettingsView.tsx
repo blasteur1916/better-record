@@ -225,6 +225,15 @@ export function SettingsView({ settings, folder, onRevealFolder, onFolderChanged
             <Switch label={t("Open the editor at the end")} name="openEditor" settings={settings} />
           </Row>
         </Group>
+        <Group title={t("Sound")}>
+          <Row
+            icon="sound"
+            title={t("Sounds in the timeline")}
+            detail={t("In the editor, drag on a sound to choose a part, then mute it or change its volume")}
+          >
+            <Switch label={t("Sounds in the timeline")} name="soundTracks" settings={settings} />
+          </Row>
+        </Group>
         <Group title={t("Silences")}>
           <Row
             icon="sound"
@@ -355,7 +364,7 @@ function UpdateButton({ updating: { state, check, install } }: { updating: Updat
   );
 }
 
-type On = "updates" | "animations" | "minimize" | "drawing" | "followPointer" | "automaticZooms" | "openEditor" | "silenceKeepsActions";
+type On = "updates" | "animations" | "minimize" | "drawing" | "followPointer" | "automaticZooms" | "openEditor" | "silenceKeepsActions" | "soundTracks";
 
 function Switch({ label, name, settings }: { label: string; name: On; settings: Settings }) {
   return (

@@ -203,6 +203,31 @@ pub struct Edit {
     pub cursor: CursorStyle,
     #[serde(default)]
     pub audio: AudioStyle,
+    /// Parts of the sound that are louder, quieter or silent. Those of a
+    /// track do not overlap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sound_levels: Vec<SoundLevel>,
+}
+
+/// A part of one recorded sound with a volume of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SoundLevel {
+    pub id: ItemId,
+    pub segment: SegmentId,
+    pub track: SoundTrack,
+    #[serde(rename = "start_ns")]
+    pub start: MediaTime,
+    #[serde(rename = "end_ns")]
+    pub end: MediaTime,
+    /// Gain, 0.0 (silent) to 2.0, on top of the track's volume.
+    pub volume: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundTrack {
+    System,
+    Microphone,
 }
 
 /// The lines drawn with the mouse while recording (`crate::drawing`).
@@ -1000,6 +1025,12 @@ impl Project {
         v.range(a.system_volume, 0.0, 2.0, "edit.audio.system_volume");
         v.range(a.microphone_volume, 0.0, 2.0, "edit.audio.microphone_volume");
         v.range(a.ducking, 0.0, 1.0, "edit.audio.ducking");
+        for (i, level) in self.edit.sound_levels.iter().enumerate() {
+            let at = format!("edit.sound_levels[{i}]");
+            v.check(ids.insert(level.id), &at, "duplicate id");
+            self.check_span(v, &at, level.segment, level.start, level.end);
+            v.range(level.volume, 0.0, 2.0, &format!("{at}.volume"));
+        }
     }
 
     /// `[start, end)` must be non-empty and inside a known segment.

@@ -5,6 +5,7 @@ import { Button, Callout, Icon, IconButton, Logo, ToolRail } from "../../ui";
 import { newBlur } from "../../lib/blurs";
 import { removeClip, shownAt, splitClip, toOutput, toSource } from "../../lib/clips";
 import { commandHeld } from "../../lib/keys";
+import { addPart, partsOf, withParts, type SoundTrackName } from "../../lib/sounds";
 import { addLayout, type WebcamPlace } from "../../lib/webcam";
 import { addZoom, ARRIVAL_MS } from "../../lib/zooms";
 import { Titlebar } from "../shell/Titlebar";
@@ -28,6 +29,7 @@ import type { Sharing } from "./useShare";
 import { useCaptions } from "./useCaptions";
 import { useFilmstrip } from "./useFilmstrip";
 import { usePrivacy } from "./usePrivacy";
+import { useWaves } from "./useWaves";
 import { useSceneAssets } from "./useSceneAssets";
 import { WebcamPanel } from "./WebcamPanel";
 import { ZoomPanel } from "./ZoomPanel";
@@ -60,6 +62,8 @@ type Props = {
   exportOptions: ExportOptions;
   /** What the removal of silences starts with. */
   silences: SilenceOptions;
+  /** The recorded sounds are drawn in the timeline. */
+  showSounds: boolean;
   notices: { error: string | null; onDismiss: () => void }[];
   onAppearance: (appearance: Appearance) => void;
   onZooms: (zooms: ZoomBlock[]) => void;
@@ -90,6 +94,7 @@ export function EditorView({
   sharing,
   exportOptions,
   silences,
+  showSounds,
   notices,
   onAppearance,
   onZooms,
@@ -110,6 +115,8 @@ export function EditorView({
   const [selected, setSelected] = useState<string | null>(null);
   const assets = useSceneAssets(onError);
   const strip = useFilmstrip(project?.path ?? null);
+  const hasSound = project !== null && (project.hasSystemSound || project.hasMicrophone);
+  const waves = useWaves(showSounds && hasSound ? project.path : null);
   const making = useCaptions(project?.path ?? null, (lines) => {
     if (project) onCaptions({ ...project.captions, show: true, lines });
   });
@@ -141,9 +148,9 @@ export function EditorView({
   const select = (id: string | null) => {
     setSelected(id);
     const zoom = project?.zooms.find((z) => z.id === id);
-    const block = zoom ?? project?.blurs.find((b) => b.id === id) ?? project?.webcam.layouts.find((l) => l.id === id);
+    const block = zoom ?? project?.blurs.find((b) => b.id === id) ?? project?.webcam.layouts.find((l) => l.id === id) ?? project?.sound.levels.find((l) => l.id === id);
     if (!block) return;
-    setTool(zoom ? "zoom" : project?.blurs.some((b) => b.id === id) ? "blur" : "webcam");
+    setTool(zoom ? "zoom" : project?.sound.levels.some((l) => l.id === id) ? "sound" : project?.blurs.some((b) => b.id === id) ? "blur" : "webcam");
     const [start, end] = [toOutput(clips, block.startMs), toOutput(clips, block.endMs)];
     if (!playing && (timeMs < start || timeMs >= end)) {
       seek(toOutput(clips, Math.min(block.startMs + (zoom ? ARRIVAL_MS : 0), block.endMs - 1)));
@@ -189,6 +196,19 @@ export function EditorView({
         onError(describe(e));
       });
   };
+  const levels = project?.sound.levels ?? [];
+  const removePart = (id: string) => {
+    setSelected(null);
+    if (project) onSound({ ...project.sound, levels: levels.filter((l) => l.id !== id) });
+  };
+  const addSoundPart = (track: SoundTrackName) => {
+    if (!project) return;
+    const id = crypto.randomUUID();
+    const parts = addPart(partsOf(levels, track), id, track, toSource(clips, timeMs), project.durationMs);
+    if (!parts) return;
+    onSound({ ...project.sound, levels: withParts(levels, track, parts) });
+    setSelected(id);
+  };
   const addBlur = () => {
     if (!project) return;
     const id = crypto.randomUUID();
@@ -230,6 +250,8 @@ export function EditorView({
         ? () => { removeBlur(selected); }
         : layouts.some((l) => l.id === selected)
         ? () => { removeLayout(selected); }
+        : levels.some((l) => l.id === selected)
+        ? () => { removePart(selected); }
         : removeClipById && clips.some((c) => c.id === selected)
           ? () => { removeClipById(selected); }
           : null;
@@ -420,7 +442,12 @@ export function EditorView({
                 sound={project.sound}
                 hasSystem={project.hasSystemSound}
                 hasMicrophone={project.hasMicrophone}
+                clips={clips}
+                selected={selected}
+                onSelect={select}
                 onChange={onSound}
+                onAdd={addSoundPart}
+                onRemove={removePart}
               />
             ) : tool === "cursor" ? (
               <CursorPanel appearance={project.appearance} cursors={assets?.cursors ?? []} onChange={onAppearance} />
@@ -479,6 +506,8 @@ export function EditorView({
           project={project}
           events={shownEvents}
           strip={strip}
+          showSounds={showSounds}
+          waves={waves}
           player={player}
           enabled={ready}
           zoom={zoom}
@@ -488,6 +517,11 @@ export function EditorView({
           onClips={onClips}
           onBlurs={onBlurs}
           onWebcamLayouts={(l) => { onWebcam({ ...project.webcam, layouts: l }); }}
+          onLevels={(l) => {
+            onSound({ ...project.sound, levels: l });
+            // One just drawn is opened at once.
+            if (l.length > levels.length) setTool("sound");
+          }}
         />
       )}
     </div>

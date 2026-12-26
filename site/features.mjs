@@ -47,6 +47,7 @@ export const groups = [
       ["Backgrounds, rounded corners and shadows", "Fonds, coins arrondis et ombres", yes, yes, yes],
       ["Screen only: no background, no webcam", "Écran seul : sans fond ni webcam", yes, yes, yes],
       ["16:9, 1:1 and 9:16 formats", "Formats 16:9, 1:1 et 9:16", yes, yes, yes],
+      ["Sounds in the timeline, with a volume for each part", "Sons dans la timeline, avec un volume pour chaque passage", yes, yes, yes],
       ["Silences cut out in one click", "Silences coupés en un clic", yes, yes, yes],
       ["Cuts, speed, undo and redo", "Coupes, vitesse, annuler et rétablir", yes, yes, yes],
       ["Blurred areas", "Zones floutées", yes, yes, yes],

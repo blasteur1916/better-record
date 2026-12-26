@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
 import type { ClipBlock } from "../../ipc";
 import { toOutput, toSource } from "../../lib/clips";
@@ -29,7 +29,9 @@ type Props<T extends Block> = TrackFrame & {
   resize: (blocks: readonly T[], id: string, edge: "start" | "end", timeMs: number, durationMs: number) => T[];
   onChange: (blocks: T[]) => void;
   /** Shown without blocks. */
-  empty: { icon: IconName; text: string };
+  empty?: { icon: IconName; text: string };
+  /** Drawn under the blocks, which then let it be seen. */
+  behind?: ReactNode;
   /** The row of each block; one row without it. */
   rows?: readonly number[];
   /** Height of a row. */
@@ -53,6 +55,7 @@ export function BlockTrack<T extends Block>({
   resize,
   onChange,
   empty,
+  behind,
   rows,
   rowHeight,
   className,
@@ -110,7 +113,8 @@ export function BlockTrack<T extends Block>({
   const lines = Math.max(1, ...(rows ?? []).map((r) => r + 1));
   return (
     <div className={cn("relative rounded-lg bg-panel/60", className)} style={{ height: lines * rowHeight }}>
-      {blocks.length === 0 && (
+      {behind}
+      {empty && blocks.length === 0 && (
         <span className="pointer-events-none flex h-full items-center justify-center gap-2 text-xs text-fg-faint">
           <Icon name={empty.icon} size={18} />
           {empty.text}
@@ -134,7 +138,8 @@ export function BlockTrack<T extends Block>({
             onPointerCancel={() => { drag.current = null; }}
             onKeyDown={(e) => { onKeyDown(e, b); }}
             className={cn(
-              "@container absolute cursor-grab touch-none overflow-hidden bg-linear-to-b from-block-from to-block-to text-fg active:cursor-grabbing",
+              "@container absolute cursor-grab touch-none overflow-hidden text-fg active:cursor-grabbing",
+              behind ? "bg-accent/45" : "bg-linear-to-b from-block-from to-block-to",
               small ? "rounded-md" : "rounded-lg",
               b.id === selected ? "z-10 ring-2 ring-fg ring-inset" : "ring-1 ring-fg/30 ring-inset hover:brightness-110",
             )}

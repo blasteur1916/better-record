@@ -18,7 +18,8 @@ use crate::dto::{
     Appearance, BlurBlock, CaptionSettings, ClipBlock, ControlLabels, ExportFormat, ExportFrameRate, ExportOptions,
     ExportResolution, Feedback, Filmstrip, GifSize, Library, MicrophoneSource, NewVersion, PlayerState, ProjectInfo,
     RecordingFinished, RecordingOptions, RecordingStarted, SceneAssets, ShareService, SharingAccount, SoundSettings,
-    SoundSources, SourceRef, Sources, ViewportLayout, VoiceModel, WebcamBlock, WebcamSettings, WebcamSource, ZoomBlock,
+    SoundSources, SoundWave, SoundWaves, SourceRef, Sources, ViewportLayout, VoiceModel, WebcamBlock, WebcamSettings,
+    WebcamSource, ZoomBlock,
 };
 use crate::error::AppError;
 use crate::export::{ExportJob, Exporter};
@@ -407,7 +408,7 @@ pub async fn background_sample(project: String, path: String) -> Result<String, 
 /// Changes how the sounds of the open project are mixed.
 #[tauri::command]
 pub fn set_sound(app: AppHandle, sound: SoundSettings) -> Result<(), AppError> {
-    let (root, edit) = app.state::<Viewport>().shared().set_sound(sound)?;
+    let (root, edit) = app.state::<Viewport>().shared().set_sound(&sound)?;
     app.state::<Saver>().save(root, edit)
 }
 
@@ -551,6 +552,30 @@ pub async fn project_filmstrip(app: AppHandle) -> Result<Filmstrip, AppError> {
     blocking(move || {
         let root = app.state::<Viewport>().shared().open_root()?;
         crate::thumbnail::filmstrip(&root, &crate::thumbnail::cache_dir(&app)?)
+    })
+    .await
+}
+
+/// The shapes of the open project's sounds, for the timeline.
+#[tauri::command]
+pub async fn project_waves(app: AppHandle) -> Result<SoundWaves, AppError> {
+    blocking(move || {
+        let (source, ..) = app.state::<Viewport>().shared().export_source()?;
+        let wave = |path: &Option<PathBuf>| {
+            path.as_deref()
+                .map(|path| {
+                    br_audio::wave::wave(path).map(|w| SoundWave {
+                        peaks: w.peaks,
+                        step_ms: w.step_ms,
+                    })
+                })
+                .transpose()
+                .map_err(|e| AppError::new(e.code(), e.to_string()))
+        };
+        Ok(SoundWaves {
+            system: wave(&source.sounds.system)?,
+            microphone: wave(&source.sounds.microphone)?,
+        })
     })
     .await
 }
