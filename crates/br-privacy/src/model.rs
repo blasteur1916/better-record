@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -45,6 +45,9 @@ pub(crate) fn load() -> Result<(Vec<u8>, Vec<u8>), PrivacyError> {
     Ok((get(&DETECTION, &dir, download)?, get(&RECOGNITION, &dir, download)?))
 }
 
+/// One at a time: a second one finds the first one's file.
+static DOWNLOAD: Mutex<()> = Mutex::new(());
+
 /// The model kept in `dir`, or a new one if it is missing or damaged.
 fn get(
     model: &Model,
@@ -52,6 +55,7 @@ fn get(
     fetch: impl FnOnce(&Model) -> Result<Vec<u8>, PrivacyError>,
 ) -> Result<Vec<u8>, PrivacyError> {
     let path = dir.join(model.file);
+    let _one = DOWNLOAD.lock().unwrap_or_else(PoisonError::into_inner);
     if let Ok(kept) = std::fs::read(&path)
         && sum(&kept) == model.sha256
     {
@@ -129,6 +133,30 @@ fn dir() -> Result<PathBuf, PrivacyError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn several_at_once_download_it_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = Model {
+            file: "m.rten",
+            bytes: 5,
+            sha256: "9372c470eeadd5ecd9c3c74c2b3cb633f8e2f2fad799250a0f70d652b6b825e4",
+        };
+        let downloads = std::sync::atomic::AtomicU32::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    let got = get(&model, dir.path(), |_| {
+                        downloads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        std::thread::sleep(Duration::from_millis(20));
+                        Ok(b"model".to_vec())
+                    });
+                    assert_eq!(got.unwrap(), b"model");
+                });
+            }
+        });
+        assert_eq!(downloads.into_inner(), 1);
+    }
 
     #[test]
     fn only_the_right_file_is_kept_and_it_comes_once() {
